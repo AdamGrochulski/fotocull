@@ -26,6 +26,7 @@ export function ScanScreen() {
     filteredOut,
     filteredOutVideos,
     duplicates,
+    sharedWith,
     resetToSetup,
     startReview,
     cancelScan,
@@ -105,6 +106,14 @@ export function ScanScreen() {
         <div className="scan-filtered">
           {duplicates} file(s) are on the card more than once (same content in
           another folder), so each is shown and copied once.
+        </div>
+      )}
+
+      {sharedWith > 0 && (
+        <div className="scan-filtered">
+          This destination is shared with {sharedWith} other computer(s): what was
+          copied or rejected there is skipped here too. If two people copy the
+          same photo before the folder syncs, it is copied twice; nothing is lost.
         </div>
       )}
 

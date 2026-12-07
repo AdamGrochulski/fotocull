@@ -30,3 +30,21 @@ body {
 ::selection {
   background: rgba(61, 220, 132, 0.28);
 }
+
+.save-warning {
+  position: fixed;
+  left: 50%;
+  bottom: var(--fc-s3);
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s3);
+  max-width: min(720px, calc(100vw - 2rem));
+  padding: var(--fc-s2) var(--fc-s3);
+  border: 1px solid var(--fc-warn);
+  border-radius: 10px;
+  background: var(--fc-panel-hi);
+  color: var(--fc-text);
+  font-size: var(--fc-fs-sm);
+}

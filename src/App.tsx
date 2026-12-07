@@ -22,6 +22,24 @@ function ReviewRouter() {
   );
 }
 
+/** Review progress couldn't be written to the destination (a synced folder
+ * offline, a drive pulled out). Decisions stay in memory meanwhile. */
+function SaveWarning() {
+  const { sessionError, retrySave } = useAppState();
+  if (!sessionError) return null;
+  return (
+    <div className="save-warning" role="alert">
+      <span>
+        Can't save review progress in the destination folder. Your decisions are
+        kept and saved once it's reachable.
+      </span>
+      <button className="fc-btn" onClick={() => void retrySave()} title={sessionError}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
 function Router() {
   const { phase } = useAppState();
   if (phase === "setup") return <StartScreen />;
@@ -34,6 +52,7 @@ function App() {
   return (
     <AppProvider>
       <Router />
+      <SaveWarning />
     </AppProvider>
   );
 }

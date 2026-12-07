@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -5,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::jobs::{CancelToken, Jobs, Throttle, PROGRESS_EVERY};
-use crate::manifest::{hash_file, load_manifest, save_manifest, ManifestEntry, VideoEntry};
+use crate::manifest::{hash_file, Book, ManifestEntry, VideoEntry};
 use crate::names::sanitize_name;
 use crate::roots::Roots;
 
@@ -115,35 +116,55 @@ fn extension_of(path: &str) -> String {
         .to_string()
 }
 
-/// Build a candidate file name: `base` + optional `_n` suffix + `.ext`.
-fn candidate(dir: &Path, base: &str, n: usize, ext: &str) -> PathBuf {
-    let name = if n == 0 {
+/// A candidate file name: `base` + optional `_n` suffix + `.ext`.
+fn candidate_name(base: &str, n: usize, ext: &str) -> String {
+    if n == 0 {
         format!("{base}.{ext}")
     } else {
         format!("{base}_{n}.{ext}")
+    }
+}
+
+/// Lowercased names of the files in `dir` (none if it doesn't exist yet).
+fn dir_names(dir: &Path) -> HashSet<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return HashSet::new();
     };
-    dir.join(name)
+    entries.flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()).collect()
+}
+
+/// A target name is free when no file, no copy in flight (from any computer)
+/// and no manifest entry (a copy whose file hasn't synced here yet) uses it.
+/// Case-insensitive: Windows and macOS would clash anyway.
+fn is_free(names: &HashSet<String>, book: &Book, rel: &str, name: &str) -> bool {
+    let lc = name.to_lowercase();
+    let in_flight = format!("{lc}.");
+    !names.contains(&lc)
+        && !names.iter().any(|n| n.starts_with(&in_flight) && n.ends_with(PART_SUFFIX))
+        && !book.is_taken(rel)
 }
 
 /// Suffix of an in-flight copy. A file only gets its real name once its bytes
 /// are on disk and verified, so an interrupted copy never looks finished.
 const PART_SUFFIX: &str = ".fotocull-part";
 
-fn part_path(dst: &Path) -> PathBuf {
+/// `<dst>.<machine>.fotocull-part`: the computer in the name lets each one
+/// clean up only its own leftovers in a shared folder.
+fn part_path(dst: &Path, machine: &str) -> PathBuf {
     let mut name = dst.file_name().unwrap_or_default().to_os_string();
-    name.push(PART_SUFFIX);
+    name.push(format!(".{machine}{PART_SUFFIX}"));
     dst.with_file_name(name)
 }
 
-/// Copy `src` to `dst` safely: stream into `<dst>.fotocull-part` while hashing
+/// Copy `src` to `dst` safely: stream into a `.fotocull-part` file while hashing
 /// the source bytes, flush to disk, re-read the copy and compare hashes, and
 /// only then rename it into place. Returns the SHA-256 of the content.
 /// On any failure (or cancel, via `on_chunk`) the partial file is removed.
 /// Never touches `src`.
-fn copy_verified(src: &Path, dst: &Path, on_chunk: OnChunk) -> Result<String, String> {
+fn copy_verified(src: &Path, dst: &Path, machine: &str, on_chunk: OnChunk) -> Result<String, String> {
     use sha2::{Digest, Sha256};
 
-    let tmp = part_path(dst);
+    let tmp = part_path(dst, machine);
     let result = (|| {
         let mut input =
             std::fs::File::open(src).map_err(|e| format!("cannot open {}: {e}", src.display()))?;
@@ -183,15 +204,23 @@ fn copy_verified(src: &Path, dst: &Path, on_chunk: OnChunk) -> Result<String, St
     result
 }
 
-/// Remove `*.fotocull-part` leftovers of an interrupted earlier run. They are
-/// only ever created by this app inside the destination's own sub-folders.
-fn remove_stale_parts(dest: &Path) {
+/// Remove this computer's `.fotocull-part` leftovers of an interrupted earlier
+/// run, and untagged ones from versions before 1.4. Other computers' parts may
+/// be copies still running there.
+fn remove_stale_parts(dest: &Path, machine: &str) {
+    let own = format!(".{machine}{PART_SUFFIX}");
+    let untagged = |name: &str| {
+        name.strip_suffix(PART_SUFFIX).is_some_and(|stem| {
+            [".jpg", ".jpeg", ".arw", ".mp4"].iter().any(|ext| stem.ends_with(ext))
+        })
+    };
     for sub in ["jpg", "raw", "video", "unique/jpg", "unique/raw", "unique/video"] {
         let Ok(entries) = std::fs::read_dir(dest.join(sub)) else {
             continue;
         };
         for entry in entries.flatten() {
-            if entry.file_name().to_string_lossy().ends_with(PART_SUFFIX) {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if name.ends_with(&own) || untagged(&name) {
                 let _ = std::fs::remove_file(entry.path());
             }
         }
@@ -223,7 +252,7 @@ pub async fn copy_media(
     let id = job_id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let mut throttle = Throttle::new(PROGRESS_EVERY);
-        run_batch(&dest_dir, photos, videos, &token, |p| {
+        run_batch(&dest_dir, crate::machine::id(), photos, videos, &token, |p| {
             if p.done == p.total || throttle.ready() {
                 let _ = handle.emit("copy://progress", CopyProgress { job_id: id.clone(), ..p.clone() });
             }
@@ -253,6 +282,7 @@ fn photo_bytes(job: &CopyJob) -> u64 {
 /// The copy loop, without the app handle so tests can drive it.
 fn run_batch(
     dest_dir: &str,
+    machine: &str,
     photos: Vec<CopyJob>,
     videos: Vec<VideoJob>,
     token: &CancelToken,
@@ -263,8 +293,8 @@ fn run_batch(
         return Err(format!("Destination folder does not exist: {dest_dir}"));
     }
 
-    remove_stale_parts(dest);
-    let mut manifest = load_manifest(dest_dir)?;
+    remove_stale_parts(dest, machine);
+    let mut book = Book::open(dest_dir, machine)?;
     let mut report = MediaCopyReport::default();
     let sizes: Vec<u64> = photos
         .iter()
@@ -302,8 +332,8 @@ fn run_batch(
                 Ok(())
             };
             match &item {
-                Item::Photo(j) => copy_one(dest, j, &mut manifest, dest_dir, &mut on_chunk),
-                Item::Video(j) => copy_one_video(dest, j, &mut manifest, dest_dir, &mut on_chunk),
+                Item::Photo(j) => copy_one(dest, j, &mut book, &mut on_chunk),
+                Item::Video(j) => copy_one_video(dest, j, &mut book, &mut on_chunk),
             }
         };
         if result.is_err() && token.is_cancelled() {
@@ -324,14 +354,8 @@ fn run_batch(
 }
 
 /// Copy a single photo, unless the manifest already has it.
-fn copy_one(
-    dest: &Path,
-    job: &CopyJob,
-    manifest: &mut crate::manifest::Manifest,
-    dest_dir: &str,
-    on_chunk: OnChunk,
-) -> Result<Outcome, String> {
-    if manifest.entries.contains_key(&job.hash) {
+fn copy_one(dest: &Path, job: &CopyJob, book: &mut Book, on_chunk: OnChunk) -> Result<Outcome, String> {
+    if book.photo(&job.hash).is_some() {
         return Ok(Outcome::AlreadyCopied);
     }
 
@@ -354,20 +378,19 @@ fn copy_one(
 
     // Resolve a suffix that is free for every file we're about to write, so the
     // JPG and ARW of a pair keep a common base name.
+    let sub = if renamed { "unique/" } else { "" };
+    let (jpg_names, raw_names) = (dir_names(&jpg_dir), dir_names(&raw_dir));
     let mut n = 0usize;
     loop {
-        let jpg_free = match (&job.jpg_path, &jpg_ext) {
-            (Some(_), Some(ext)) => !candidate(&jpg_dir, target_base, n, ext).exists(),
-            _ => true,
-        };
-        let arw_free = if copy_arw {
-            match &arw_ext {
-                Some(ext) => !candidate(&raw_dir, target_base, n, ext).exists(),
-                None => true,
-            }
-        } else {
-            true
-        };
+        let jpg_free = jpg_ext.as_ref().is_none_or(|ext| {
+            let name = candidate_name(target_base, n, ext);
+            is_free(&jpg_names, book, &format!("{sub}jpg/{name}"), &name)
+        });
+        let arw_free = !copy_arw
+            || arw_ext.as_ref().is_none_or(|ext| {
+                let name = candidate_name(target_base, n, ext);
+                is_free(&raw_names, book, &format!("{sub}raw/{name}"), &name)
+            });
         if jpg_free && arw_free {
             break;
         }
@@ -375,22 +398,24 @@ fn copy_one(
     }
 
     let mut files = 0usize;
-    let mut target_jpg_path: Option<String> = None;
-    let mut target_arw_path: Option<String> = None;
+    let mut jpg_dst: Option<PathBuf> = None;
+    let mut arw_dst: Option<PathBuf> = None;
     let mut arw_hash: Option<String> = None;
+    let machine = book.machine().to_string();
 
     // Copy JPG (if present).
     if let (Some(src), Some(ext)) = (&job.jpg_path, &jpg_ext) {
         std::fs::create_dir_all(&jpg_dir)
             .map_err(|e| format!("Cannot create {}: {e}", jpg_dir.display()))?;
-        let dst = candidate(&jpg_dir, target_base, n, ext);
-        let hash = copy_verified(Path::new(src), &dst, on_chunk).map_err(|e| format!("JPG: {e}"))?;
+        let dst = jpg_dir.join(candidate_name(target_base, n, ext));
+        let hash = copy_verified(Path::new(src), &dst, &machine, on_chunk)
+            .map_err(|e| format!("JPG: {e}"))?;
         if job.hash != hash {
             // The card changed since the scan: don't record a stale identity.
             let _ = std::fs::remove_file(&dst);
             return Err("JPG changed on the card since the scan; scan again".to_string());
         }
-        target_jpg_path = Some(dst.to_string_lossy().to_string());
+        jpg_dst = Some(dst);
         files += 1;
     }
 
@@ -398,11 +423,12 @@ fn copy_one(
     // ARW never leaves a lone JPG that would be copied again as `_1` next time.
     if copy_arw {
         if let (Some(src), Some(ext)) = (&job.arw_path, &arw_ext) {
-            let dst = candidate(&raw_dir, target_base, n, ext);
+            let dst = raw_dir.join(candidate_name(target_base, n, ext));
             let copied = std::fs::create_dir_all(&raw_dir)
                 .map_err(|e| format!("Cannot create {}: {e}", raw_dir.display()))
                 .and_then(|_| {
-                    copy_verified(Path::new(src), &dst, on_chunk).map_err(|e| format!("ARW: {e}"))
+                    copy_verified(Path::new(src), &dst, &machine, on_chunk)
+                        .map_err(|e| format!("ARW: {e}"))
                 });
             let copied = copied.and_then(|hash| {
                 // An ARW-only photo is identified by its ARW: same check as the JPG.
@@ -415,35 +441,29 @@ fn copy_one(
             match copied {
                 Ok(hash) => arw_hash = Some(hash),
                 Err(e) => {
-                    if let Some(jpg) = &target_jpg_path {
+                    if let Some(jpg) = &jpg_dst {
                         let _ = std::fs::remove_file(jpg);
                     }
                     return Err(e);
                 }
             }
-            target_arw_path = Some(dst.to_string_lossy().to_string());
+            arw_dst = Some(dst);
             files += 1;
         }
     }
 
     // Record in the manifest (keyed by the identity hash) and persist
     // atomically, so the photo is skipped on every later scan.
-    manifest.entries.insert(
-        job.hash.clone(),
-        ManifestEntry {
-            original_name: job.base_name.clone(),
-            target_name: target_base.to_string(),
-            target_jpg_path,
-            target_arw_path,
-            arw_hash,
-            renamed,
-            date: chrono::Utc::now().to_rfc3339(),
-        },
-    );
-    if manifest.version == 0 {
-        manifest.version = 1;
-    }
-    save_manifest(dest_dir, manifest)?;
+    let entry = ManifestEntry {
+        original_name: job.base_name.clone(),
+        target_name: target_base.to_string(),
+        target_jpg_path: jpg_dst.as_deref().map(|p| book.rel(p)),
+        target_arw_path: arw_dst.as_deref().map(|p| book.rel(p)),
+        arw_hash,
+        renamed,
+        date: chrono::Utc::now().to_rfc3339(),
+    };
+    book.add_photo(job.hash.clone(), entry)?;
 
     Ok(Outcome::Copied(files))
 }
@@ -465,11 +485,10 @@ pub struct VideoJob {
 fn copy_one_video(
     dest: &Path,
     job: &VideoJob,
-    manifest: &mut crate::manifest::Manifest,
-    dest_dir: &str,
+    book: &mut Book,
     on_chunk: OnChunk,
 ) -> Result<Outcome, String> {
-    if manifest.videos.contains_key(&job.hash) {
+    if book.has_video(&job.hash) {
         return Ok(Outcome::AlreadyCopied);
     }
 
@@ -485,31 +504,32 @@ fn copy_one_video(
     let ext = extension_of(&job.path);
 
     // Find a free suffix so a name clash doesn't overwrite an earlier clip.
+    let sub = if renamed { "unique/" } else { "" };
+    let names = dir_names(&dir);
+    let free = |n: usize| {
+        let name = candidate_name(target_base, n, &ext);
+        is_free(&names, book, &format!("{sub}video/{name}"), &name)
+    };
     let mut n = 0usize;
-    while candidate(&dir, target_base, n, &ext).exists() {
+    while !free(n) {
         n += 1;
     }
 
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
-    let dst = candidate(&dir, target_base, n, &ext);
-    copy_verified(Path::new(&job.path), &dst, on_chunk).map_err(|e| format!("MP4: {e}"))?;
-    let target_path = dst.to_string_lossy().to_string();
+    let dst = dir.join(candidate_name(target_base, n, &ext));
+    let machine = book.machine().to_string();
+    copy_verified(Path::new(&job.path), &dst, &machine, on_chunk)
+        .map_err(|e| format!("MP4: {e}"))?;
 
-    manifest.videos.insert(
-        job.hash.clone(),
-        VideoEntry {
-            original_name: job.base_name.clone(),
-            target_name: target_base.to_string(),
-            target_path,
-            renamed,
-            date: chrono::Utc::now().to_rfc3339(),
-        },
-    );
-    if manifest.version == 0 {
-        manifest.version = 1;
-    }
-    save_manifest(dest_dir, manifest)?;
+    let entry = VideoEntry {
+        original_name: job.base_name.clone(),
+        target_name: target_base.to_string(),
+        target_path: book.rel(&dst),
+        renamed,
+        date: chrono::Utc::now().to_rfc3339(),
+    };
+    book.add_video(job.hash.clone(), entry)?;
 
     Ok(Outcome::Copied(1))
 }
@@ -518,7 +538,11 @@ fn copy_one_video(
 mod tests {
     use super::*;
     use crate::jobs::CANCELLED;
-    use crate::manifest::Manifest;
+    use crate::manifest::load_manifest;
+
+    fn book(dest: &Path) -> Book {
+        Book::open(&dest.to_string_lossy(), "test").unwrap()
+    }
 
     /// No-op chunk callback for single-file helpers.
     fn go() -> impl FnMut(u64) -> Result<(), String> {
@@ -527,7 +551,7 @@ mod tests {
 
     /// Photos only, never cancelled.
     fn photos_batch(dest: &str, jobs: Vec<CopyJob>) -> CopyReport {
-        run_batch(dest, jobs, vec![], &CancelToken::default(), |_| {}).unwrap().photos
+        run_batch(dest, "test", jobs, vec![], &CancelToken::default(), |_| {}).unwrap().photos
     }
 
     /// Fresh scratch folder under the system temp dir, unique per test.
@@ -572,10 +596,10 @@ mod tests {
         let src = dir.join("a.bin");
         std::fs::write(&src, vec![7u8; 3 * 1024 * 1024 + 11]).unwrap();
         let dst = dir.join("b.bin");
-        let hash = copy_verified(&src, &dst, &mut go()).unwrap();
+        let hash = copy_verified(&src, &dst, "test", &mut go()).unwrap();
         assert_eq!(hash, hash_file(&src.to_string_lossy()).unwrap());
         assert_eq!(std::fs::read(&dst).unwrap(), std::fs::read(&src).unwrap());
-        assert!(!part_path(&dst).exists());
+        assert!(!part_path(&dst, "test").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -587,11 +611,11 @@ mod tests {
         std::fs::create_dir_all(&dest).unwrap();
         // The ARW is announced but missing on the card, so its copy fails.
         let j = job(&src, "DSC1", true, None);
-        let mut manifest = Manifest::default();
-        let err = copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy(), &mut go());
+        let mut book = book(&dest);
+        let err = copy_one(&dest, &j, &mut book, &mut go());
         assert!(err.is_err());
         assert!(!dest.join("jpg/DSC1.JPG").exists(), "JPG must be rolled back");
-        assert!(manifest.entries.is_empty());
+        assert!(book.photo(&j.hash).is_none());
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -604,8 +628,8 @@ mod tests {
         std::fs::write(dest.join("jpg/DSC1.JPG"), b"older").unwrap();
         let j = job(&src, "DSC1", true, None);
         std::fs::write(src.join("DSC1.ARW"), b"raw bytes").unwrap();
-        let mut manifest = Manifest::default();
-        let outcome = copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy(), &mut go()).unwrap();
+        let mut book = book(&dest);
+        let outcome = copy_one(&dest, &j, &mut book, &mut go()).unwrap();
         assert_eq!(outcome, Outcome::Copied(2));
         assert!(dest.join("jpg/DSC1_1.JPG").exists());
         assert!(dest.join("raw/DSC1_1.ARW").exists());
@@ -630,12 +654,12 @@ mod tests {
             include_arw: false,
             new_name: None,
         };
-        let mut manifest = Manifest::default();
+        let mut book = book(&dest);
         assert_eq!(
-            copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy(), &mut go()).unwrap(),
+            copy_one(&dest, &j, &mut book, &mut go()).unwrap(),
             Outcome::Copied(1)
         );
-        let entry = manifest.entries.get(&hash).expect("entry keyed by ARW hash");
+        let entry = book.photo(&hash).expect("entry keyed by ARW hash");
         assert!(entry.target_jpg_path.is_none());
         assert_eq!(entry.arw_hash.as_deref(), Some(hash.as_str()));
         assert!(dest.join("raw/DSC9.ARW").exists());
@@ -649,8 +673,8 @@ mod tests {
         std::fs::create_dir_all(&src).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
         let j = job(&src, "DSC1", false, Some("../../escape 14/10"));
-        let mut manifest = Manifest::default();
-        copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy(), &mut go()).unwrap();
+        let mut book = book(&dest);
+        copy_one(&dest, &j, &mut book, &mut go()).unwrap();
         assert!(dest.join("unique/jpg/-..-escape 14-10.JPG").exists());
         assert!(!root.join("escape 14").exists());
         std::fs::remove_dir_all(root).unwrap();
@@ -690,7 +714,7 @@ mod tests {
         let (good_hash, bad_hash) = (good.hash.clone(), bad.hash.clone());
         let mut calls = Vec::new();
         let token = CancelToken::default();
-        let report = run_batch(&dest.to_string_lossy(), vec![good, bad], vec![], &token, |p| {
+        let report = run_batch(&dest.to_string_lossy(), "test", vec![good, bad], vec![], &token, |p| {
             calls.push((p.done, p.total))
         })
         .unwrap()
@@ -719,9 +743,9 @@ mod tests {
         };
         let dest_dir = dest.to_string_lossy().to_string();
         let token = CancelToken::default();
-        let first = run_batch(&dest_dir, vec![], vec![make()], &token, |_| {}).unwrap().videos;
+        let first = run_batch(&dest_dir, "test", vec![], vec![make()], &token, |_| {}).unwrap().videos;
         assert_eq!(first.copied_hashes, vec![hash.clone()]);
-        let again = run_batch(&dest_dir, vec![], vec![make()], &token, |_| {}).unwrap().videos;
+        let again = run_batch(&dest_dir, "test", vec![], vec![make()], &token, |_| {}).unwrap().videos;
         assert_eq!(again.copied, 0);
         assert_eq!(again.already_copied, vec![hash]);
         assert!(!dest.join("video/C0001_1.MP4").exists());
@@ -733,7 +757,7 @@ mod tests {
         let (root, src, dest) = card_and_dest("cancel-mid");
         let j = job(&src, "DSC1", true, None);
         std::fs::write(src.join("DSC1.ARW"), vec![9u8; 3 * 1024 * 1024]).unwrap();
-        let mut manifest = Manifest::default();
+        let mut book = book(&dest);
         // Let the JPG through, then cancel during the ARW's second chunk.
         let jpg_len = std::fs::metadata(j.jpg_path.as_ref().unwrap()).unwrap().len();
         let mut seen = 0u64;
@@ -745,12 +769,12 @@ mod tests {
                 Ok(())
             }
         };
-        let err = copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy(), &mut on_chunk);
+        let err = copy_one(&dest, &j, &mut book, &mut on_chunk);
         assert!(err.unwrap_err().contains(CANCELLED));
         assert!(!dest.join("jpg/DSC1.JPG").exists(), "JPG rolled back");
         assert!(!dest.join("raw/DSC1.ARW").exists());
-        assert!(!part_path(&dest.join("raw/DSC1.ARW")).exists(), "no part file left");
-        assert!(manifest.entries.is_empty());
+        assert!(!part_path(&dest.join("raw/DSC1.ARW"), "test").exists(), "no part file left");
+        assert!(book.photo(&j.hash).is_none());
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -759,7 +783,7 @@ mod tests {
         let (root, src, dest) = card_and_dest("cancel-start");
         let token = CancelToken::default();
         token.cancel();
-        let report = run_batch(&dest.to_string_lossy(), vec![job(&src, "DSC1", false, None)], vec![], &token, |_| {})
+        let report = run_batch(&dest.to_string_lossy(), "test", vec![job(&src, "DSC1", false, None)], vec![], &token, |_| {})
             .unwrap();
         assert!(report.cancelled);
         assert_eq!(report.photos.copied, 0);
@@ -777,12 +801,108 @@ mod tests {
         let expected = photo_bytes(&a) + photo_bytes(&b);
         assert!(expected > 5000);
         let mut last = CopyProgress::default();
-        run_batch(&dest.to_string_lossy(), vec![a, b], vec![], &CancelToken::default(), |p| {
+        run_batch(&dest.to_string_lossy(), "test", vec![a, b], vec![], &CancelToken::default(), |p| {
             last = p.clone()
         })
         .unwrap();
         assert_eq!((last.done, last.total), (2, 2));
         assert_eq!((last.bytes_done, last.bytes_total), (expected, expected));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn two_machines_one_dest_lose_nothing() {
+        let (root, src, dest) = card_and_dest("two-machines");
+        let dest_dir = dest.to_string_lossy().to_string();
+        let token = CancelToken::default();
+        let one = job(&src, "DSC1", false, None);
+        let two = job(&src, "DSC2", false, None);
+        let (h1, h2) = (one.hash.clone(), two.hash.clone());
+        run_batch(&dest_dir, "laptop-a", vec![one], vec![], &token, |_| {}).unwrap();
+        run_batch(&dest_dir, "laptop-b", vec![two], vec![], &token, |_| {}).unwrap();
+        assert!(dest.join(".fotocull/manifest-laptop-a.json").exists());
+        assert!(dest.join(".fotocull/manifest-laptop-b.json").exists());
+        let all = load_manifest(&dest_dir).unwrap();
+        assert!(all.entries.contains_key(&h1) && all.entries.contains_key(&h2));
+        // B sees what A copied.
+        let again = job(&src, "DSC1", false, None);
+        let report = run_batch(&dest_dir, "laptop-b", vec![again], vec![], &token, |_| {}).unwrap();
+        assert_eq!(report.photos.already_copied, vec![h1]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn manifest_stores_paths_relative_to_dest() {
+        let (root, src, dest) = card_and_dest("relative");
+        let j = job(&src, "DSC1", true, Some("Ania"));
+        std::fs::write(src.join("DSC1.ARW"), b"raw").unwrap();
+        let hash = j.hash.clone();
+        photos_batch(&dest.to_string_lossy(), vec![j]);
+        let all = load_manifest(&dest.to_string_lossy()).unwrap();
+        let entry = &all.entries[&hash];
+        assert_eq!(entry.target_jpg_path.as_deref(), Some("unique/jpg/Ania.JPG"));
+        assert_eq!(entry.target_arw_path.as_deref(), Some("unique/raw/Ania.ARW"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn name_used_by_another_machine_gets_a_suffix() {
+        let (root, src, dest) = card_and_dest("taken");
+        // Laptop A copied a DSC1.JPG; the manifest synced, the file not yet.
+        std::fs::create_dir_all(dest.join(".fotocull")).unwrap();
+        std::fs::write(
+            dest.join(".fotocull/manifest-laptop-a.json"),
+            r#"{"version":2,"entries":{"aa":{"originalName":"DSC1","targetName":"DSC1",
+            "targetJpgPath":"jpg/DSC1.JPG","renamed":false,"date":"2026-12-01T10:00:00Z"}}}"#,
+        )
+        .unwrap();
+        // And is copying a DSC2.JPG right now.
+        std::fs::create_dir_all(dest.join("jpg")).unwrap();
+        let theirs = dest.join("jpg/DSC2.JPG.laptop-a.fotocull-part");
+        std::fs::write(&theirs, b"half").unwrap();
+
+        let dest_dir = dest.to_string_lossy().to_string();
+        let jobs = vec![job(&src, "DSC1", false, None), job(&src, "DSC2", false, None)];
+        run_batch(&dest_dir, "laptop-b", jobs, vec![], &CancelToken::default(), |_| {}).unwrap();
+        assert!(dest.join("jpg/DSC1_1.JPG").exists());
+        assert!(!dest.join("jpg/DSC1.JPG").exists());
+        assert!(dest.join("jpg/DSC2_1.JPG").exists());
+        assert!(theirs.exists(), "another computer's copy in flight is left alone");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn own_stale_parts_are_removed() {
+        let (root, _src, dest) = card_and_dest("stale");
+        std::fs::create_dir_all(dest.join("raw")).unwrap();
+        let mine = dest.join("raw/DSC1.ARW.laptop-b.fotocull-part");
+        let old_version = dest.join("raw/DSC2.ARW.fotocull-part");
+        let theirs = dest.join("raw/DSC3.ARW.laptop-a.fotocull-part");
+        for f in [&mine, &old_version, &theirs] {
+            std::fs::write(f, b"old").unwrap();
+        }
+        let dest_dir = dest.to_string_lossy().to_string();
+        run_batch(&dest_dir, "laptop-b", vec![], vec![], &CancelToken::default(), |_| {}).unwrap();
+        assert!(!mine.exists() && !old_version.exists());
+        assert!(theirs.exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn old_manifest_with_absolute_paths_still_counts() {
+        let (root, src, dest) = card_and_dest("v1");
+        let j = job(&src, "DSC1", false, None);
+        std::fs::create_dir_all(dest.join(".fotocull")).unwrap();
+        let v1 = format!(
+            r#"{{"version":1,"entries":{{"{}":{{"originalName":"DSC1","targetName":"DSC1",
+            "targetJpgPath":"E:\\Photos\\jpg\\DSC1.JPG","renamed":false,
+            "date":"2026-10-01T10:00:00Z"}}}}}}"#,
+            j.hash
+        );
+        std::fs::write(dest.join(".fotocull/manifest.json"), v1).unwrap();
+        let book = book(&dest);
+        assert!(book.photo(&j.hash).is_some());
+        assert!(book.is_taken("jpg/dsc1.jpg"));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

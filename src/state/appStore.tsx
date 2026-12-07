@@ -25,6 +25,15 @@ import {
 import { cancelJob, isCancelled, newJobId } from "../lib/jobs";
 import { sanitizeName } from "../lib/names";
 import { warmPreviews } from "../lib/previews";
+import {
+  diffDecisions,
+  isEmptyDelta,
+  sessionOpen,
+  sessionPut,
+  type DecisionMap,
+  type LegacyRecord,
+  type StoredDecision,
+} from "../lib/session";
 import type { DirStatus, FolderRole } from "../types/fs";
 import { identityPath, type Photo } from "../types/photo";
 import type { Video } from "../types/video";
@@ -34,17 +43,11 @@ const SETTINGS_FILE = "settings.json";
 const KEY_SOURCE = "sourceDir";
 const KEY_DEST = "destDir";
 
-/** Per-destination review progress, so quitting mid-review is safe and rejected
- * photos never come back. Keyed by destination path. */
-const SESSIONS_FILE = "sessions.json";
-type StoredDecision = { kind: DecisionKind; includeArw: boolean; newName: string };
-interface SessionRecord {
-  reviewed: Record<string, StoredDecision>;
-  /** Video decisions, keyed by MP4 hash. Same skip-list/resume rules as photos. */
-  videosReviewed?: Record<string, StoredDecision>;
-  /** Accumulated rename target names for autocomplete (survives across copies). */
-  names?: string[];
-}
+/** Where versions before 1.4 kept review progress, keyed by destination path.
+ * Read once per destination to import it; sessions now live in the destination. */
+const LEGACY_SESSIONS_FILE = "sessions.json";
+/** Decisions are written to the destination this long after the last change. */
+const SAVE_DELAY_MS = 300;
 
 /** The source folder is OK when it exists, is a directory, and is readable. */
 export function isSourceValid(s: DirStatus | null): boolean {
@@ -104,6 +107,8 @@ interface AppState {
   filteredOutVideos: number;
   /** Files found twice on the source (same content): shown and copied once. */
   duplicates: number;
+  /** Other computers that work on the same destination (a shared folder). */
+  sharedWith: number;
   /** Run a scan of the source folder. */
   startScan: () => Promise<void>;
   /** Stop the running scan or indexing and go back to the folders. */
@@ -198,6 +203,10 @@ interface AppState {
   cancelling: boolean;
   /** The last copy was stopped by the user before the end. */
   copyCancelled: boolean;
+  /** Review progress couldn't be saved in the destination (offline, removed). */
+  sessionError: string | null;
+  /** Try saving review progress again now. */
+  retrySave: () => Promise<void>;
 }
 
 /** Index results keyed by file path. */
@@ -248,7 +257,7 @@ const AppContext = createContext<AppState | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [store, setStore] = useState<Store | null>(null);
-  const [sessions, setSessions] = useState<Store | null>(null);
+  const [legacySessions, setLegacySessions] = useState<Store | null>(null);
   // The destination's session record lives in refs, not state: every change
   // builds on the latest value, so decisions made while a copy runs (or several
   // in one event) are never lost to a stale snapshot.
@@ -256,6 +265,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const reviewedRef = useRef<Record<string, StoredDecision>>({});
   /** Reviewed video hashes for the destination (accept/reject). */
   const videoReviewedRef = useRef<Record<string, StoredDecision>>({});
+  /** What the destination's session file holds (what the next save diffs against). */
+  const savedRef = useRef<{
+    dest: string | null;
+    photos: DecisionMap;
+    videos: DecisionMap;
+    names: Set<string>;
+  }>({ dest: null, photos: {}, videos: {}, names: new Set() });
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The save in progress; saves run one after another. */
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const [sessionError, setSessionError] = useState<string | null>(null);
   /** Rename autocomplete pool (manifest history + this destination's sessions). */
   const [nameSuggestions, setNameSuggestions] = useState<string[]>([]);
   const namesRef = useRef<string[]>([]);
@@ -277,6 +297,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [filteredOut, setFilteredOut] = useState(0);
   const [filteredOutVideos, setFilteredOutVideos] = useState(0);
   const [duplicates, setDuplicates] = useState(0);
+  const [sharedWith, setSharedWith] = useState(0);
 
   const [reviewIndex, setReviewIndex] = useState(0);
   const [decisions, setDecisions] = useState<(Decision | undefined)[]>([]);
@@ -337,10 +358,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (async () => {
       try {
         const s = await load(SETTINGS_FILE, { autoSave: true });
-        const sess = await load(SESSIONS_FILE, { autoSave: true });
+        const sess = await load(LEGACY_SESSIONS_FILE, { autoSave: false });
         if (cancelled) return;
         setStore(s);
-        setSessions(sess);
+        setLegacySessions(sess);
 
         const savedSource = (await s.get<string>(KEY_SOURCE)) ?? null;
         const savedDest = (await s.get<string>(KEY_DEST)) ?? null;
@@ -365,10 +386,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Closing the window mid-copy loses the item in progress (it's rolled back
-  // on the next start), so ask first.
+  // on the next start), so ask first. Decisions not saved yet are saved.
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
-      if (!copyJob.current) return;
+      if (!copyJob.current) {
+        await Promise.race([flushSession(), new Promise((r) => setTimeout(r, 3000))]);
+        return;
+      }
       const quit = await ask(
         "A copy is still running. Quit anyway? It stops now, and photos not copied yet stay accepted for next time.",
         { title: "fotocull", kind: "warning", okLabel: "Quit", cancelLabel: "Keep copying" },
@@ -382,6 +406,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const id = copyJob.current;
       if (id) void cancelJob(id).catch(() => {});
       await Promise.race([copyRun.current, new Promise((r) => setTimeout(r, 3000))]);
+      await Promise.race([flushSession(), new Promise((r) => setTimeout(r, 2000))]);
     });
     return () => {
       void unlisten.then((off) => off());
@@ -408,18 +433,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  /** Persist the destination's whole session record (skip-list + resume + names). */
-  async function saveSession() {
-    if (!destDir) return;
-    try {
-      await sessions?.set(destDir, {
-        reviewed: reviewedRef.current,
-        videosReviewed: videoReviewedRef.current,
-        names: namesRef.current,
-      } satisfies SessionRecord);
-    } catch (err) {
-      console.error("Failed to persist review progress:", err);
+  /** Save review progress to the destination soon: a burst of decisions is
+   * one write. */
+  function saveSession() {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void flushSession(), SAVE_DELAY_MS);
+  }
+
+  /** Save what changed since the last save to this computer's session file in
+   * the destination. Only refs are read, so a stale closure saves the latest. */
+  function flushSession(): Promise<void> {
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
     }
+    const run = saving.current.then(async () => {
+      const saved = savedRef.current;
+      if (!saved.dest) return;
+      const photos = { ...reviewedRef.current };
+      const videos = { ...videoReviewedRef.current };
+      const names = namesRef.current.filter((n) => !saved.names.has(n));
+      const delta = {
+        photos: diffDecisions(saved.photos, photos),
+        videos: diffDecisions(saved.videos, videos),
+        names,
+      };
+      if (isEmptyDelta(delta)) return;
+      try {
+        await sessionPut(saved.dest, delta);
+        savedRef.current = {
+          dest: saved.dest,
+          photos,
+          videos,
+          names: new Set([...saved.names, ...names]),
+        };
+        setSessionError(null);
+      } catch (err) {
+        // Kept in memory; the next decision or "Try again" saves it.
+        console.error("Failed to save review progress:", err);
+        setSessionError(String(err));
+      }
+    });
+    saving.current = run;
+    return run;
   }
 
   function setNames(names: string[]) {
@@ -446,6 +502,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   async function startScan() {
     if (!sourceDir || !destDir) return;
+    await flushSession();
     scanCancelled.current = false;
     setCancelling(false);
     setPhase("scanning");
@@ -512,21 +569,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const photoIndex = await index(photoPaths, "photo");
       const videoIndex = await index(foundVideos.map((v) => v.path), "video");
 
-      // This destination's review history: rejects are a permanent skip-list,
-      // accepted-but-not-copied decisions are restored later (resume).
-      const record = await sessions?.get<SessionRecord>(destDir);
-      const rev = record?.reviewed ?? {};
-      reviewedRef.current = rev;
-      const vrev = record?.videosReviewed ?? {};
-      videoReviewedRef.current = vrev;
+      // This destination's review history, from every computer that works on
+      // it: rejects are a permanent skip-list, accepted-but-not-copied
+      // decisions are restored later (resume).
+      const legacy = (await legacySessions?.get<LegacyRecord>(destDir)) ?? null;
+      const record = await sessionOpen(destDir, legacy);
+      setSharedWith(record.otherComputers);
+      const rev = record.photos;
+      reviewedRef.current = { ...rev };
+      const vrev = record.videos;
+      videoReviewedRef.current = { ...vrev };
 
       // Rename autocomplete pool: manifest history (past copies) + names saved in
-      // this destination's session record. Merged, deduplicated, sorted.
+      // this destination's sessions. Merged, deduplicated, sorted.
       const manifestNames = await renamedTargets(destDir).catch(() => []);
-      const pool = Array.from(
-        new Set([...(record?.names ?? []), ...manifestNames]),
-      ).sort((a, b) => a.localeCompare(b));
+      const pool = Array.from(new Set([...record.names, ...manifestNames])).sort((a, b) =>
+        a.localeCompare(b),
+      );
       setNames(pool);
+      savedRef.current = {
+        dest: destDir,
+        photos: { ...rev },
+        videos: { ...vrev },
+        names: new Set(pool),
+      };
+      setSessionError(null);
 
       const bad: { path: string; error: string }[] = [];
       // One photo per content hash: the same file in two card folders is shown
@@ -722,7 +789,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCopyProgress(null);
     setCopyCancelled(false);
     setCancelling(false);
-    await saveSession();
+    await flushSession();
     const unlisten = await onCopyProgress((p) => {
       if (p.jobId === job) setCopyProgress(p);
     });
@@ -1013,6 +1080,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     filteredOut,
     filteredOutVideos,
     duplicates,
+    sharedWith,
     startScan,
     cancelScan,
     resetToSetup,
@@ -1054,6 +1122,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     cancelCopy,
     cancelling,
     copyCancelled,
+    sessionError,
+    retrySave: flushSession,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

@@ -3,11 +3,15 @@ mod exif;
 mod fs_ops;
 mod index;
 mod jobs;
+mod machine;
 mod manifest;
 mod names;
 mod preview;
 mod roots;
 mod scan;
+mod session;
+
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -18,6 +22,14 @@ pub fn run() {
     let _ = std::env::set_current_dir(std::env::temp_dir());
 
     tauri::Builder::default()
+        // Two copies of the app on one computer would write the same session
+        // and manifest files; a second launch just brings the first forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
@@ -25,7 +37,9 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .manage(jobs::Jobs::default())
         .manage(roots::Roots::default())
+        .manage(session::Sessions::default())
         .setup(|app| {
+            machine::init(app.handle());
             preview::init(app.handle());
             Ok(())
         })
@@ -38,6 +52,8 @@ pub fn run() {
             preview::get_previews,
             preview::warm_previews,
             copy::copy_media,
+            session::session_open,
+            session::session_put,
             jobs::cancel_job
         ])
         .run(tauri::generate_context!())
