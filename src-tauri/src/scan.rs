@@ -6,6 +6,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use walkdir::WalkDir;
 
 use crate::jobs::{CancelToken, Jobs};
+use crate::roots::Roots;
 
 /// One "photo" = a pair of files sharing a base name (stem).
 /// The JPG is the preview, the ARW its companion; either one may be missing.
@@ -194,23 +195,48 @@ fn is_video_companion(stem: &str, video_stems: &std::collections::HashSet<&str>)
 /// Recursively scan the source directory. Collects .jpg/.jpeg/.arw photo pairs
 /// and standalone .mp4 clips (case-insensitive). Read-only — changes nothing.
 /// Reports progress via `scan://progress` events; `cancel_job(job_id)` stops it.
+/// The files found become the only ones the other commands accept, and the
+/// webview may load them (deep zoom, video) through the asset protocol.
 #[tauri::command]
 pub async fn scan_source(
     app: AppHandle,
     path: String,
     job_id: String,
 ) -> Result<ScanResult, String> {
+    let roots = app.state::<Roots>();
+    roots.set_files(Vec::<String>::new());
     let token = app.state::<Jobs>().start(&job_id);
     let handle = app.clone();
+    let root = path.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        scan_dir(&path, &token, |files_scanned, images_found| {
+        scan_dir(&root, &token, |files_scanned, images_found| {
             let _ = handle.emit("scan://progress", ScanProgress { files_scanned, images_found });
         })
     })
     .await
     .map_err(|e| format!("Scan task aborted: {e}"));
     app.state::<Jobs>().finish(&job_id);
-    result?
+    let result = result??;
+
+    roots.set_files(result.files());
+    // Without it only deep zoom and video break; previews still work.
+    if let Err(e) = app.asset_protocol_scope().allow_directory(&path, true) {
+        eprintln!("fotocull: cannot grant media access: {e}");
+    }
+    Ok(result)
+}
+
+impl ScanResult {
+    /// Every file path in the result.
+    fn files(&self) -> Vec<String> {
+        let photos = self
+            .photos
+            .iter()
+            .flat_map(|p| [p.jpg_path.clone(), p.arw_path.clone()])
+            .flatten();
+        let videos = self.videos.iter().map(|v| v.path.clone());
+        photos.chain(videos).collect()
+    }
 }
 
 /// The walk itself, without the app handle so tests can drive it.

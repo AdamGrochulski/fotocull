@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppState } from "../state/appStore";
 import { videoSrc } from "../lib/media";
-import { openFolder } from "../lib/fs";
+import { openDestFolder } from "../lib/fs";
 import { isTypingTarget } from "../lib/keys";
 import { JobProgress } from "./JobProgress";
 import { DECISION_KEYS, RenameField, releaseButtonFocus } from "./ReviewScreen";
@@ -278,7 +278,7 @@ function VideoReviewComplete() {
           </p>
           <button
             className="fc-btn"
-            onClick={() => destDir && openFolder(destDir)}
+            onClick={() => void openDestFolder().catch((err) => console.error(err))}
             disabled={!destDir}
           >
             Open folder

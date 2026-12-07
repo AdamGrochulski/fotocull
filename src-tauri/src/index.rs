@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::exif::{parse_meta, parse_meta_file, MediaMeta};
 use crate::jobs::{CancelToken, Jobs, Throttle, PROGRESS_EVERY};
 use crate::manifest::load_manifest;
+use crate::roots::Roots;
 
 /// Hashes and EXIF of files seen before, so a rescan of the same card reads
 /// only new files instead of every byte again. Lives in the app cache dir.
@@ -175,6 +176,9 @@ pub async fn index_media(
     kind: String,
     job_id: String,
 ) -> Result<Vec<IndexResult>, String> {
+    let roots = app.state::<Roots>();
+    roots.check_all(paths.iter().map(String::as_str))?;
+    roots.set_dest(&dest_dir);
     let token = app.state::<Jobs>().start(&job_id);
     let cache_file = cache_path(&app);
     let handle = app.clone();

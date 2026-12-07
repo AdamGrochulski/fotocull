@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::jobs::{CancelToken, Jobs, Throttle, PROGRESS_EVERY};
 use crate::manifest::{hash_file, load_manifest, save_manifest, ManifestEntry, VideoEntry};
 use crate::names::sanitize_name;
+use crate::roots::Roots;
 
 /// One accepted photo to copy, sent from the frontend.
 #[derive(Deserialize)]
@@ -209,6 +210,14 @@ pub async fn copy_media(
     photos: Vec<CopyJob>,
     videos: Vec<VideoJob>,
 ) -> Result<MediaCopyReport, String> {
+    let roots = app.state::<Roots>();
+    let sources = photos
+        .iter()
+        .flat_map(|p| [p.jpg_path.as_deref(), p.arw_path.as_deref()])
+        .flatten()
+        .chain(videos.iter().map(|v| v.path.as_str()));
+    roots.check_all(sources)?;
+    roots.set_dest(&dest_dir);
     let token = app.state::<Jobs>().start(&job_id);
     let handle = app.clone();
     let id = job_id.clone();

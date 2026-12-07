@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::exif::parse_meta;
+use crate::roots::Roots;
 
 /// Longest side of the review preview. Sharp on a 1440p screen at Fit, and a
 /// decoded copy is ~17 MB instead of ~96 MB for a 24 MP original, so a dozen
@@ -283,8 +284,20 @@ fn prune(dir: &Path, max_bytes: u64) {
     }
 }
 
-fn run(dir: &Path, req: &PreviewRequest) -> PreviewResult {
-    match ensure(dir, &req.hash, &req.path) {
+/// Each request with `Err` if its file isn't one the scan found.
+fn vet(app: &AppHandle, items: Vec<PreviewRequest>) -> Vec<(PreviewRequest, Result<(), String>)> {
+    let roots = app.state::<Roots>();
+    items
+        .into_iter()
+        .map(|req| {
+            let allowed = roots.check(&req.path);
+            (req, allowed)
+        })
+        .collect()
+}
+
+fn run(dir: &Path, (req, allowed): &(PreviewRequest, Result<(), String>)) -> PreviewResult {
+    match allowed.clone().and_then(|()| ensure(dir, &req.hash, &req.path)) {
         Ok(info) => PreviewResult { hash: req.hash.clone(), info: Some(info), error: None },
         Err(e) => PreviewResult { hash: req.hash.clone(), info: None, error: Some(e) },
     }
@@ -293,8 +306,12 @@ fn run(dir: &Path, req: &PreviewRequest) -> PreviewResult {
 /// Previews for the photos needed right now (the one on screen and its
 /// neighbours). Generated in parallel on demand; cached ones return at once.
 #[tauri::command]
-pub async fn get_previews(items: Vec<PreviewRequest>) -> Result<Vec<PreviewResult>, String> {
+pub async fn get_previews(
+    app: AppHandle,
+    items: Vec<PreviewRequest>,
+) -> Result<Vec<PreviewResult>, String> {
     let dir = cache_dir()?;
+    let items = vet(&app, items);
     tauri::async_runtime::spawn_blocking(move || items.par_iter().map(|r| run(dir, r)).collect())
         .await
         .map_err(|e| format!("Preview task aborted: {e}"))
@@ -305,6 +322,7 @@ pub async fn get_previews(items: Vec<PreviewRequest>) -> Result<Vec<PreviewResul
 #[tauri::command]
 pub fn warm_previews(app: AppHandle, items: Vec<PreviewRequest>) -> Result<(), String> {
     let dir = cache_dir()?;
+    let items = vet(&app, items);
     let generation = WARM_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
         let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(WARM_THREADS).build() else {

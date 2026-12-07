@@ -1,5 +1,5 @@
 import { useAppState } from "../state/appStore";
-import { openFolder } from "../lib/fs";
+import { openDestFolder } from "../lib/fs";
 import "./SummaryScreen.css";
 
 export function SummaryScreen() {
@@ -51,7 +51,7 @@ export function SummaryScreen() {
         <code className="summary-path">{destDir}</code>
         <button
           className="fc-btn"
-          onClick={() => destDir && openFolder(destDir)}
+          onClick={() => void openDestFolder().catch((err) => console.error(err))}
           disabled={!destDir}
         >
           Open folder

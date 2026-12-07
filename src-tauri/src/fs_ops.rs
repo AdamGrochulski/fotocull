@@ -1,7 +1,9 @@
 use std::path::Path;
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
+
+use crate::roots::Roots;
 
 /// Directory status returned to the frontend after validating a selection.
 #[derive(Serialize)]
@@ -58,21 +60,16 @@ pub fn check_dir(path: String, probe_write: bool) -> DirStatus {
     }
 }
 
-/// Open a folder in the OS file manager. Uses the opener plugin from the backend
-/// (no frontend ACL/scope needed).
+/// Open the destination folder (the one the last index or copy used) in the OS
+/// file manager. Takes no path: opening arbitrary paths would let the webview
+/// launch programs.
 #[tauri::command]
-pub fn open_folder(app: AppHandle, path: String) -> Result<(), String> {
+pub fn open_dest_folder(app: AppHandle, roots: State<'_, Roots>) -> Result<(), String> {
+    let dest = roots.dest().ok_or("No destination folder yet")?;
+    if !dest.is_dir() {
+        return Err(format!("Not a folder: {}", dest.display()));
+    }
     app.opener()
-        .open_path(path, None::<&str>)
+        .open_path(dest.to_string_lossy(), None::<&str>)
         .map_err(|e| format!("Cannot open folder: {e}"))
-}
-
-/// Grant the asset protocol read access to a directory (recursively), so the
-/// frontend can stream video files from it via `convertFileSrc`. Called with the
-/// source folder before video playback. Read-only — the scope only permits reads.
-#[tauri::command]
-pub fn allow_media_dir(app: AppHandle, path: String) -> Result<(), String> {
-    app.asset_protocol_scope()
-        .allow_directory(&path, true)
-        .map_err(|e| format!("Cannot grant media access: {e}"))
 }

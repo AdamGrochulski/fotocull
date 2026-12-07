@@ -22,7 +22,6 @@ import {
   type CopyProgress,
   type CopyReport,
 } from "../lib/copy";
-import { allowMediaDir } from "../lib/media";
 import { cancelJob, isCancelled, newJobId } from "../lib/jobs";
 import { sanitizeName } from "../lib/names";
 import { warmPreviews } from "../lib/previews";
@@ -492,14 +491,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       activeJob.current = null;
     }
     if (scanCancelled.current) return scanStopped();
-
-    // Let the webview read originals (deep zoom) and stream clips straight
-    // from the source folder. Read-only access.
-    try {
-      await allowMediaDir(sourceDir);
-    } catch (err) {
-      console.error("Failed to grant media access:", err);
-    }
 
     // Step 2: index (hash + EXIF) photos by their identity file, then clips.
     // Already-copied and previously rejected items are hidden; unreadable files

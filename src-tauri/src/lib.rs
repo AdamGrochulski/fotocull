@@ -6,6 +6,7 @@ mod jobs;
 mod manifest;
 mod names;
 mod preview;
+mod roots;
 mod scan;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -23,14 +24,14 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(jobs::Jobs::default())
+        .manage(roots::Roots::default())
         .setup(|app| {
             preview::init(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             fs_ops::check_dir,
-            fs_ops::open_folder,
-            fs_ops::allow_media_dir,
+            fs_ops::open_dest_folder,
             scan::scan_source,
             manifest::renamed_targets,
             index::index_media,
