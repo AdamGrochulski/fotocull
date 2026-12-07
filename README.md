@@ -13,6 +13,9 @@ I built it for a Sony A6000, which saves every shot as a `.JPG` plus a RAW
 `.ARW`, and for the occasional `.MP4` clip. You review the JPG; the ARW can be
 copied along with it. Any folder of JPG/ARW/MP4 files works.
 
+The app speaks English and Polish. It follows the system language; you can
+switch it in the settings (`Ctrl+,`, or `Cmd+,` on a Mac).
+
 <!-- TODO screenshot: assets/hero.png (no recognisable people) -->
 
 ## Install
@@ -33,16 +36,33 @@ screen offers to install it.
 
 ## Using it
 
-1. Pick the card (source) and a destination folder.
+1. Pick the card (source) and a destination folder. The last few folders you
+   scanned are offered on the start screen.
 2. Scan. Photos already copied to that destination, or rejected there before,
    are skipped.
 3. Go through the photos: accept, reject, or rename. Press `G` to switch to a
    grid of the whole shoot, where frames shot within two seconds of each other
-   are stacked together.
-4. Copy. You can copy at any point; undecided photos wait for the next session.
+   (adjustable in the settings) are stacked together.
+4. Copy. The copy runs in the background, so you can go on reviewing while it
+   works. Undecided photos wait for the next session.
+
+Every decision can be undone with `U` (or `Ctrl+Z`), including a whole grid
+selection at once. Undoing a reject also clears it from the destination's
+records, so the photo shows up again on the next scan.
 
 To pick the best frame of a burst, open several frames side by side with
-`C`. With *Sync zoom* on, zooming into one frame zooms into all of them.
+`C`. With *Sync zoom* on, zooming into one frame zooms into all of them. A
+name and the ARW choice can be set for a whole burst in the grid (`N`, `R`),
+and in the single view they carry over to the next frame of the same burst.
+
+Photos rejected in an earlier session can be brought back: in the grid, the
+*rejected earlier* filter lists them. Photos copied without their ARW are under
+*no RAW*, where `R` queues the ARW for the next copy.
+
+`H` shows a histogram and `J` marks blown highlights in red and crushed shadows
+in blue. Focus peaking (`P`) and the clipping overlay stay on as you move
+between photos, until you turn them off; the app always starts with the plain
+photo.
 
 The scan screen also shows a short report on the shoot, read from EXIF: how
 many photos were slower than 1/60 s, whether the camera kept hitting its Auto
@@ -57,19 +77,32 @@ and rename flow.
 | Key | Action |
 |-----|--------|
 | `→` `A` `Space` | Accept |
-| `←` `X` | Reject |
-| `Backspace` `U` | Back to the previous photo |
+| `←` `X` `Delete` | Reject |
+| `U` `Backspace` `Ctrl+Z` | Undo the last decision |
+| `[` `]` | Previous / next photo without deciding |
+| `0` | Clear the decision |
 | `R` | Also copy the ARW |
+| `N` | Rename |
 | `G` | Grid / single view |
 | `C` | Compare |
 | `P` | Focus peaking (highlights sharp edges) |
+| `J` | Clipped highlights and shadows |
+| `H` | Histogram |
 | `F` / `1` | Fit / 100% |
-| `+` / `−` | Zoom |
+| `+` / `-` | Zoom |
 | `L` | Keep the zoom when moving to the next photo |
 | `?` | All shortcuts |
+| `Ctrl+,` | Settings |
+
+In the settings, the arrow keys can be switched to only move between photos;
+`A` and `X` then decide.
 
 In the grid: arrows move, `Shift` and `Ctrl` select, `A` / `X` decide for the
-whole selection, `0` clears, `Enter` opens a photo.
+whole selection, `0` clears (or restores a photo rejected earlier), `R` and `N`
+set the ARW and a name for the selection, `Enter` opens a photo.
+
+In compare: `1`-`4` or `Tab` choose a frame, then `A`, `X`, `R` and `N` act on
+it, `Enter` is done and `Esc` goes back.
 
 Holding a key down doesn't run through photos; each decision needs its own
 key press.
@@ -91,10 +124,20 @@ suffix. Characters a file name can't contain are replaced with `-`, so
 ## Duplicates and sessions
 
 Photos are recognised by content (SHA-256), not by name. The destination keeps
-a hidden `.fotocull/manifest.json` of everything copied there, so a photo
-doesn't show up again on the next scan, even after it was renamed. Rejected
-photos are remembered per destination and stay hidden too. If you quit in the
-middle, the review continues where you stopped.
+a hidden `.fotocull/` folder with a record of everything copied there, so a
+photo doesn't show up again on the next scan, even after it was renamed.
+Rejected photos are remembered per destination and stay hidden too. If you
+quit in the middle, the review continues where you stopped.
+
+## One destination, several computers
+
+The destination can be a folder synced by Google Drive, OneDrive or Dropbox,
+used from several computers. Each computer writes only its own files in
+`.fotocull/` and reads everyone's, so what was copied or rejected on one
+computer is skipped on the others as soon as the folder has synced.
+
+One limit: if two people copy the same photo before their folders have synced,
+it is copied twice (under two names). Nothing is lost or overwritten.
 
 ## How it works
 
