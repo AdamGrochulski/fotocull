@@ -30,6 +30,7 @@ export function ScanScreen() {
     startReview,
     cancelScan,
     cancelling,
+    copyStage,
   } = useAppState();
 
   if (phase === "scanning") {
@@ -76,7 +77,12 @@ export function ScanScreen() {
       <header className="scan-header">
         <h2>Scan result</h2>
         <div className="scan-header__actions">
-          <button className="fc-btn" onClick={resetToSetup}>
+          <button
+            className="fc-btn"
+            onClick={resetToSetup}
+            disabled={copyStage === "copying"}
+            title={copyStage === "copying" ? "Wait for the copy to finish" : undefined}
+          >
             ← Change folders
           </button>
           {(photos.length > 0 || videos.length > 0) && (

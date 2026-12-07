@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useAppState, COMPARE_MAX } from "../state/appStore";
+import { useAppState, COMPARE_MAX, type CopyStatus } from "../state/appStore";
 import { burstGroups } from "../lib/bursts";
 import { isTypingTarget } from "../lib/keys";
 import { JobProgress } from "./JobProgress";
@@ -9,7 +9,8 @@ import type { Decision } from "../types/review";
 import type { Photo } from "../types/photo";
 import "./GridView.css";
 
-type Filter = "all" | "undecided" | "accepted" | "rejected";
+/** "all" leaves out photos copied this session; "copied" shows only them. */
+type Filter = "all" | "undecided" | "accepted" | "rejected" | "copied";
 
 /** One cell: a photo, or the visible head of a collapsed burst. */
 interface Item {
@@ -50,10 +51,11 @@ export function GridView() {
     compareIndices,
     copyStage,
     copyProgress,
-    runCopy,
+    copyState,
+    pendingCopies,
+    copyNow,
     cancelCopy,
     cancelling,
-    videoDecisions,
   } = useAppState();
 
   const [filter, setFilter] = useState<Filter>(prefs.filter);
@@ -66,9 +68,13 @@ export function GridView() {
   prefs.stack = stack;
 
   const groups = useMemo(() => burstGroups(photos), [photos]);
+  const statuses = useMemo(
+    () => photos.map((p) => (p.hash ? copyState[p.hash] : undefined)),
+    [photos, copyState],
+  );
   const items = useMemo(
-    () => buildItems(groups, decisions, filter, stack, expanded),
-    [groups, decisions, filter, stack, expanded],
+    () => buildItems(groups, decisions, statuses, filter, stack, expanded),
+    [groups, decisions, statuses, filter, stack, expanded],
   );
   const position = useMemo(() => {
     const m = new Map<number, number>();
@@ -287,8 +293,7 @@ export function GridView() {
   const accepted = decisions.filter((d) => d?.kind === "accept").length;
   const rejected = decisions.filter((d) => d?.kind === "reject").length;
   const left = photos.length - accepted - rejected;
-  const videosAccepted = videoDecisions.filter((d) => d?.kind === "accept").length;
-  const toCopy = accepted + videosAccepted;
+  const copiedCount = statuses.filter((st) => st === "copied").length;
   const selCount = targets().length;
 
   return (
@@ -313,6 +318,16 @@ export function GridView() {
               {f}
             </button>
           ))}
+          {copiedCount > 0 && (
+            <button
+              className={`grid-filter ${filter === "copied" ? "is-active" : ""}`}
+              onClick={() => setFilter("copied")}
+              aria-pressed={filter === "copied"}
+              title="Photos copied in this session (hidden from the other views)"
+            >
+              copied {copiedCount}
+            </button>
+          )}
         </div>
         <label className="review-toggle grid-stack-toggle" title="Group frames shot within 2 s (S on one burst)">
           <input type="checkbox" checked={stack} onChange={(e) => setStack(e.currentTarget.checked)} />
@@ -327,7 +342,7 @@ export function GridView() {
               compact
               label="Copying"
               done={copyProgress?.done ?? 0}
-              total={copyProgress?.total ?? toCopy}
+              total={copyProgress?.total ?? pendingCopies}
               bytesDone={copyProgress?.bytesDone}
               bytesTotal={copyProgress?.bytesTotal}
               onCancel={cancelCopy}
@@ -336,11 +351,15 @@ export function GridView() {
           ) : (
             <button
               className="fc-btn fc-btn--primary"
-              onClick={runCopy}
-              disabled={toCopy === 0}
-              title={toCopy === 0 ? "Accept photos first" : "Copy accepted photos now; undecided ones stay for later"}
+              onClick={() => void copyNow()}
+              disabled={pendingCopies === 0}
+              title={
+                pendingCopies === 0
+                  ? "Accept photos first"
+                  : "Copy the accepted photos now and keep reviewing"
+              }
             >
-              Copy {toCopy} →
+              Copy {pendingCopies} →
             </button>
           )}
         </span>
@@ -370,6 +389,7 @@ export function GridView() {
                   item={it}
                   photo={photos[it.index]}
                   decision={decisions[it.index]}
+                  status={statuses[it.index]}
                   stackDecisions={it.stack?.map((i) => decisions[i])}
                   focused={it.index === focus}
                   selected={selected.has(it.index)}
@@ -404,7 +424,9 @@ export function GridView() {
   );
 }
 
-function passes(d: Decision | undefined, filter: Filter): boolean {
+function passes(d: Decision | undefined, status: CopyStatus | undefined, filter: Filter): boolean {
+  if (filter === "copied") return status === "copied";
+  if (status === "copied") return false;
   if (filter === "all") return true;
   if (filter === "undecided") return !d;
   if (filter === "accepted") return d?.kind === "accept";
@@ -414,13 +436,14 @@ function passes(d: Decision | undefined, filter: Filter): boolean {
 function buildItems(
   groups: number[][],
   decisions: (Decision | undefined)[],
+  statuses: (CopyStatus | undefined)[],
   filter: Filter,
   stack: boolean,
   expanded: Set<number>,
 ): Item[] {
   const items: Item[] = [];
   for (const g of groups) {
-    const members = g.filter((i) => passes(decisions[i], filter));
+    const members = g.filter((i) => passes(decisions[i], statuses[i], filter));
     if (members.length === 0) continue;
     const burst = g.length > 1;
     if (stack && members.length > 1 && !expanded.has(g[0])) {
@@ -436,6 +459,7 @@ interface TileProps {
   item: Item;
   photo: Photo;
   decision?: Decision;
+  status?: CopyStatus;
   stackDecisions?: (Decision | undefined)[];
   focused: boolean;
   selected: boolean;
@@ -452,6 +476,7 @@ function GridTile({
   item,
   photo,
   decision,
+  status,
   stackDecisions,
   focused,
   selected,
@@ -519,7 +544,19 @@ function GridTile({
           </span>
         )}
         <span className="grid-tile__mark">
-          {item.stack ? (kept ? `${kept} kept` : "") : decision?.kind === "accept" ? "kept" : decision?.kind === "reject" ? "rejected" : ""}
+          {status === "copying"
+            ? "copying…"
+            : status === "copied"
+              ? "copied"
+              : item.stack
+                ? kept
+                  ? `${kept} kept`
+                  : ""
+                : decision?.kind === "accept"
+                  ? "kept"
+                  : decision?.kind === "reject"
+                    ? "rejected"
+                    : ""}
         </span>
       </div>
     </div>

@@ -607,3 +607,10 @@
   margin: var(--fc-s2) 0 0;
   padding-left: 1.2em;
 }
+
+.review-copied {
+  min-width: 14rem;
+  text-align: center;
+  font-family: var(--fc-mono);
+  color: var(--fc-green);
+}

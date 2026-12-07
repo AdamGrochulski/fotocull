@@ -112,8 +112,15 @@ function ReviewCard({ photo }: { photo: Photo }) {
     openCompare,
     cancelCompare,
     showGrid,
+    copyState,
+    copyStage,
+    copyProgress,
+    cancelCopy,
+    cancelling,
   } = useAppState();
   const selecting = reviewMode === "select";
+  // Copied (or being copied) this session: shown, but its decision is final.
+  const copyStatus = photo.hash ? copyState[photo.hash] : undefined;
 
   const existing = decisions[reviewIndex];
   const hasArw = !!photo.arwPath;
@@ -273,6 +280,18 @@ function ReviewCard({ photo }: { photo: Photo }) {
           <span className="review-counter__sep">/</span>
           <span>{photos.length}</span>
         </div>
+        {copyStage === "copying" && (
+          <JobProgress
+            compact
+            label="Copying"
+            done={copyProgress?.done ?? 0}
+            total={copyProgress?.total ?? 0}
+            bytesDone={copyProgress?.bytesDone}
+            bytesTotal={copyProgress?.bytesTotal}
+            onCancel={cancelCopy}
+            cancelling={cancelling}
+          />
+        )}
         <span className="review-top__right">
           <button
             className="fc-btn"
@@ -395,7 +414,12 @@ function ReviewCard({ photo }: { photo: Photo }) {
           placeholder={`Rename… (default: ${photo.baseName})`}
         />
 
-        {!selecting && (
+        {!selecting && copyStatus && (
+          <span className="review-copied">
+            {copyStatus === "copied" ? "Copied" : "Copying…"}
+          </span>
+        )}
+        {!selecting && !copyStatus && (
           <>
             <button className="fc-btn fc-btn--reject review-btn" onClick={reject} title="Reject (← or X)">
               ← Reject
@@ -483,7 +507,8 @@ function ReviewComplete() {
     reviewPrev,
     copyStage,
     copyProgress,
-    runCopy,
+    pendingCopies,
+    finish,
     cancelCopy,
     cancelling,
     showGrid,
@@ -494,7 +519,6 @@ function ReviewComplete() {
   const withArw = decisions.filter((d) => d?.kind === "accept" && d.includeArw).length;
   const renamed = decisions.filter((d) => d?.kind === "accept" && d.newName).length;
   const videosAccepted = videoDecisions.filter((d) => d?.kind === "accept").length;
-  const totalAccepted = accepted + videosAccepted;
   const hasVideos = videos.length > 0;
 
   return (
@@ -509,7 +533,7 @@ function ReviewComplete() {
         <Stat label="Renamed" value={renamed} />
       </div>
 
-      {copyStage === "idle" && (
+      {copyStage !== "copying" && (
         <>
           <p className="review-note">
             Accepted photos will be copied to <code>{destDir}</code> and recorded in
@@ -524,10 +548,10 @@ function ReviewComplete() {
             </button>
             <button
               className="fc-btn fc-btn--primary"
-              onClick={runCopy}
-              title={totalAccepted === 0 ? "Nothing to copy — finish the session" : "Copy accepted"}
+              onClick={() => void finish()}
+              title={pendingCopies === 0 ? "Nothing left to copy: finish the session" : "Copy accepted"}
             >
-              {totalAccepted === 0 ? "Finish →" : `Copy ${totalAccepted} accepted →`}
+              {pendingCopies === 0 ? "Finish →" : `Copy ${pendingCopies} accepted →`}
             </button>
           </div>
           {hasVideos && videosAccepted > 0 && (
@@ -542,7 +566,7 @@ function ReviewComplete() {
         <JobProgress
           label="Copying"
           done={copyProgress?.done ?? 0}
-          total={copyProgress?.total ?? totalAccepted}
+          total={copyProgress?.total ?? pendingCopies}
           bytesDone={copyProgress?.bytesDone}
           bytesTotal={copyProgress?.bytesTotal}
           current={copyProgress?.current}

@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from "react";
 import { load, type Store } from "@tauri-apps/plugin-store";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { checkDir, pickDirectory } from "../lib/fs";
 import { scanSource, onScanProgress, type ScanProgress } from "../lib/scan";
 import { renamedTargets } from "../lib/manifest";
@@ -63,6 +65,9 @@ export type ReviewMode = "single" | "grid" | "select" | "compare";
 
 /** Which media the review screen is showing. */
 export type MediaTab = "photos" | "videos";
+
+/** A copied item, or one being copied right now. */
+export type CopyStatus = "copying" | "copied";
 
 /** Max photos side by side in compare (current + 3 more). */
 export const COMPARE_MAX = 4;
@@ -171,14 +176,23 @@ interface AppState {
   /** Close the compare grid and advance to the next undecided frame. */
   finishCompare: () => void;
 
-  // --- copy (Stage 5) ---
+  // --- copy ---
+  /** "copying" while a copy runs (review stays usable); "done" once finished. */
   copyStage: "idle" | "copying" | "done";
   copyProgress: CopyProgress | null;
+  /** Photo copies of this session so far (all runs added up). */
   copyReport: CopyReport | null;
-  /** Result of the video copy pass (null if no videos were accepted). */
+  /** Video copies of this session so far (null if none were copied). */
   videoReport: CopyReport | null;
-  /** Copy all accepted photos and videos to the destination folder. */
-  runCopy: () => Promise<void>;
+  /** Per hash: being copied now, or already copied this session. Those
+   * items are locked: their decision can't change any more. */
+  copyState: Record<string, CopyStatus>;
+  /** Accepted items not copied yet (photos + videos). */
+  pendingCopies: number;
+  /** Copy everything accepted so far in the background; review goes on. */
+  copyNow: () => Promise<void>;
+  /** Copy what's left (or wait for the running copy), then show the summary. */
+  finish: () => Promise<void>;
   /** Stop the running copy (the item in progress is rolled back). */
   cancelCopy: () => void;
   /** Cancel was clicked and the job hasn't stopped yet. */
@@ -216,6 +230,19 @@ function pruneCopied(
     if (next[h]?.kind === "accept") delete next[h];
   }
   return next;
+}
+
+/** Add up the reports of several copy runs of one session. */
+function mergeReports(a: CopyReport | null, b: CopyReport): CopyReport {
+  if (!a) return b;
+  return {
+    copied: a.copied + b.copied,
+    filesCopied: a.filesCopied + b.filesCopied,
+    errors: [...a.errors, ...b.errors],
+    copiedHashes: [...a.copiedHashes, ...b.copiedHashes],
+    alreadyCopied: [...a.alreadyCopied, ...b.alreadyCopied],
+    failed: [...a.failed, ...b.failed],
+  };
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -268,6 +295,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [copyReport, setCopyReport] = useState<CopyReport | null>(null);
   const [videoReport, setVideoReport] = useState<CopyReport | null>(null);
   const [copyCancelled, setCopyCancelled] = useState(false);
+  const [copyState, setCopyStateValue] = useState<Record<string, CopyStatus>>({});
+  /** Latest copy state for event handlers (locks decisions). */
+  const copyStateRef = useRef<Record<string, CopyStatus>>({});
+  const copyJob = useRef<string | null>(null);
+  /** Settles when the running copy has ended (cancelled or not). */
+  const copyRun = useRef<Promise<void> | null>(null);
+  /** Show the summary once the running copy ends (Finish was clicked). */
+  const finishAfterCopy = useRef(false);
+  // Background copies end long after the click that started them: they read
+  // the decisions of that moment, not of the render that started them.
+  const decisionsRef = useRef<(Decision | undefined)[]>([]);
+  const videoDecisionsRef = useRef<(Decision | undefined)[]>([]);
+  decisionsRef.current = decisions;
+  videoDecisionsRef.current = videoDecisions;
+
+  function updateCopyState(change: (prev: Record<string, CopyStatus>) => Record<string, CopyStatus>) {
+    copyStateRef.current = change(copyStateRef.current);
+    setCopyStateValue(copyStateRef.current);
+  }
+
+  /** Copying or copied: the decision is final. */
+  function isLocked(hash: string | undefined): boolean {
+    return !!hash && !!copyStateRef.current[hash];
+  }
 
   /** The backend job running now (scan, index or copy), for Cancel. */
   const activeJob = useRef<string | null>(null);
@@ -311,6 +362,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })();
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  // Closing the window mid-copy loses the item in progress (it's rolled back
+  // on the next start), so ask first.
+  useEffect(() => {
+    const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
+      if (!copyJob.current) return;
+      const quit = await ask(
+        "A copy is still running. Quit anyway? It stops now, and photos not copied yet stay accepted for next time.",
+        { title: "fotocull", kind: "warning", okLabel: "Quit", cancelLabel: "Keep copying" },
+      );
+      if (!quit) {
+        event.preventDefault();
+        return;
+      }
+      // Stop cleanly so no half-written file stays behind, but don't hang
+      // the quit on a slow disk.
+      const id = copyJob.current;
+      if (id) void cancelJob(id).catch(() => {});
+      await Promise.race([copyRun.current, new Promise((r) => setTimeout(r, 3000))]);
+    });
+    return () => {
+      void unlisten.then((off) => off());
     };
   }, []);
 
@@ -384,6 +459,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setFilteredOutVideos(0);
     setDuplicates(0);
     setPhotos([]);
+    // A new scan is a new session: nothing copied yet in it.
+    updateCopyState(() => ({}));
+    setCopyStage("idle");
+    setCopyProgress(null);
+    setCopyReport(null);
+    setVideoReport(null);
+    setCopyCancelled(false);
+    finishAfterCopy.current = false;
     setVideos([]);
 
     // Step 1: recursive scan and pairing (photos + video clips).
@@ -549,7 +632,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // never get here (the scan hides them), so any reject in `reviewed` was
     // made in this session, e.g. before stepping back to the results screen.
     const reviewed = reviewedRef.current;
-    const seeded: (Decision | undefined)[] = photos.map((p) => {
+    const seeded: (Decision | undefined)[] = photos.map((p, i) => {
+      // Copied this session: its accept left the session record for the
+      // manifest, but the review still shows it as kept.
+      if (isLocked(p.hash)) return decisions[i];
       const r = p.hash ? reviewed[p.hash] : undefined;
       return r ? { kind: r.kind, includeArw: r.includeArw, newName: r.newName } : undefined;
     });
@@ -568,7 +654,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     // Seed video decisions the same way and resume at the first undecided clip.
     const videoReviewed = videoReviewedRef.current;
-    const seededV: (Decision | undefined)[] = videos.map((v) => {
+    const seededV: (Decision | undefined)[] = videos.map((v, i) => {
+      if (isLocked(v.hash)) return videoDecisions[i];
       const r = v.hash ? videoReviewed[v.hash] : undefined;
       return r?.kind === "accept"
         ? { kind: "accept", includeArw: false, newName: r.newName }
@@ -580,20 +667,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setVideoDecisions(seededV);
     setVideoIndex(firstUndecidedV === -1 ? videos.length : firstUndecidedV);
     setMediaTab(photos.length > 0 ? "photos" : "videos");
-
-    setCopyStage("idle");
-    setCopyProgress(null);
-    setCopyReport(null);
-    setVideoReport(null);
     setPhase("review");
   }
 
-  async function runCopy() {
-    if (!destDir) return;
+  /** Accepted items that still need copying, from the latest decisions. */
+  function pendingJobs(): { photos: CopyJob[]; videos: VideoJob[] } {
     const jobs: CopyJob[] = [];
     photos.forEach((p, i) => {
-      const d = decisions[i];
-      if (d?.kind !== "accept" || !p.hash) return;
+      const d = decisionsRef.current[i];
+      if (d?.kind !== "accept" || !p.hash || isLocked(p.hash)) return;
       jobs.push({
         baseName: p.baseName,
         jpgPath: p.jpgPath,
@@ -603,11 +685,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         newName: d.newName || undefined,
       });
     });
-
     const videoJobs: VideoJob[] = [];
     videos.forEach((v, i) => {
-      const d = videoDecisions[i];
-      if (d?.kind !== "accept" || !v.hash) return;
+      const d = videoDecisionsRef.current[i];
+      if (d?.kind !== "accept" || !v.hash || isLocked(v.hash)) return;
       videoJobs.push({
         baseName: v.baseName,
         path: v.path,
@@ -615,40 +696,110 @@ export function AppProvider({ children }: { children: ReactNode }) {
         newName: d.newName || undefined,
       });
     });
+    return { photos: jobs, videos: videoJobs };
+  }
 
+  function showSummary() {
+    finishAfterCopy.current = false;
+    setCopyStage("done");
+    setPhase("summary");
+  }
+
+  /**
+   * Copy every accepted item not copied yet. Runs in the background: the
+   * review stays usable, and the copied items are locked as they finish.
+   */
+  async function copyNow() {
+    if (!destDir || copyJob.current) return;
+    const pending = pendingJobs();
+    const hashes = [...pending.photos, ...pending.videos].map((j) => j.hash);
+    if (hashes.length === 0) {
+      if (finishAfterCopy.current) showSummary();
+      return;
+    }
+
+    const job = newJobId("copy");
+    copyJob.current = job;
+    let ended = () => {};
+    copyRun.current = new Promise<void>((resolve) => (ended = resolve));
+    updateCopyState((prev) => {
+      const next = { ...prev };
+      for (const h of hashes) next[h] = "copying";
+      return next;
+    });
     setCopyStage("copying");
     setCopyProgress(null);
-    setCopyReport(null);
-    setVideoReport(null);
     setCopyCancelled(false);
     setCancelling(false);
-    const job = newJobId("copy");
-    activeJob.current = job;
+    await saveSession();
     const unlisten = await onCopyProgress((p) => {
       if (p.jobId === job) setCopyProgress(p);
     });
+
+    let cancelled = false;
     try {
-      const report =
-        jobs.length + videoJobs.length > 0
-          ? await copyMedia(destDir, job, jobs, videoJobs)
-          : { photos: emptyReport(), videos: emptyReport(), cancelled: false };
-      setCopyReport(report.photos);
-      setVideoReport(videoJobs.length > 0 ? report.videos : null);
-      setCopyCancelled(report.cancelled);
+      const report = await copyMedia(destDir, job, pending.photos, pending.videos);
+      cancelled = report.cancelled;
+      setCopyCancelled(cancelled);
+      setCopyReport((prev) => mergeReports(prev, report.photos));
+      if (pending.videos.length > 0) setVideoReport((prev) => mergeReports(prev, report.videos));
+      const copied = new Set([
+        ...report.photos.copiedHashes,
+        ...report.photos.alreadyCopied,
+        ...report.videos.copiedHashes,
+        ...report.videos.alreadyCopied,
+      ]);
+      updateCopyState((prev) => {
+        const next = { ...prev };
+        for (const h of hashes) {
+          if (copied.has(h)) next[h] = "copied";
+          else delete next[h]; // failed or not reached: pending again
+        }
+        return next;
+      });
+      // Copied media now lives in the manifest. Accepts that failed stay in
+      // the session (with their ARW and rename choices) for the next try.
       reviewedRef.current = pruneCopied(reviewedRef.current, report.photos);
       videoReviewedRef.current = pruneCopied(videoReviewedRef.current, report.videos);
     } catch (err) {
-      setCopyReport(emptyReport([String(err)]));
+      setCopyReport((prev) => mergeReports(prev, emptyReport([String(err)])));
+      updateCopyState((prev) => {
+        const next = { ...prev };
+        for (const h of hashes) delete next[h];
+        return next;
+      });
+      cancelled = true; // don't loop on a broken destination
     } finally {
-      activeJob.current = null;
+      copyJob.current = null;
+      copyRun.current = null;
+      ended();
       setCancelling(false);
-      // Copied media now lives in the manifest. Accepts that failed stay in the
-      // session (with their ARW and rename choices) for the next try.
-      void saveSession();
       unlisten();
-      setCopyStage("done");
-      setPhase("summary");
+      void saveSession();
+      setCopyStage("idle");
     }
+
+    if (finishAfterCopy.current) {
+      // Photos accepted while that copy ran get their turn before the summary
+      // (failed ones once more with them, but never in a loop).
+      const more = pendingJobs();
+      const fresh = [...more.photos, ...more.videos].some((j) => !hashes.includes(j.hash));
+      if (!cancelled && fresh) void copyNow();
+      else showSummary();
+    }
+  }
+
+  async function finish() {
+    finishAfterCopy.current = true;
+    // A running copy shows the summary when it ends.
+    if (!copyJob.current) await copyNow();
+  }
+
+  function cancelCopy() {
+    setCancelling(true);
+    finishAfterCopy.current = false;
+    const id = copyJob.current;
+    if (id) void cancelJob(id).catch((err) => console.error("Cancel failed:", err));
   }
 
   function decideAt(
@@ -656,6 +807,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     kind: DecisionKind,
     opts: { includeArw: boolean; newName: string },
   ) {
+    // A photo being copied (or copied) keeps its decision.
+    if (isLocked(photos[index]?.hash)) return;
     // Store the name the file will really get, so autocomplete offers it back.
     const newName = sanitizeName(opts.newName);
     setDecisions((prev) => {
@@ -679,7 +832,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  function decideMany(indices: number[], kind: DecisionKind | null) {
+  function decideMany(all: number[], kind: DecisionKind | null) {
+    const indices = all.filter((i) => !isLocked(photos[i]?.hash));
     if (indices.length === 0) return;
     // ARW toggle and rename stay as they were; only the verdict changes.
     const nextReviewed = { ...reviewedRef.current };
@@ -716,13 +870,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     opts: { includeArw: boolean; newName: string },
   ) {
     decideAt(reviewIndex, kind, opts);
-    // Advance (clamped at the end — the end state shows the review summary).
-    setReviewIndex((i) => Math.min(i + 1, photos.length));
+    // Advance past photos already copied (the end shows the review summary).
+    setReviewIndex((i) => nextReviewable(i, 1));
+  }
+
+  /** The next photo from `i` in direction `step` that isn't copied yet. */
+  function nextReviewable(i: number, step: 1 | -1): number {
+    let j = i + step;
+    while (j >= 0 && j < photos.length && copyStateRef.current[photos[j]?.hash ?? ""] === "copied") {
+      j += step;
+    }
+    if (j < 0) return i; // nothing before: stay
+    return Math.min(j, photos.length);
   }
 
   // --- video review ---
   function decideVideoCurrent(kind: DecisionKind, opts: { newName: string }) {
     const index = videoIndex;
+    if (isLocked(videos[index]?.hash)) {
+      setVideoIndex((i) => Math.min(i + 1, videos.length));
+      return;
+    }
     const newName = sanitizeName(opts.newName);
     setVideoDecisions((prev) => {
       const next = prev.slice();
@@ -804,7 +972,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   function reviewPrev() {
-    setReviewIndex((i) => Math.max(0, i - 1));
+    setReviewIndex((i) => nextReviewable(i, -1));
   }
 
   function goToReview(index: number) {
@@ -827,6 +995,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   const canProceed = isSourceValid(sourceStatus) && isDestValid(destStatus);
+
+  function countPending(): number {
+    const open = (ds: (Decision | undefined)[], items: { hash?: string }[]) =>
+      ds.filter((d, i) => d?.kind === "accept" && !copyState[items[i]?.hash ?? ""]).length;
+    return open(decisions, photos) + open(videoDecisions, videos);
+  }
 
   const value: AppState = {
     sourceDir,
@@ -882,8 +1056,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     copyProgress,
     copyReport,
     videoReport,
-    runCopy,
-    cancelCopy: cancelActive,
+    copyState,
+    pendingCopies: countPending(),
+    copyNow,
+    finish,
+    cancelCopy,
     cancelling,
     copyCancelled,
   };

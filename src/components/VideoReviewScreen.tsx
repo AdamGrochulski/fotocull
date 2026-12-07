@@ -213,7 +213,8 @@ function VideoReviewComplete() {
     copyProgress,
     copyReport,
     videoReport,
-    runCopy,
+    pendingCopies,
+    finish,
     cancelCopy,
     cancelling,
   } = useAppState();
@@ -222,7 +223,6 @@ function VideoReviewComplete() {
   const rejected = videoDecisions.filter((d) => d?.kind === "reject").length;
   const renamed = videoDecisions.filter((d) => d?.kind === "accept" && d.newName).length;
   const photosAccepted = decisions.filter((d) => d?.kind === "accept").length;
-  const totalAccepted = accepted + photosAccepted;
 
   return (
     <div className="review review--done">
@@ -236,7 +236,7 @@ function VideoReviewComplete() {
         <Stat label="Photos kept" value={photosAccepted} />
       </div>
 
-      {copyStage === "idle" && (
+      {copyStage !== "copying" && (
         <>
           <p className="review-note">
             Accepted clips go to <code>video/</code> in <code>{destDir}</code> and
@@ -249,10 +249,10 @@ function VideoReviewComplete() {
             </button>
             <button
               className="fc-btn fc-btn--primary"
-              onClick={runCopy}
-              title={totalAccepted === 0 ? "Nothing to copy — finish the session" : "Copy accepted"}
+              onClick={() => void finish()}
+              title={pendingCopies === 0 ? "Nothing left to copy: finish the session" : "Copy accepted"}
             >
-              {totalAccepted === 0 ? "Finish →" : `Copy ${totalAccepted} accepted →`}
+              {pendingCopies === 0 ? "Finish →" : `Copy ${pendingCopies} accepted →`}
             </button>
           </div>
         </>
@@ -262,7 +262,7 @@ function VideoReviewComplete() {
         <JobProgress
           label="Copying"
           done={copyProgress?.done ?? 0}
-          total={copyProgress?.total ?? totalAccepted}
+          total={copyProgress?.total ?? pendingCopies}
           bytesDone={copyProgress?.bytesDone}
           bytesTotal={copyProgress?.bytesTotal}
           current={copyProgress?.current}
