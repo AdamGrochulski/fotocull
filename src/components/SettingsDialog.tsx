@@ -122,6 +122,14 @@ export function SettingsDialog() {
             />
             <span>s apart are one burst</span>
           </label>
+          <label className="settings__choice">
+            <input
+              type="checkbox"
+              checked={settings.carryInBurst}
+              onChange={(e) => update({ carryInBurst: e.currentTarget.checked })}
+            />
+            <span>Carry the name and ARW choice to the next frame of a burst</span>
+          </label>
         </fieldset>
 
         <fieldset className="settings__group">

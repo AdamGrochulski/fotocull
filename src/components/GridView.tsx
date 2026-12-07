@@ -5,7 +5,10 @@ import {
   type CopyStatus,
   type EarlierStatus,
 } from "../state/appStore";
-import { burstGroups } from "../lib/bursts";
+import { useBursts } from "../state/useBursts";
+import { namePreview, type Attrs } from "../state/decisions";
+import { sanitizeName } from "../lib/names";
+import { RenameField } from "./ReviewScreen";
 import { hintOnly, type Binding } from "../lib/keys";
 import { KeyLegend, useKeymap } from "./KeyLegend";
 import { JobProgress } from "./JobProgress";
@@ -75,6 +78,10 @@ export function GridView() {
     toggleAddRaw,
     undo,
     undoDepth,
+    toggleArwMany,
+    renameMany,
+    nameSuggestions,
+    draftFor,
   } = useAppState();
 
   const [filter, setFilter] = useState<Filter>(prefs.filter);
@@ -87,8 +94,9 @@ export function GridView() {
   const anchor = useRef(focus);
   prefs.filter = filter;
 
-  const gapMs = settings.burstGapSec * 1000;
-  const groups = useMemo(() => burstGroups(photos, gapMs), [photos, gapMs]);
+  const { groups } = useBursts();
+  /** The name bar (N) is open for the selection. */
+  const [naming, setNaming] = useState(false);
   const statuses = useMemo(
     () =>
       photos.map((p): Status | undefined => {
@@ -232,6 +240,17 @@ export function GridView() {
     });
   }
 
+  /** Name and ARW choice a tile shows: a kept photo's, or one given before deciding. */
+  function shownAttrs(i: number): Attrs | undefined {
+    const d = decisions[i];
+    return d ? (d.kind === "accept" ? d : undefined) : draftFor(photos[i]?.hash);
+  }
+
+  function applyName(name: string) {
+    renameMany(targets(), name);
+    setNaming(false);
+  }
+
   /** Undo the last change and select what it put back. */
   function undoHere() {
     const back = undo("photos");
@@ -265,11 +284,8 @@ export function GridView() {
       run: () => decideMany(targets(), null),
       hint: { label: filter === "rejectedEarlier" ? "restore" : "clear" },
     },
-    {
-      keys: ["R"],
-      run: () => toggleAddRaw(targets()),
-      hint: filter === "noRaw" ? { label: "add RAW" } : undefined,
-    },
+    { keys: ["R"], run: () => toggleArwMany(targets()), hint: { label: filter === "noRaw" ? "add RAW" : "ARW" } },
+    { keys: ["N"], run: () => (selCount ? setNaming(true) : false), hint: { label: "name" } },
     { keys: ["U", "Backspace", "Mod+Z"], run: undoHere, hint: { label: "undo", keys: ["U"] } },
     {
       keys: ["C"],
@@ -292,7 +308,7 @@ export function GridView() {
     },
     {
       keys: ["Enter", "Space", "G", "Escape"],
-      run: () => showSingle(focus),
+      run: (e) => (naming && e.key === "Escape" ? setNaming(false) : showSingle(focus)),
       hint: { label: "open", keys: ["Enter"] },
     },
     hintOnly("undo", ["Backspace", "Mod+Z"]),
@@ -383,6 +399,14 @@ export function GridView() {
           <SettingsButton />
           <button
             className="fc-btn"
+            onClick={() => setNaming(true)}
+            disabled={selCount === 0}
+            title="One name for the selected photos (N)"
+          >
+            Name…
+          </button>
+          <button
+            className="fc-btn"
             onClick={undoHere}
             disabled={undoDepth.photos === 0}
             title="Undo the last decision (U or Ctrl+Z)"
@@ -420,6 +444,19 @@ export function GridView() {
         </span>
       </header>
 
+      {naming && selCount > 0 && (
+        <NameBar
+          count={selCount}
+          initial={(() => {
+            const names = new Set(targets().map((i) => shownAttrs(i)?.newName ?? ""));
+            return names.size === 1 ? [...names][0] : "";
+          })()}
+          suggestions={nameSuggestions}
+          onApply={applyName}
+          onCancel={() => setNaming(false)}
+        />
+      )}
+
       <div
         className="grid-scroll"
         ref={scrollRef}
@@ -445,6 +482,7 @@ export function GridView() {
                   number={photoNumber(it.index)}
                   photo={photos[it.index]}
                   decision={decisions[it.index]}
+                  attrs={shownAttrs(it.index)}
                   status={statuses[it.index]}
                   stackDecisions={it.stack?.map((i) => decisions[i])}
                   focused={it.index === focus}
@@ -513,6 +551,8 @@ interface TileProps {
   number: number;
   photo: Photo;
   decision?: Decision;
+  /** New name / ARW choice of a kept photo, or given before deciding. */
+  attrs?: Attrs;
   status?: Status;
   stackDecisions?: (Decision | undefined)[];
   focused: boolean;
@@ -531,6 +571,7 @@ function GridTile({
   number,
   photo,
   decision,
+  attrs,
   status,
   stackDecisions,
   focused,
@@ -592,7 +633,17 @@ function GridTile({
       </div>
       <div className="grid-tile__cap">
         {number > 0 && <span className="grid-tile__no">{number}</span>}
-        <span className="grid-tile__name">{photo.baseName}</span>
+        <span
+          className={`grid-tile__name ${attrs?.newName ? "is-renamed" : ""}`}
+          title={attrs?.newName ? `${photo.baseName} → ${attrs.newName}` : undefined}
+        >
+          {attrs?.newName || photo.baseName}
+        </span>
+        {attrs?.includeArw && photo.arwPath && status !== "noRaw" && (
+          <span className="grid-tile__arw" title="The ARW is copied too">
+            +RAW
+          </span>
+        )}
         {(photo.meta?.exposureS ?? 0) > VERY_SLOW_SHUTTER_S * 1.001 && (
           <span className="grid-tile__slow" title="Slow shutter: check for motion blur">
             {shutterLabel(photo.meta!.exposureS!)}
@@ -620,6 +671,62 @@ function GridTile({
                     : ""}
         </span>
       </div>
+    </div>
+  );
+}
+
+/** Names the selected photos at once. Several photos with one name are copied
+ * as "Ania", "Ania_1", ... so the preview shows that. */
+function NameBar({
+  count,
+  initial,
+  suggestions,
+  onApply,
+  onCancel,
+}: {
+  count: number;
+  initial: string;
+  suggestions: string[];
+  onApply: (name: string) => void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(initial);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const name = sanitizeName(value);
+  return (
+    <div
+      className="grid-namebar"
+      role="group"
+      aria-label="Name the selected photos"
+      // Esc closes the bar (unless it only closed the suggestion list).
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.defaultPrevented) onCancel();
+      }}
+    >
+      <span className="grid-namebar__label">
+        Name {count} photo{count === 1 ? "" : "s"}
+      </span>
+      <RenameField
+        value={value}
+        onChange={setValue}
+        suggestions={suggestions}
+        onAccept={() => onApply(value)}
+        placeholder="New name (empty keeps the original names)"
+        inputRef={ref}
+      />
+      <span className="grid-namebar__preview">
+        {name ? namePreview(name, count) : value.trim() ? "no usable name" : "original names"}
+      </span>
+      <button className="fc-btn" onClick={onCancel}>
+        Cancel
+      </button>
+      <button className="fc-btn fc-btn--primary" onClick={() => onApply(value)}>
+        Apply
+      </button>
     </div>
   );
 }

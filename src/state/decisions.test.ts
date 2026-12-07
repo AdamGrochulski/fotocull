@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { applyChanges, attrsFor, pushUndo, revert, UNDO_MAX, type DecisionState } from "./decisions";
+import {
+  applyChanges,
+  attrsFor,
+  namePreview,
+  pushUndo,
+  revert,
+  UNDO_MAX,
+  type DecisionState,
+} from "./decisions";
 import { diffDecisions } from "../lib/session";
 
 const accept = { kind: "accept" as const, includeArw: false, newName: "" };
 const reject = { kind: "reject" as const, includeArw: false, newName: "" };
 
 function empty(n: number): DecisionState {
-  return { decisions: Array(n).fill(undefined), earlier: {}, reviewed: {} };
+  return { decisions: Array(n).fill(undefined), earlier: {}, reviewed: {}, drafts: {} };
 }
 
 describe("applyChanges + revert", () => {
@@ -33,6 +41,7 @@ describe("applyChanges + revert", () => {
       decisions: [undefined],
       earlier: { a: "rejected" },
       reviewed: { a: reject },
+      drafts: {},
     };
     const { state, entry } = applyChanges(start, [
       { index: 0, hash: "a", decision: accept, earlier: null },
@@ -47,6 +56,7 @@ describe("applyChanges + revert", () => {
       decisions: [undefined],
       earlier: { a: "rejected" },
       reviewed: { a: reject },
+      drafts: {},
     };
     const { state } = applyChanges(start, [
       { index: 0, hash: "a", decision: undefined, earlier: null },
@@ -55,13 +65,13 @@ describe("applyChanges + revert", () => {
   });
 
   it("an earlier reject keeps its record while still hidden", () => {
-    const start: DecisionState = { decisions: [undefined], earlier: { a: "rejected" }, reviewed: { a: reject } };
+    const start: DecisionState = { decisions: [undefined], earlier: { a: "rejected" }, reviewed: { a: reject }, drafts: {} };
     const { entry } = applyChanges(start, [{ index: 0, hash: "a", decision: undefined }]);
     expect(entry).toBeNull();
   });
 
   it("unqueuing an added RAW drops the session record but keeps the group", () => {
-    const start: DecisionState = { decisions: [undefined], earlier: { a: "noRaw" }, reviewed: {} };
+    const start: DecisionState = { decisions: [undefined], earlier: { a: "noRaw" }, reviewed: {}, drafts: {} };
     const add = { kind: "accept" as const, includeArw: true, newName: "" };
     const queued = applyChanges(start, [{ index: 0, hash: "a", decision: add }]).state;
     expect(queued.reviewed.a).toEqual(add);
@@ -105,11 +115,47 @@ describe("applyChanges + revert", () => {
   });
 });
 
+describe("drafts", () => {
+  it("naming a burst is one undo step for decided and undecided frames", () => {
+    const start = applyChanges(empty(3), [{ index: 0, hash: "a", decision: accept }]).state;
+    const name = { includeArw: false, newName: "Ania" };
+    const { state, entry } = applyChanges(start, [
+      { index: 0, hash: "a", decision: { ...accept, newName: "Ania" } },
+      { index: 1, hash: "b", decision: undefined, draft: name },
+      { index: 2, hash: "c", decision: undefined, draft: name },
+    ]);
+    expect(state.decisions[0]?.newName).toBe("Ania");
+    expect(state.drafts).toEqual({ b: name, c: name });
+    expect(revert(state, entry!).state).toEqual(start);
+  });
+
+  it("a decision replaces the draft", () => {
+    const withDraft = applyChanges(empty(1), [
+      { index: 0, hash: "a", decision: undefined, draft: { includeArw: true, newName: "Ola" } },
+    ]).state;
+    const { state, entry } = applyChanges(withDraft, [
+      { index: 0, hash: "a", decision: { kind: "accept", includeArw: true, newName: "Ola" } },
+    ]);
+    expect(state.drafts).toEqual({});
+    expect(revert(state, entry!).state.drafts).toEqual(withDraft.drafts);
+  });
+});
+
+describe("namePreview", () => {
+  it("shows the suffixes a copy will add", () => {
+    expect(namePreview("Ania", 1)).toBe("Ania");
+    expect(namePreview("Ania", 3)).toBe("Ania, Ania_1, Ania_2");
+    expect(namePreview("Ania", 7)).toBe("Ania, Ania_1, Ania_2, …");
+  });
+});
+
 describe("pushUndo", () => {
   it("keeps the newest entries", () => {
     let stack = [] as ReturnType<typeof pushUndo>;
     for (let i = 0; i < UNDO_MAX + 3; i++) {
-      stack = pushUndo(stack, { items: [{ index: i, hash: undefined, decision: undefined, earlier: undefined, reviewed: undefined }] });
+      stack = pushUndo(stack, {
+        items: [{ index: i, hash: undefined, decision: undefined, earlier: undefined, reviewed: undefined, draft: undefined }],
+      });
     }
     expect(stack).toHaveLength(UNDO_MAX);
     expect(stack[0].items[0].index).toBe(3);

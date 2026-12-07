@@ -225,3 +225,42 @@
   background: var(--fc-ground-2);
   color: var(--fc-text-muted);
 }
+
+.grid-tile__name.is-renamed {
+  color: var(--fc-text);
+  font-style: italic;
+}
+.grid-tile__arw {
+  font-family: var(--fc-mono);
+  font-size: 0.68em;
+  color: var(--fc-green);
+  letter-spacing: 0.04em;
+}
+
+/* One name for the selection (N). */
+.grid-namebar {
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s3);
+  padding: var(--fc-s2) var(--fc-s4);
+  border-bottom: 1px solid var(--fc-line);
+  background: var(--fc-panel);
+}
+.grid-namebar .review-rename {
+  flex: 1 1 280px;
+  max-width: 420px;
+}
+.grid-namebar__label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.grid-namebar__preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--fc-mono);
+  font-size: var(--fc-fs-xs);
+  color: var(--fc-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -245,8 +245,13 @@ interface AppState {
   undoDepth: Record<MediaTab, number>;
   /** ARW choice and name typed for a photo that was left undecided. */
   draftFor: (hash: string | undefined) => Attrs | undefined;
-  /** Remember what was typed for a photo when leaving it undecided. */
-  keepDraft: (index: number, attrs: Attrs) => void;
+  /** Remember what was typed for a photo when leaving it undecided (null
+   * forgets it). */
+  keepDraft: (index: number, attrs: Attrs | null) => void;
+  /** Turn the ARW on (or off, when all have it) for several photos. */
+  toggleArwMany: (indices: number[]) => void;
+  /** Give several photos one new name ("" keeps the original names). */
+  renameMany: (indices: number[], name: string) => void;
 }
 
 /** Index results keyed by file path. */
@@ -961,12 +966,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   function stateOf(media: MediaTab): DecisionState {
     return media === "photos"
-      ? { decisions: decisionsRef.current, earlier: earlierRef.current, reviewed: reviewedRef.current }
-      : { decisions: videoDecisionsRef.current, earlier: {}, reviewed: videoReviewedRef.current };
+      ? {
+          decisions: decisionsRef.current,
+          earlier: earlierRef.current,
+          reviewed: reviewedRef.current,
+          drafts: draftsRef.current,
+        }
+      : { decisions: videoDecisionsRef.current, earlier: {}, reviewed: videoReviewedRef.current, drafts: {} };
   }
 
   function setStateOf(media: MediaTab, state: DecisionState) {
     if (media === "photos") {
+      draftsRef.current = state.drafts;
       setPhotoDecisions(state.decisions);
       setEarlier(state.earlier);
       reviewedRef.current = state.reviewed;
@@ -983,8 +994,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!entry) return;
     setStateOf(media, state);
     setUndo(media, pushUndo(undoStack.current[media], entry));
-    // A decision carries its own name and ARW choice from now on.
-    for (const c of changes) if (c.hash && c.decision) delete draftsRef.current[c.hash];
     void saveSession();
   }
 
@@ -1003,7 +1012,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const d = before.decisions[i];
         const h = photos[i]?.hash;
         if (d && h && !state.decisions[i]) {
-          draftsRef.current[h] = { includeArw: d.includeArw, newName: d.newName };
+          state.drafts[h] = { includeArw: d.includeArw, newName: d.newName };
         }
       }
     }
@@ -1023,12 +1032,51 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return hash ? draftsRef.current[hash] : undefined;
   }
 
-  function keepDraft(index: number, attrs: Attrs) {
-    const p = photos[index];
-    if (!p?.hash) return;
-    const plain = attrs.newName === "" && attrs.includeArw === (settings.defaultArw && !!p.arwPath);
-    if (decisionsRef.current[index] || plain) delete draftsRef.current[p.hash];
-    else draftsRef.current[p.hash] = { ...attrs };
+  /** Name and ARW choice as plain as a fresh photo's: nothing to keep. */
+  function isPlain(i: number, attrs: Attrs): boolean {
+    return attrs.newName === "" && attrs.includeArw === (settings.defaultArw && !!photos[i]?.arwPath);
+  }
+
+  function keepDraft(index: number, attrs: Attrs | null) {
+    const h = photos[index]?.hash;
+    if (!h) return;
+    const drafts = { ...draftsRef.current };
+    if (decisionsRef.current[index] || !attrs || isPlain(index, attrs)) delete drafts[h];
+    else drafts[h] = { ...attrs };
+    draftsRef.current = drafts;
+  }
+
+  /** What photo `i` would be decided with now. */
+  function attrsAt(i: number): Attrs {
+    const p = photos[i];
+    return attrsFor(decisionsRef.current[i], draftFor(p?.hash), !!p?.arwPath, settings.defaultArw);
+  }
+
+  /** New name / ARW choice for photo `i`: a decided one keeps its verdict, an
+   * undecided one gets it as a draft for when it is decided. */
+  function attrsChange(i: number, attrs: Attrs): Change {
+    const d = decisionsRef.current[i];
+    const hash = photos[i]?.hash;
+    return d
+      ? { index: i, hash, decision: { ...d, ...attrs } }
+      : { index: i, hash, decision: undefined, draft: isPlain(i, attrs) ? null : attrs };
+  }
+
+  function toggleArwMany(all: number[]) {
+    const withArw = all.filter((i) => photos[i]?.arwPath && !isLocked(photos[i]?.hash));
+    const attrs = withArw.map(attrsAt);
+    const on = !attrs.every((a) => a.includeArw);
+    commit("photos", [
+      ...addRawChanges(all),
+      ...withArw.map((i, k) => attrsChange(i, { ...attrs[k], includeArw: on })),
+    ]);
+  }
+
+  function renameMany(all: number[], name: string) {
+    const newName = sanitizeName(name);
+    const open = all.filter((i) => !isLocked(photos[i]?.hash));
+    commit("photos", open.map((i) => attrsChange(i, { ...attrsAt(i), newName })));
+    rememberName("accept", newName);
   }
 
   function decideAt(
@@ -1091,21 +1139,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     commit("photos", restoreChanges(all, kind));
   }
 
-  function toggleAddRaw(all: number[]) {
+  /** Queue (or unqueue) the ARW of photos copied without it, among `all`. */
+  function addRawChanges(all: number[]): Change[] {
     const indices = all.filter((i) => {
       const h = photos[i]?.hash;
       return !!h && earlierRef.current[h] === "noRaw" && !copyStateRef.current[h];
     });
-    if (indices.length === 0) return;
     const queued = indices.every((i) => decisionsRef.current[i]?.kind === "accept");
-    commit(
-      "photos",
-      indices.map((i) => ({
-        index: i,
-        hash: photos[i].hash,
-        decision: queued ? undefined : { kind: "accept" as const, includeArw: true, newName: "" },
-      })),
-    );
+    return indices.map((i) => ({
+      index: i,
+      hash: photos[i].hash,
+      decision: queued ? undefined : { kind: "accept" as const, includeArw: true, newName: "" },
+    }));
+  }
+
+  function toggleAddRaw(all: number[]) {
+    commit("photos", addRawChanges(all));
   }
 
   function decideCurrent(
@@ -1323,6 +1372,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     undoDepth,
     draftFor,
     keepDraft,
+    toggleArwMany,
+    renameMany,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

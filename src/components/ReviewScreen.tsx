@@ -13,7 +13,8 @@ import { sanitizeName } from "../lib/names";
 import { hintOnly, type Binding } from "../lib/keys";
 import { KeyLegend, useKeymap } from "./KeyLegend";
 import { useSettings } from "../state/settings";
-import { attrsFor } from "../state/decisions";
+import { attrsFor, type Attrs } from "../state/decisions";
+import { useBursts } from "../state/useBursts";
 import {
   assetUrl,
   exposureLabel,
@@ -157,16 +158,55 @@ function ReviewCard({ photo }: { photo: Photo }) {
     updateView({ zoomLock: !zoomLock });
   }
 
+  // Name and ARW choice brought over from the previous frame of the burst.
+  const { burstOf } = useBursts();
+  const left = useRef<{ index: number; attrs: Attrs; hasArw: boolean } | null>(null);
+  const [carried, setCarried] = useState<Attrs | null>(null);
+
   // Sync inputs when the photo or its decision changes (stepping back, undo).
-  // Leaving a photo undecided keeps what was typed for it.
+  // Moving forward inside a burst carries the name and ARW choice along;
+  // leaving a photo undecided keeps what was typed for it.
   useEffect(() => {
-    const a = shown();
+    let a = shown();
+    const prev = left.current;
+    let carry: Attrs | null = null;
+    if (
+      settings.carryInBurst &&
+      !existing &&
+      !draftFor(photo.hash) &&
+      prev &&
+      reviewIndex > prev.index &&
+      burstOf[reviewIndex] === burstOf[prev.index]
+    ) {
+      // A frame without an ARW says nothing about this one's.
+      const c = {
+        newName: prev.attrs.newName,
+        includeArw: hasArw && prev.hasArw ? prev.attrs.includeArw : a.includeArw,
+      };
+      if (c.newName !== a.newName || c.includeArw !== a.includeArw) carry = c;
+    }
+    if (carry) a = carry;
     setIncludeArw(a.includeArw);
     setNewName(a.newName);
+    setCarried(carry);
     const index = reviewIndex;
-    return () => keepDraft(index, typed.current);
+    return () => {
+      const now = typed.current;
+      left.current = { index, attrs: now, hasArw };
+      // Carried and left as it was: not a choice made for this photo.
+      const untouched = carry && now.newName === carry.newName && now.includeArw === carry.includeArw;
+      keepDraft(index, untouched ? null : now);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewIndex, existing]);
+
+  const showCarried =
+    !!carried && carried.newName === newName && carried.includeArw === includeArw;
+  function dropCarried() {
+    setNewName("");
+    setIncludeArw(settings.defaultArw && hasArw);
+    setCarried(null);
+  }
 
   const viewerRef = useRef<PhotoViewerHandle>(null);
 
@@ -393,6 +433,15 @@ function ReviewCard({ photo }: { photo: Photo }) {
           placeholder={`Rename… (default: ${photo.baseName})`}
           inputRef={renameRef}
         />
+        {showCarried && (
+          <button
+            className="review-carried"
+            onClick={dropCarried}
+            title="Name and ARW choice carried over from the previous frame of this burst. Click to drop them for this photo."
+          >
+            burst ×
+          </button>
+        )}
 
         {!selecting && copyStatus && (
           <span className="review-copied">

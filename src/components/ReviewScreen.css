@@ -638,3 +638,20 @@
   background: var(--fc-green);
   border-color: var(--fc-green);
 }
+
+/* Name / ARW brought over from the previous frame of a burst. */
+.review-carried {
+  flex: none;
+  padding: 2px var(--fc-s2);
+  border: 1px solid var(--fc-green-dim);
+  border-radius: var(--fc-r-pill);
+  background: transparent;
+  color: var(--fc-green);
+  font: inherit;
+  font-family: var(--fc-mono);
+  font-size: var(--fc-fs-xs);
+  cursor: pointer;
+}
+.review-carried:hover {
+  background: var(--fc-green-ink);
+}
