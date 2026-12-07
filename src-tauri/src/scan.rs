@@ -2,8 +2,10 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use walkdir::WalkDir;
+
+use crate::jobs::{CancelToken, Jobs};
 
 /// One "photo" = a pair of files sharing a base name (stem).
 /// The JPG is the preview, the ARW its companion; either one may be missing.
@@ -191,15 +193,32 @@ fn is_video_companion(stem: &str, video_stems: &std::collections::HashSet<&str>)
 
 /// Recursively scan the source directory. Collects .jpg/.jpeg/.arw photo pairs
 /// and standalone .mp4 clips (case-insensitive). Read-only — changes nothing.
-/// Reports progress via `scan://progress` events.
+/// Reports progress via `scan://progress` events; `cancel_job(job_id)` stops it.
 #[tauri::command]
-pub async fn scan_source(app: AppHandle, path: String) -> Result<ScanResult, String> {
-    tauri::async_runtime::spawn_blocking(move || scan_blocking(&app, &path))
-        .await
-        .map_err(|e| format!("Scan task aborted: {e}"))?
+pub async fn scan_source(
+    app: AppHandle,
+    path: String,
+    job_id: String,
+) -> Result<ScanResult, String> {
+    let token = app.state::<Jobs>().start(&job_id);
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        scan_dir(&path, &token, |files_scanned, images_found| {
+            let _ = handle.emit("scan://progress", ScanProgress { files_scanned, images_found });
+        })
+    })
+    .await
+    .map_err(|e| format!("Scan task aborted: {e}"));
+    app.state::<Jobs>().finish(&job_id);
+    result?
 }
 
-fn scan_blocking(app: &AppHandle, root: &str) -> Result<ScanResult, String> {
+/// The walk itself, without the app handle so tests can drive it.
+fn scan_dir(
+    root: &str,
+    token: &CancelToken,
+    mut on_progress: impl FnMut(usize, usize),
+) -> Result<ScanResult, String> {
     let root_path = Path::new(root);
     if !root_path.is_dir() {
         return Err(format!("Source folder does not exist: {root}"));
@@ -214,6 +233,7 @@ fn scan_blocking(app: &AppHandle, root: &str) -> Result<ScanResult, String> {
         .into_iter()
         .filter_map(|e| e.ok())
     {
+        token.check()?;
         if !dent.file_type().is_file() {
             continue;
         }
@@ -251,24 +271,12 @@ fn scan_blocking(app: &AppHandle, root: &str) -> Result<ScanResult, String> {
 
         // Report progress every 200 scanned files.
         if files_scanned.is_multiple_of(200) {
-            let _ = app.emit(
-                "scan://progress",
-                ScanProgress {
-                    files_scanned,
-                    images_found: found.len(),
-                },
-            );
+            on_progress(files_scanned, found.len());
         }
     }
 
     // Final progress event (100%).
-    let _ = app.emit(
-        "scan://progress",
-        ScanProgress {
-            files_scanned,
-            images_found: found.len(),
-        },
-    );
+    on_progress(files_scanned, found.len());
 
     // Drop XAVC S proxy clips (`C0001S01.MP4` beside `C0001.MP4`) — same content,
     // low-res. Keep only clips that aren't a sidecar of another clip.
@@ -386,5 +394,22 @@ mod tests {
         let photos = pair_files(vec![f("100", "dsc1.jpg"), f("100", "DSC1.ARW")]);
         assert_eq!(photos.len(), 1);
         assert!(photos[0].jpg_path.is_some() && photos[0].arw_path.is_some());
+    }
+
+    #[test]
+    fn scan_cancel_stops_walk() {
+        let dir = std::env::temp_dir().join(format!("fotocull-scan-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("DSC1.JPG"), b"x").unwrap();
+        let root = dir.to_string_lossy().to_string();
+
+        let token = CancelToken::default();
+        let found = scan_dir(&root, &token, |_, _| {}).unwrap();
+        assert_eq!(found.photos.len(), 1);
+
+        token.cancel();
+        let err = scan_dir(&root, &token, |_, _| {}).err();
+        assert_eq!(err.as_deref(), Some(crate::jobs::CANCELLED));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

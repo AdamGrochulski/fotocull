@@ -9,6 +9,7 @@ export function SummaryScreen() {
     videoDecisions,
     copyReport,
     videoReport,
+    copyCancelled,
     resetToSetup,
     startScan,
   } = useAppState();
@@ -56,6 +57,13 @@ export function SummaryScreen() {
           Open folder
         </button>
       </div>
+
+      {copyCancelled && (
+        <p className="summary-note">
+          Copying was stopped. The accepted photos that weren't copied are kept:
+          scan again to finish them.
+        </p>
+      )}
 
       {errors.length > 0 && (
         <div className="summary-errors">

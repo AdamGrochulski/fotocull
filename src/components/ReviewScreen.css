@@ -580,13 +580,6 @@
   word-break: break-all;
 }
 
-.review-copying {
-  display: flex;
-  align-items: center;
-  gap: var(--fc-s3);
-  font-family: var(--fc-mono);
-  color: var(--fc-text-muted);
-}
 
 .review-report {
   display: flex;

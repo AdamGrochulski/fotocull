@@ -3,6 +3,7 @@ import { useAppState } from "../state/appStore";
 import { videoSrc } from "../lib/media";
 import { openFolder } from "../lib/fs";
 import { isTypingTarget } from "../lib/keys";
+import { JobProgress } from "./JobProgress";
 import { DECISION_KEYS, RenameField, releaseButtonFocus } from "./ReviewScreen";
 import type { Video } from "../types/video";
 import "./VideoReviewScreen.css";
@@ -213,6 +214,8 @@ function VideoReviewComplete() {
     copyReport,
     videoReport,
     runCopy,
+    cancelCopy,
+    cancelling,
   } = useAppState();
 
   const accepted = videoDecisions.filter((d) => d?.kind === "accept").length;
@@ -256,12 +259,16 @@ function VideoReviewComplete() {
       )}
 
       {copyStage === "copying" && (
-        <div className="review-copying">
-          <div className="scan-spinner" aria-hidden />
-          <span>
-            Copying {copyProgress?.done ?? 0} / {copyProgress?.total ?? totalAccepted}…
-          </span>
-        </div>
+        <JobProgress
+          label="Copying"
+          done={copyProgress?.done ?? 0}
+          total={copyProgress?.total ?? totalAccepted}
+          bytesDone={copyProgress?.bytesDone}
+          bytesTotal={copyProgress?.bytesTotal}
+          current={copyProgress?.current}
+          onCancel={cancelCopy}
+          cancelling={cancelling}
+        />
       )}
 
       {copyStage === "done" && (

@@ -2,6 +2,7 @@ mod copy;
 mod exif;
 mod fs_ops;
 mod index;
+mod jobs;
 mod manifest;
 mod names;
 mod preview;
@@ -21,6 +22,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .manage(jobs::Jobs::default())
         .setup(|app| {
             preview::init(app.handle());
             Ok(())
@@ -34,8 +36,8 @@ pub fn run() {
             index::index_media,
             preview::get_previews,
             preview::warm_previews,
-            copy::copy_accepted,
-            copy::copy_videos
+            copy::copy_media,
+            jobs::cancel_job
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

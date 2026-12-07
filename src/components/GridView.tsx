@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppState, COMPARE_MAX } from "../state/appStore";
 import { burstGroups } from "../lib/bursts";
 import { isTypingTarget } from "../lib/keys";
+import { JobProgress } from "./JobProgress";
 import { assetUrl, requestPreviews, usePreview } from "../lib/previews";
 import { VERY_SLOW_SHUTTER_S, shutterLabel } from "../lib/report";
 import type { Decision } from "../types/review";
@@ -50,6 +51,8 @@ export function GridView() {
     copyStage,
     copyProgress,
     runCopy,
+    cancelCopy,
+    cancelling,
     videoDecisions,
   } = useAppState();
 
@@ -320,9 +323,16 @@ export function GridView() {
             Single view
           </button>
           {copyStage === "copying" ? (
-            <span className="grid-copying">
-              Copying {copyProgress?.done ?? 0} / {copyProgress?.total ?? toCopy}…
-            </span>
+            <JobProgress
+              compact
+              label="Copying"
+              done={copyProgress?.done ?? 0}
+              total={copyProgress?.total ?? toCopy}
+              bytesDone={copyProgress?.bytesDone}
+              bytesTotal={copyProgress?.bytesTotal}
+              onCancel={cancelCopy}
+              cancelling={cancelling}
+            />
           ) : (
             <button
               className="fc-btn fc-btn--primary"

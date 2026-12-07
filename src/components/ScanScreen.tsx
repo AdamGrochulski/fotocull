@@ -1,6 +1,7 @@
 import { useAppState } from "../state/appStore";
 import { baseName } from "../lib/paths";
 import { ShootReport } from "./ShootReport";
+import { JobProgress } from "./JobProgress";
 import type { Photo } from "../types/photo";
 import "./ScanScreen.css";
 
@@ -27,27 +28,40 @@ export function ScanScreen() {
     duplicates,
     resetToSetup,
     startReview,
+    cancelScan,
+    cancelling,
   } = useAppState();
 
   if (phase === "scanning") {
-    const indexing = scanStage === "index";
+    const indexing = scanStage === "index" && !!indexProgress;
     return (
       <div className="scan-screen">
         <h2>{indexing ? "Checking files…" : "Scanning media…"}</h2>
-        <div className="scan-progress">
-          {indexing ? (
-            <div>
-              {indexProgress?.kind === "video" ? "Videos" : "Photos"}:{" "}
-              {indexProgress?.done ?? 0} / {indexProgress?.total ?? 0}
-            </div>
-          ) : (
-            <>
+        {indexing ? (
+          // Files known from an earlier scan are counted done at once; only
+          // new ones are read, so the estimate covers what is really left.
+          <JobProgress
+            key={indexProgress.jobId}
+            label={indexProgress.kind === "video" ? "Videos" : "Photos"}
+            done={indexProgress.done}
+            total={indexProgress.total}
+            bytesDone={indexProgress.bytesDone}
+            bytesTotal={indexProgress.bytesTotal}
+            onCancel={cancelScan}
+            cancelling={cancelling}
+          />
+        ) : (
+          <>
+            <div className="scan-progress">
               <div>Files scanned: {scanProgress?.filesScanned ?? 0}</div>
               <div>Photos found: {scanProgress?.imagesFound ?? 0}</div>
-            </>
-          )}
-        </div>
-        <div className="scan-spinner" aria-hidden />
+            </div>
+            <div className="scan-spinner" aria-hidden />
+            <button className="fc-btn" onClick={cancelScan} disabled={cancelling}>
+              {cancelling ? "Stopping…" : "Cancel"}
+            </button>
+          </>
+        )}
       </div>
     );
   }

@@ -15,9 +15,10 @@ export interface ScanResult {
   videos: Video[];
 }
 
-/** Run a recursive scan of the source folder. Returns photo pairs and clips. */
-export async function scanSource(path: string): Promise<ScanResult> {
-  return invoke<ScanResult>("scan_source", { path });
+/** Run a recursive scan of the source folder. Returns photo pairs and clips.
+ * `cancelJob(jobId)` stops it (it then fails with "cancelled"). */
+export async function scanSource(path: string, jobId: string): Promise<ScanResult> {
+  return invoke<ScanResult>("scan_source", { path, jobId });
 }
 
 /** Subscribe to scan progress. Returns an unsubscribe function. */

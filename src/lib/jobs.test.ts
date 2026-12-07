@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { etaLabel, etaSeconds, isCancelled } from "./jobs";
+
+describe("etaSeconds", () => {
+  it("extrapolates the average rate", () => {
+    // A quarter done in 10 s: 30 s to go.
+    expect(etaSeconds(0, 10_000, 25, 100)).toBeCloseTo(30);
+  });
+
+  it("waits for enough data", () => {
+    expect(etaSeconds(0, 1000, 50, 100)).toBeUndefined();
+    expect(etaSeconds(0, 10_000, 0, 100)).toBeUndefined();
+    expect(etaSeconds(0, 10_000, 100, 100)).toBeUndefined();
+  });
+});
+
+describe("etaLabel", () => {
+  it("rounds like a person would", () => {
+    expect(etaLabel(undefined)).toBe("");
+    expect(etaLabel(4)).toBe("a few seconds left");
+    expect(etaLabel(44)).toBe("about 40 s left");
+    expect(etaLabel(150)).toBe("about 3 min left");
+    expect(etaLabel(3 * 3600 + 20 * 60)).toBe("about 3 h 20 min left");
+  });
+});
+
+describe("isCancelled", () => {
+  it("recognises the backend's cancel error", () => {
+    expect(isCancelled("cancelled")).toBe(true);
+    expect(isCancelled(new Error("JPG: cancelled"))).toBe(true);
+    expect(isCancelled("disk full")).toBe(false);
+  });
+});

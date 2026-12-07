@@ -2,8 +2,9 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
+use crate::jobs::{CancelToken, Jobs, Throttle, PROGRESS_EVERY};
 use crate::manifest::{hash_file, load_manifest, save_manifest, ManifestEntry, VideoEntry};
 use crate::names::sanitize_name;
 
@@ -79,13 +80,31 @@ impl CopyReport {
     }
 }
 
-/// Copy progress (event `copy://progress`).
-#[derive(Serialize, Clone)]
+/// Photos and videos of one copy run.
+#[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-struct CopyProgress {
-    done: usize,
-    total: usize,
+pub struct MediaCopyReport {
+    pub photos: CopyReport,
+    pub videos: CopyReport,
+    /// Stopped by the user; the item in progress was rolled back.
+    pub cancelled: bool,
 }
+
+/// Copy progress (event `copy://progress`). Bytes give the ETA.
+#[derive(Serialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyProgress {
+    pub job_id: String,
+    pub done: usize,
+    pub total: usize,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    /// Name of the item being copied.
+    pub current: String,
+}
+
+/// Called with each chunk's size; an error (cancel) stops the copy.
+type OnChunk<'a> = &'a mut dyn FnMut(u64) -> Result<(), String>;
 
 fn extension_of(path: &str) -> String {
     Path::new(path)
@@ -118,8 +137,9 @@ fn part_path(dst: &Path) -> PathBuf {
 /// Copy `src` to `dst` safely: stream into `<dst>.fotocull-part` while hashing
 /// the source bytes, flush to disk, re-read the copy and compare hashes, and
 /// only then rename it into place. Returns the SHA-256 of the content.
-/// On any failure the partial file is removed. Never touches `src`.
-fn copy_verified(src: &Path, dst: &Path) -> Result<String, String> {
+/// On any failure (or cancel, via `on_chunk`) the partial file is removed.
+/// Never touches `src`.
+fn copy_verified(src: &Path, dst: &Path, on_chunk: OnChunk) -> Result<String, String> {
     use sha2::{Digest, Sha256};
 
     let tmp = part_path(dst);
@@ -141,6 +161,7 @@ fn copy_verified(src: &Path, dst: &Path) -> Result<String, String> {
             output
                 .write_all(&buf[..n])
                 .map_err(|e| format!("write error in {}: {e}", tmp.display()))?;
+            on_chunk(n as u64)?;
         }
         output
             .sync_all()
@@ -176,30 +197,58 @@ fn remove_stale_parts(dest: &Path) {
     }
 }
 
-/// Copy accepted photos into the destination folder following the rules in
-/// CLAUDE.md. Never modifies the source — copy only. Updates the manifest
-/// atomically after each photo (crash-safe idempotency).
+/// Copy accepted photos and video clips into the destination folder following
+/// the rules in CLAUDE.md. Never modifies the source: copy only. Updates the
+/// manifest atomically after each item (crash-safe idempotency).
+/// `cancel_job(job_id)` stops it after rolling back the item in progress.
 #[tauri::command]
-pub async fn copy_accepted(
+pub async fn copy_media(
     app: AppHandle,
     dest_dir: String,
-    jobs: Vec<CopyJob>,
-) -> Result<CopyReport, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        run_photo_batch(&dest_dir, jobs, |done, total| {
-            let _ = app.emit("copy://progress", CopyProgress { done, total });
+    job_id: String,
+    photos: Vec<CopyJob>,
+    videos: Vec<VideoJob>,
+) -> Result<MediaCopyReport, String> {
+    let token = app.state::<Jobs>().start(&job_id);
+    let handle = app.clone();
+    let id = job_id.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let mut throttle = Throttle::new(PROGRESS_EVERY);
+        run_batch(&dest_dir, photos, videos, &token, |p| {
+            if p.done == p.total || throttle.ready() {
+                let _ = handle.emit("copy://progress", CopyProgress { job_id: id.clone(), ..p.clone() });
+            }
         })
     })
     .await
-    .map_err(|e| format!("Copy task aborted: {e}"))?
+    .map_err(|e| format!("Copy task aborted: {e}"));
+    app.state::<Jobs>().finish(&job_id);
+    result?
 }
 
-/// The photo copy loop, without the app handle so tests can drive it.
-fn run_photo_batch(
+fn file_size(path: &str) -> u64 {
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
+
+/// Bytes a photo job will write.
+fn photo_bytes(job: &CopyJob) -> u64 {
+    let jpg = job.jpg_path.as_deref().map(file_size).unwrap_or(0);
+    let copy_arw = job.include_arw || job.jpg_path.is_none();
+    let arw = match &job.arw_path {
+        Some(p) if copy_arw => file_size(p),
+        _ => 0,
+    };
+    jpg + arw
+}
+
+/// The copy loop, without the app handle so tests can drive it.
+fn run_batch(
     dest_dir: &str,
-    jobs: Vec<CopyJob>,
-    mut on_progress: impl FnMut(usize, usize),
-) -> Result<CopyReport, String> {
+    photos: Vec<CopyJob>,
+    videos: Vec<VideoJob>,
+    token: &CancelToken,
+    mut on_progress: impl FnMut(&CopyProgress),
+) -> Result<MediaCopyReport, String> {
     let dest = Path::new(dest_dir);
     if !dest.is_dir() {
         return Err(format!("Destination folder does not exist: {dest_dir}"));
@@ -207,12 +256,60 @@ fn run_photo_batch(
 
     remove_stale_parts(dest);
     let mut manifest = load_manifest(dest_dir)?;
-    let total = jobs.len();
-    let mut report = CopyReport::default();
-    for (i, job) in jobs.into_iter().enumerate() {
-        let result = copy_one(dest, &job, &mut manifest, dest_dir);
-        report.record(&job.hash, &job.base_name, result);
-        on_progress(i + 1, total);
+    let mut report = MediaCopyReport::default();
+    let sizes: Vec<u64> = photos
+        .iter()
+        .map(photo_bytes)
+        .chain(videos.iter().map(|v| file_size(&v.path)))
+        .collect();
+    let mut progress = CopyProgress {
+        total: sizes.len(),
+        bytes_total: sizes.iter().sum(),
+        ..Default::default()
+    };
+    on_progress(&progress);
+
+    enum Item {
+        Photo(CopyJob),
+        Video(VideoJob),
+    }
+    let items = photos.into_iter().map(Item::Photo).chain(videos.into_iter().map(Item::Video));
+    for (item, size) in items.zip(sizes) {
+        if token.is_cancelled() {
+            report.cancelled = true;
+            break;
+        }
+        let start = progress.bytes_done;
+        let (hash, name) = match &item {
+            Item::Photo(j) => (j.hash.clone(), j.base_name.clone()),
+            Item::Video(j) => (j.hash.clone(), j.base_name.clone()),
+        };
+        progress.current = name.clone();
+        let result = {
+            let mut on_chunk = |n: u64| {
+                token.check()?;
+                progress.bytes_done += n;
+                on_progress(&progress);
+                Ok(())
+            };
+            match &item {
+                Item::Photo(j) => copy_one(dest, j, &mut manifest, dest_dir, &mut on_chunk),
+                Item::Video(j) => copy_one_video(dest, j, &mut manifest, dest_dir, &mut on_chunk),
+            }
+        };
+        if result.is_err() && token.is_cancelled() {
+            // Rolled back by copy_one; not a failure, just stopped.
+            report.cancelled = true;
+            break;
+        }
+        match item {
+            Item::Photo(_) => report.photos.record(&hash, &name, result),
+            Item::Video(_) => report.videos.record(&hash, &name, result),
+        }
+        // Skipped or failed items count as done, so the ETA stays honest.
+        progress.bytes_done = start + size;
+        progress.done += 1;
+        on_progress(&progress);
     }
     Ok(report)
 }
@@ -223,6 +320,7 @@ fn copy_one(
     job: &CopyJob,
     manifest: &mut crate::manifest::Manifest,
     dest_dir: &str,
+    on_chunk: OnChunk,
 ) -> Result<Outcome, String> {
     if manifest.entries.contains_key(&job.hash) {
         return Ok(Outcome::AlreadyCopied);
@@ -277,7 +375,7 @@ fn copy_one(
         std::fs::create_dir_all(&jpg_dir)
             .map_err(|e| format!("Cannot create {}: {e}", jpg_dir.display()))?;
         let dst = candidate(&jpg_dir, target_base, n, ext);
-        let hash = copy_verified(Path::new(src), &dst).map_err(|e| format!("JPG: {e}"))?;
+        let hash = copy_verified(Path::new(src), &dst, on_chunk).map_err(|e| format!("JPG: {e}"))?;
         if job.hash != hash {
             // The card changed since the scan: don't record a stale identity.
             let _ = std::fs::remove_file(&dst);
@@ -294,7 +392,9 @@ fn copy_one(
             let dst = candidate(&raw_dir, target_base, n, ext);
             let copied = std::fs::create_dir_all(&raw_dir)
                 .map_err(|e| format!("Cannot create {}: {e}", raw_dir.display()))
-                .and_then(|_| copy_verified(Path::new(src), &dst).map_err(|e| format!("ARW: {e}")));
+                .and_then(|_| {
+                    copy_verified(Path::new(src), &dst, on_chunk).map_err(|e| format!("ARW: {e}"))
+                });
             let copied = copied.and_then(|hash| {
                 // An ARW-only photo is identified by its ARW: same check as the JPG.
                 if !has_jpg && job.hash != hash {
@@ -351,51 +451,14 @@ pub struct VideoJob {
     pub new_name: Option<String>,
 }
 
-/// Copy accepted video clips into the destination folder. Default-named clips go
-/// to `video/`, renamed ones to `unique/video/`. Never modifies the source.
-/// Updates the manifest's `videos` map atomically after each clip.
-#[tauri::command]
-pub async fn copy_videos(
-    app: AppHandle,
-    dest_dir: String,
-    jobs: Vec<VideoJob>,
-) -> Result<CopyReport, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        run_video_batch(&dest_dir, jobs, |done, total| {
-            let _ = app.emit("copy://progress", CopyProgress { done, total });
-        })
-    })
-    .await
-    .map_err(|e| format!("Video copy task aborted: {e}"))?
-}
-
-fn run_video_batch(
-    dest_dir: &str,
-    jobs: Vec<VideoJob>,
-    mut on_progress: impl FnMut(usize, usize),
-) -> Result<CopyReport, String> {
-    let dest = Path::new(dest_dir);
-    if !dest.is_dir() {
-        return Err(format!("Destination folder does not exist: {dest_dir}"));
-    }
-
-    remove_stale_parts(dest);
-    let mut manifest = load_manifest(dest_dir)?;
-    let total = jobs.len();
-    let mut report = CopyReport::default();
-    for (i, job) in jobs.into_iter().enumerate() {
-        let result = copy_one_video(dest, &job, &mut manifest, dest_dir);
-        report.record(&job.hash, &job.base_name, result);
-        on_progress(i + 1, total);
-    }
-    Ok(report)
-}
-
+/// Copy one clip: default-named clips go to `video/`, renamed ones to
+/// `unique/video/`.
 fn copy_one_video(
     dest: &Path,
     job: &VideoJob,
     manifest: &mut crate::manifest::Manifest,
     dest_dir: &str,
+    on_chunk: OnChunk,
 ) -> Result<Outcome, String> {
     if manifest.videos.contains_key(&job.hash) {
         return Ok(Outcome::AlreadyCopied);
@@ -421,7 +484,7 @@ fn copy_one_video(
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
     let dst = candidate(&dir, target_base, n, &ext);
-    copy_verified(Path::new(&job.path), &dst).map_err(|e| format!("MP4: {e}"))?;
+    copy_verified(Path::new(&job.path), &dst, on_chunk).map_err(|e| format!("MP4: {e}"))?;
     let target_path = dst.to_string_lossy().to_string();
 
     manifest.videos.insert(
@@ -445,7 +508,18 @@ fn copy_one_video(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::jobs::CANCELLED;
     use crate::manifest::Manifest;
+
+    /// No-op chunk callback for single-file helpers.
+    fn go() -> impl FnMut(u64) -> Result<(), String> {
+        |_| Ok(())
+    }
+
+    /// Photos only, never cancelled.
+    fn photos_batch(dest: &str, jobs: Vec<CopyJob>) -> CopyReport {
+        run_batch(dest, jobs, vec![], &CancelToken::default(), |_| {}).unwrap().photos
+    }
 
     /// Fresh scratch folder under the system temp dir, unique per test.
     fn scratch(name: &str) -> PathBuf {
@@ -489,7 +563,7 @@ mod tests {
         let src = dir.join("a.bin");
         std::fs::write(&src, vec![7u8; 3 * 1024 * 1024 + 11]).unwrap();
         let dst = dir.join("b.bin");
-        let hash = copy_verified(&src, &dst).unwrap();
+        let hash = copy_verified(&src, &dst, &mut go()).unwrap();
         assert_eq!(hash, hash_file(&src.to_string_lossy()).unwrap());
         assert_eq!(std::fs::read(&dst).unwrap(), std::fs::read(&src).unwrap());
         assert!(!part_path(&dst).exists());
@@ -505,7 +579,7 @@ mod tests {
         // The ARW is announced but missing on the card, so its copy fails.
         let j = job(&src, "DSC1", true, None);
         let mut manifest = Manifest::default();
-        let err = copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy());
+        let err = copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy(), &mut go());
         assert!(err.is_err());
         assert!(!dest.join("jpg/DSC1.JPG").exists(), "JPG must be rolled back");
         assert!(manifest.entries.is_empty());
@@ -522,7 +596,7 @@ mod tests {
         let j = job(&src, "DSC1", true, None);
         std::fs::write(src.join("DSC1.ARW"), b"raw bytes").unwrap();
         let mut manifest = Manifest::default();
-        let outcome = copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy()).unwrap();
+        let outcome = copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy(), &mut go()).unwrap();
         assert_eq!(outcome, Outcome::Copied(2));
         assert!(dest.join("jpg/DSC1_1.JPG").exists());
         assert!(dest.join("raw/DSC1_1.ARW").exists());
@@ -549,7 +623,7 @@ mod tests {
         };
         let mut manifest = Manifest::default();
         assert_eq!(
-            copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy()).unwrap(),
+            copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy(), &mut go()).unwrap(),
             Outcome::Copied(1)
         );
         let entry = manifest.entries.get(&hash).expect("entry keyed by ARW hash");
@@ -567,7 +641,7 @@ mod tests {
         std::fs::create_dir_all(&dest).unwrap();
         let j = job(&src, "DSC1", false, Some("../../escape 14/10"));
         let mut manifest = Manifest::default();
-        copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy()).unwrap();
+        copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy(), &mut go()).unwrap();
         assert!(dest.join("unique/jpg/-..-escape 14-10.JPG").exists());
         assert!(!root.join("escape 14").exists());
         std::fs::remove_dir_all(root).unwrap();
@@ -587,7 +661,7 @@ mod tests {
             new_name: None,
         };
         let hash = first.hash.clone();
-        let report = run_photo_batch(&dest.to_string_lossy(), vec![first, second], |_, _| {}).unwrap();
+        let report = photos_batch(&dest.to_string_lossy(), vec![first, second]);
         assert_eq!(report.copied_hashes, vec![hash.clone()]);
         assert_eq!(report.already_copied, vec![hash.clone()]);
         assert!(dest.join("jpg/DSC1.JPG").exists());
@@ -606,16 +680,19 @@ mod tests {
         let bad = job(&src, "DSC2", true, None);
         let (good_hash, bad_hash) = (good.hash.clone(), bad.hash.clone());
         let mut calls = Vec::new();
-        let report = run_photo_batch(&dest.to_string_lossy(), vec![good, bad], |done, total| {
-            calls.push((done, total))
+        let token = CancelToken::default();
+        let report = run_batch(&dest.to_string_lossy(), vec![good, bad], vec![], &token, |p| {
+            calls.push((p.done, p.total))
         })
-        .unwrap();
+        .unwrap()
+        .photos;
         assert_eq!(report.copied, 1);
         assert_eq!(report.copied_hashes, vec![good_hash]);
         assert_eq!(report.failed.len(), 1);
         assert_eq!(report.failed[0].hash, bad_hash);
         assert_eq!(report.errors.len(), 1);
-        assert_eq!(calls, vec![(1, 2), (2, 2)]);
+        assert_eq!(calls.first(), Some(&(0, 2)));
+        assert_eq!(calls.last(), Some(&(2, 2)));
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -632,12 +709,71 @@ mod tests {
             new_name: None,
         };
         let dest_dir = dest.to_string_lossy().to_string();
-        let first = run_video_batch(&dest_dir, vec![make()], |_, _| {}).unwrap();
+        let token = CancelToken::default();
+        let first = run_batch(&dest_dir, vec![], vec![make()], &token, |_| {}).unwrap().videos;
         assert_eq!(first.copied_hashes, vec![hash.clone()]);
-        let again = run_video_batch(&dest_dir, vec![make()], |_, _| {}).unwrap();
+        let again = run_batch(&dest_dir, vec![], vec![make()], &token, |_| {}).unwrap().videos;
         assert_eq!(again.copied, 0);
         assert_eq!(again.already_copied, vec![hash]);
         assert!(!dest.join("video/C0001_1.MP4").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn cancel_mid_file_removes_part_and_rolls_back_jpg() {
+        let (root, src, dest) = card_and_dest("cancel-mid");
+        let j = job(&src, "DSC1", true, None);
+        std::fs::write(src.join("DSC1.ARW"), vec![9u8; 3 * 1024 * 1024]).unwrap();
+        let mut manifest = Manifest::default();
+        // Let the JPG through, then cancel during the ARW's second chunk.
+        let jpg_len = std::fs::metadata(j.jpg_path.as_ref().unwrap()).unwrap().len();
+        let mut seen = 0u64;
+        let mut on_chunk = |n: u64| {
+            seen += n;
+            if seen > jpg_len + 1024 * 1024 {
+                Err(CANCELLED.to_string())
+            } else {
+                Ok(())
+            }
+        };
+        let err = copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy(), &mut on_chunk);
+        assert!(err.unwrap_err().contains(CANCELLED));
+        assert!(!dest.join("jpg/DSC1.JPG").exists(), "JPG rolled back");
+        assert!(!dest.join("raw/DSC1.ARW").exists());
+        assert!(!part_path(&dest.join("raw/DSC1.ARW")).exists(), "no part file left");
+        assert!(manifest.entries.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn cancel_before_start_copies_nothing() {
+        let (root, src, dest) = card_and_dest("cancel-start");
+        let token = CancelToken::default();
+        token.cancel();
+        let report = run_batch(&dest.to_string_lossy(), vec![job(&src, "DSC1", false, None)], vec![], &token, |_| {})
+            .unwrap();
+        assert!(report.cancelled);
+        assert_eq!(report.photos.copied, 0);
+        assert!(report.photos.failed.is_empty(), "a cancel is not a failure");
+        assert!(!dest.join("jpg").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn bytes_total_matches_job_sizes() {
+        let (root, src, dest) = card_and_dest("bytes");
+        let a = job(&src, "DSC1", true, None);
+        std::fs::write(src.join("DSC1.ARW"), vec![1u8; 5000]).unwrap();
+        let b = job(&src, "DSC2", false, None);
+        let expected = photo_bytes(&a) + photo_bytes(&b);
+        assert!(expected > 5000);
+        let mut last = CopyProgress::default();
+        run_batch(&dest.to_string_lossy(), vec![a, b], vec![], &CancelToken::default(), |p| {
+            last = p.clone()
+        })
+        .unwrap();
+        assert_eq!((last.done, last.total), (2, 2));
+        assert_eq!((last.bytes_done, last.bytes_total), (expected, expected));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

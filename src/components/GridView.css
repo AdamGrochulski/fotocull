@@ -63,11 +63,6 @@
   color: var(--fc-text);
 }
 
-.grid-copying {
-  font-family: var(--fc-mono);
-  font-size: var(--fc-fs-sm);
-  color: var(--fc-text-muted);
-}
 
 .grid-scroll {
   flex: 1 1 auto;

@@ -30,10 +30,23 @@ export function emptyReport(errors: string[] = []): CopyReport {
   return { copied: 0, filesCopied: 0, errors, copiedHashes: [], alreadyCopied: [], failed: [] };
 }
 
+/** Photos and videos of one copy run. */
+export interface MediaCopyReport {
+  photos: CopyReport;
+  videos: CopyReport;
+  /** Stopped by the user; the item in progress was rolled back. */
+  cancelled: boolean;
+}
+
 /** Copy progress (event `copy://progress`). */
 export interface CopyProgress {
+  jobId: string;
   done: number;
   total: number;
+  bytesDone: number;
+  bytesTotal: number;
+  /** Name of the item being copied. */
+  current: string;
 }
 
 /** One accepted video clip to copy (sent to the backend). */
@@ -44,20 +57,15 @@ export interface VideoJob {
   newName?: string;
 }
 
-/** Copy accepted photos into the destination folder. */
-export async function copyAccepted(
+/** Copy accepted photos and clips into the destination folder (photos by
+ * the jpg/raw/unique rules, clips to video/ or unique/video/). */
+export async function copyMedia(
   destDir: string,
-  jobs: CopyJob[],
-): Promise<CopyReport> {
-  return invoke<CopyReport>("copy_accepted", { destDir, jobs });
-}
-
-/** Copy accepted video clips into the destination folder (video/ or unique/video/). */
-export async function copyVideos(
-  destDir: string,
-  jobs: VideoJob[],
-): Promise<CopyReport> {
-  return invoke<CopyReport>("copy_videos", { destDir, jobs });
+  jobId: string,
+  photos: CopyJob[],
+  videos: VideoJob[],
+): Promise<MediaCopyReport> {
+  return invoke<MediaCopyReport>("copy_media", { destDir, jobId, photos, videos });
 }
 
 /** Subscribe to copy progress. Returns an unsubscribe function. */

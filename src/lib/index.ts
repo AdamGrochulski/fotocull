@@ -13,11 +13,15 @@ export interface IndexResult {
 
 export type IndexKind = "photo" | "video";
 
-/** Indexing progress (event `index://progress`). */
+/** Indexing progress (event `index://progress`). Bytes cover only the files
+ * that need reading (cache misses). */
 export interface IndexProgress {
+  jobId: string;
   done: number;
   total: number;
   kind: IndexKind;
+  bytesDone: number;
+  bytesTotal: number;
 }
 
 /**
@@ -29,8 +33,9 @@ export async function indexMedia(
   destDir: string,
   paths: string[],
   kind: IndexKind,
+  jobId: string,
 ): Promise<IndexResult[]> {
-  return invoke<IndexResult[]>("index_media", { destDir, paths, kind });
+  return invoke<IndexResult[]>("index_media", { destDir, paths, kind, jobId });
 }
 
 /** Subscribe to indexing progress. Returns an unsubscribe function. */

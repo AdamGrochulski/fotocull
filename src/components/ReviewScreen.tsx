@@ -21,6 +21,7 @@ import {
 import { previewFrames, thumbFrames } from "../lib/frames";
 import { PhotoViewer, type PhotoViewerHandle } from "./PhotoViewer";
 import { GridView } from "./GridView";
+import { JobProgress } from "./JobProgress";
 import type { MediaMeta, Photo } from "../types/photo";
 import "./ReviewScreen.css";
 
@@ -483,6 +484,8 @@ function ReviewComplete() {
     copyStage,
     copyProgress,
     runCopy,
+    cancelCopy,
+    cancelling,
     showGrid,
   } = useAppState();
 
@@ -536,12 +539,16 @@ function ReviewComplete() {
       )}
 
       {copyStage === "copying" && (
-        <div className="review-copying">
-          <div className="scan-spinner" aria-hidden />
-          <span>
-            Copying {copyProgress?.done ?? 0} / {copyProgress?.total ?? totalAccepted}…
-          </span>
-        </div>
+        <JobProgress
+          label="Copying"
+          done={copyProgress?.done ?? 0}
+          total={copyProgress?.total ?? totalAccepted}
+          bytesDone={copyProgress?.bytesDone}
+          bytesTotal={copyProgress?.bytesTotal}
+          current={copyProgress?.current}
+          onCancel={cancelCopy}
+          cancelling={cancelling}
+        />
       )}
     </div>
   );

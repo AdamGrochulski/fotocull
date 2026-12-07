@@ -12,8 +12,7 @@ import { scanSource, onScanProgress, type ScanProgress } from "../lib/scan";
 import { renamedTargets } from "../lib/manifest";
 import { indexMedia, onIndexProgress, type IndexProgress, type IndexResult } from "../lib/index";
 import {
-  copyAccepted,
-  copyVideos,
+  copyMedia,
   emptyReport,
   onCopyProgress,
   type CopyJob,
@@ -22,6 +21,7 @@ import {
   type CopyReport,
 } from "../lib/copy";
 import { allowMediaDir } from "../lib/media";
+import { cancelJob, isCancelled, newJobId } from "../lib/jobs";
 import { sanitizeName } from "../lib/names";
 import { warmPreviews } from "../lib/previews";
 import type { DirStatus, FolderRole } from "../types/fs";
@@ -102,6 +102,8 @@ interface AppState {
   duplicates: number;
   /** Run a scan of the source folder. */
   startScan: () => Promise<void>;
+  /** Stop the running scan or indexing and go back to the folders. */
+  cancelScan: () => void;
   /** Go back to the folder selection screen. */
   resetToSetup: () => void;
 
@@ -177,6 +179,12 @@ interface AppState {
   videoReport: CopyReport | null;
   /** Copy all accepted photos and videos to the destination folder. */
   runCopy: () => Promise<void>;
+  /** Stop the running copy (the item in progress is rolled back). */
+  cancelCopy: () => void;
+  /** Cancel was clicked and the job hasn't stopped yet. */
+  cancelling: boolean;
+  /** The last copy was stopped by the user before the end. */
+  copyCancelled: boolean;
 }
 
 /** Index results keyed by file path. */
@@ -259,6 +267,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [copyProgress, setCopyProgress] = useState<CopyProgress | null>(null);
   const [copyReport, setCopyReport] = useState<CopyReport | null>(null);
   const [videoReport, setVideoReport] = useState<CopyReport | null>(null);
+  const [copyCancelled, setCopyCancelled] = useState(false);
+
+  /** The backend job running now (scan, index or copy), for Cancel. */
+  const activeJob = useRef<string | null>(null);
+  /** Set by Cancel, so the scan doesn't start its next step. */
+  const scanCancelled = useRef(false);
+  const [cancelling, setCancelling] = useState(false);
+
+  function cancelActive() {
+    setCancelling(true);
+    const id = activeJob.current;
+    if (id) void cancelJob(id).catch((err) => console.error("Cancel failed:", err));
+  }
 
   // Startup: load remembered paths and re-validate them (they may be gone).
   useEffect(() => {
@@ -338,8 +359,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setNames([...namesRef.current, name].sort((a, b) => a.localeCompare(b)));
   }
 
+  function cancelScan() {
+    scanCancelled.current = true;
+    cancelActive();
+  }
+
+  /** Back to the folders after the user stopped the scan. */
+  function scanStopped() {
+    setScanError(null);
+    setPhase("setup");
+  }
+
   async function startScan() {
     if (!sourceDir || !destDir) return;
+    scanCancelled.current = false;
+    setCancelling(false);
     setPhase("scanning");
     setScanError(null);
     setScanProgress(null);
@@ -357,17 +391,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const unlistenScan = await onScanProgress(setScanProgress);
     let found: Photo[];
     let foundVideos: Video[];
+    const scanJob = newJobId("scan");
+    activeJob.current = scanJob;
     try {
-      const result = await scanSource(sourceDir);
+      const result = await scanSource(sourceDir, scanJob);
       found = result.photos;
       foundVideos = result.videos;
     } catch (err) {
-      setScanError(String(err));
-      setPhase("setup");
+      if (isCancelled(err)) scanStopped();
+      else {
+        setScanError(String(err));
+        setPhase("setup");
+      }
       return;
     } finally {
       unlistenScan();
+      activeJob.current = null;
     }
+    if (scanCancelled.current) return scanStopped();
 
     // Let the webview read originals (deep zoom) and stream clips straight
     // from the source folder. Read-only access.
@@ -381,17 +422,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Already-copied and previously rejected items are hidden; unreadable files
     // are listed instead of aborting the scan.
     setScanStage("index");
-    const unlistenIndex = await onIndexProgress(setIndexProgress);
+    const unlistenIndex = await onIndexProgress((p) => {
+      if (p.jobId === activeJob.current) setIndexProgress(p);
+    });
+    // Each index call is its own job; Cancel stops whichever is running.
+    const index = async (paths: string[], kind: "photo" | "video") => {
+      if (paths.length === 0) return byPath([]);
+      if (scanCancelled.current) throw new Error("cancelled");
+      const job = newJobId(`index-${kind}`);
+      activeJob.current = job;
+      return byPath(await indexMedia(destDir, paths, kind, job));
+    };
     try {
       const photoPaths = found.map(identityPath).filter((x): x is string => !!x);
-      const photoIndex = byPath(
-        photoPaths.length ? await indexMedia(destDir, photoPaths, "photo") : [],
-      );
-      const videoIndex = byPath(
-        foundVideos.length
-          ? await indexMedia(destDir, foundVideos.map((v) => v.path), "video")
-          : [],
-      );
+      const photoIndex = await index(photoPaths, "photo");
+      const videoIndex = await index(foundVideos.map((v) => v.path), "video");
 
       // This destination's review history: rejects are a permanent skip-list,
       // accepted-but-not-copied decisions are restored later (resume).
@@ -478,10 +523,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setVideos(remainingVideos);
       setPhase("scanned");
     } catch (err) {
-      setScanError(String(err));
-      setPhase("setup");
+      if (isCancelled(err)) scanStopped();
+      else {
+        setScanError(String(err));
+        setPhase("setup");
+      }
     } finally {
       unlistenIndex();
+      activeJob.current = null;
       setScanStage(null);
     }
   }
@@ -571,19 +620,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCopyProgress(null);
     setCopyReport(null);
     setVideoReport(null);
-    const unlisten = await onCopyProgress(setCopyProgress);
+    setCopyCancelled(false);
+    setCancelling(false);
+    const job = newJobId("copy");
+    activeJob.current = job;
+    const unlisten = await onCopyProgress((p) => {
+      if (p.jobId === job) setCopyProgress(p);
+    });
     try {
-      const report = jobs.length > 0 ? await copyAccepted(destDir, jobs) : emptyReport();
-      setCopyReport(report);
-      reviewedRef.current = pruneCopied(reviewedRef.current, report);
-      if (videoJobs.length > 0) {
-        const vreport = await copyVideos(destDir, videoJobs);
-        setVideoReport(vreport);
-        videoReviewedRef.current = pruneCopied(videoReviewedRef.current, vreport);
-      }
+      const report =
+        jobs.length + videoJobs.length > 0
+          ? await copyMedia(destDir, job, jobs, videoJobs)
+          : { photos: emptyReport(), videos: emptyReport(), cancelled: false };
+      setCopyReport(report.photos);
+      setVideoReport(videoJobs.length > 0 ? report.videos : null);
+      setCopyCancelled(report.cancelled);
+      reviewedRef.current = pruneCopied(reviewedRef.current, report.photos);
+      videoReviewedRef.current = pruneCopied(videoReviewedRef.current, report.videos);
     } catch (err) {
       setCopyReport(emptyReport([String(err)]));
     } finally {
+      activeJob.current = null;
+      setCancelling(false);
       // Copied media now lives in the manifest. Accepts that failed stay in the
       // session (with their ARW and rename choices) for the next try.
       void saveSession();
@@ -791,6 +849,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     filteredOutVideos,
     duplicates,
     startScan,
+    cancelScan,
     resetToSetup,
     reviewIndex,
     decisions,
@@ -824,6 +883,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     copyReport,
     videoReport,
     runCopy,
+    cancelCopy: cancelActive,
+    cancelling,
+    copyCancelled,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
