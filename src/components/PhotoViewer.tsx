@@ -122,6 +122,11 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
   const peakingRef = useRef(false);
   const lockRef = useRef(!!lockView);
   lockRef.current = !!lockView;
+  // Only the viewer with a lock toggle (single view) remembers the shared
+  // locked view; compare cells must not overwrite it.
+  const lockableRef = useRef(!!onToggleLock);
+  lockableRef.current = !!onToggleLock;
+  const readyRef = useRef(false);
   const originalSrcRef = useRef(originalSrc);
   originalSrcRef.current = originalSrc;
 
@@ -147,12 +152,14 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
     const { scale, offsetX, offsetY } = view.current;
     // The original only once it's needed for detail; the thumb as a stand-in.
     const deep = scale * dpr > previewDensity() * ORIGINAL_NEEDED_AT;
-    const frame = (deep && f.original) || f.preview || f.original || f.thumb;
+    const original = usable(f.original);
+    const preview = usable(f.preview);
+    const frame = (deep && original) || preview || original || usable(f.thumb);
     if (!frame || !w || !h) return;
 
     ctx.setTransform(scale * dpr, 0, 0, scale * dpr, offsetX * dpr, offsetY * dpr);
     // Pixel-exact when magnifying the original, smooth otherwise.
-    ctx.imageSmoothingEnabled = frame !== f.original || scale < 1;
+    ctx.imageSmoothingEnabled = frame !== original || scale < 1;
     ctx.imageSmoothingQuality = "high";
     drawUpright(ctx, frame, w, h, orientation);
 
@@ -202,14 +209,16 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
           const slack = ch * OVERSCROLL;
           merged.offsetY = clamp(merged.offsetY, ch - ih - slack, slack);
         }
+        const shared: SharedView = {
+          scale: merged.scale,
+          cx: (cw / 2 - merged.offsetX) / iw,
+          cy: (ch / 2 - merged.offsetY) / ih,
+        };
         // Remember where we are, so a locked view carries to the next photo.
-        locked.scale = merged.scale;
-        locked.cx = (cw / 2 - merged.offsetX) / iw;
-        locked.cy = (ch / 2 - merged.offsetY) / ih;
+        if (lockableRef.current) Object.assign(locked, shared);
         const group = syncGroupRef.current && syncGroups.get(syncGroupRef.current);
         if (publish && group) {
-          const shared = { ...locked };
-          group.forEach((follow) => follow(shared, syncId.current));
+          group.forEach((follow) => follow({ ...shared }, syncId.current));
         }
       }
       view.current = merged;
@@ -410,6 +419,19 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewSrc, thumbSrc, originalSrc, width, height]);
 
+  // Pin this photo's frames so other viewers' loads can't close them while
+  // they're on screen (compare shows more originals than the cache keeps).
+  useEffect(() => {
+    if (thumbSrc) thumbFrames.acquire(thumbSrc);
+    if (previewSrc) previewFrames.acquire(previewSrc);
+    if (originalSrc) originalFrames.acquire(originalSrc);
+    return () => {
+      if (thumbSrc) thumbFrames.release(thumbSrc);
+      if (previewSrc) previewFrames.release(previewSrc);
+      if (originalSrc) originalFrames.release(originalSrc);
+    };
+  }, [thumbSrc, previewSrc, originalSrc]);
+
   // React to container resize (window resize, fullscreen toggle). If the view is
   // still at Fit, re-fit to the new size; if the user has zoomed in, keep their
   // scale but re-clamp the pan so nothing drifts out of bounds.
@@ -504,17 +526,26 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
   );
 
   // --- pointer interaction -------------------------------------------------
-  function onWheel(e: React.WheelEvent) {
-    if (!ready) return;
-    e.preventDefault();
-    const rect = canvasRef.current!.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    zoomAround(mx, my, e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP);
-  }
+  readyRef.current = ready;
+  // React registers wheel listeners as passive, where preventDefault is
+  // ignored (and Ctrl+wheel would zoom the whole page), so attach it natively.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    function onWheel(e: WheelEvent) {
+      e.preventDefault();
+      if (!readyRef.current) return;
+      const rect = canvas!.getBoundingClientRect();
+      zoomAround(e.clientX - rect.left, e.clientY - rect.top, e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP);
+    }
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheel);
+  }, [zoomAround]);
+
   function onPointerDown(e: React.PointerEvent) {
     if (!ready) return;
     drag.current = { x: e.clientX, y: e.clientY };
+    canvasRef.current?.setAttribute("data-dragging", "");
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
   }
   function onPointerMove(e: React.PointerEvent) {
@@ -532,6 +563,7 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
   }
   function onPointerUp(e: React.PointerEvent) {
     drag.current = null;
+    canvasRef.current?.removeAttribute("data-dragging");
     try {
       (e.target as HTMLElement).releasePointerCapture(e.pointerId);
     } catch {
@@ -561,8 +593,7 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
       <canvas
         ref={canvasRef}
         className="pv-canvas"
-        style={{ visibility: ready && !error ? "visible" : "hidden", cursor: drag.current ? "grabbing" : "grab" }}
-        onWheel={onWheel}
+        style={{ visibility: ready && !error ? "visible" : "hidden" }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -611,6 +642,11 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
     </div>
   );
 });
+
+/** The frame, unless it's missing or a bitmap that has been closed. */
+function usable(f: Frame | undefined): Frame | undefined {
+  return f && frameSize(f).w > 0 ? f : undefined;
+}
 
 /**
  * Draw `frame` upright into the `w` x `h` box. Previews are stored upright; an

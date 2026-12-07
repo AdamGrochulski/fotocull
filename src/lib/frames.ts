@@ -3,6 +3,10 @@
  * into `ImageBitmap`s ahead of time, so flipping to the next photo is a canvas
  * redraw instead of a load + decode. Memory is bounded explicitly: previews
  * are ~17 MB decoded, originals ~96 MB, so far fewer originals are kept.
+ *
+ * Evicted bitmaps are closed to free memory at once, so a viewer that is
+ * drawing a frame pins it (`acquire`/`release`): pinned frames are never
+ * evicted, even when more viewers are open than the cache holds (compare).
  */
 
 /** Anything the canvas can draw. */
@@ -11,8 +15,22 @@ export type Frame = ImageBitmap | HTMLImageElement;
 class FrameCache {
   private frames = new Map<string, Frame>();
   private pending = new Map<string, Promise<Frame>>();
+  private pins = new Map<string, number>();
 
   constructor(private capacity: number) {}
+
+  /** Keep `url` decoded while it's on screen (it may still be loading). */
+  acquire(url: string) {
+    this.pins.set(url, (this.pins.get(url) ?? 0) + 1);
+  }
+
+  /** The viewer moved on: `url` may be evicted again. */
+  release(url: string) {
+    const n = (this.pins.get(url) ?? 0) - 1;
+    if (n > 0) this.pins.set(url, n);
+    else this.pins.delete(url);
+    this.evict();
+  }
 
   /** A decoded frame if it's ready, without waiting. Refreshes its LRU slot. */
   peek(url: string): Frame | undefined {
@@ -47,12 +65,13 @@ class FrameCache {
     for (const url of urls) void this.load(url).catch(() => {});
   }
 
+  /** Drop least recently used frames over capacity, skipping pinned ones. */
   private evict() {
-    while (this.frames.size > this.capacity) {
-      const oldest = this.frames.keys().next().value as string;
-      const frame = this.frames.get(oldest);
-      this.frames.delete(oldest);
-      if (frame && "close" in frame) frame.close();
+    for (const [url, frame] of this.frames) {
+      if (this.frames.size <= this.capacity) break;
+      if (this.pins.has(url)) continue;
+      this.frames.delete(url);
+      if ("close" in frame) frame.close();
     }
   }
 }
@@ -81,7 +100,7 @@ export const thumbFrames = new FrameCache(400);
 /** Full-resolution originals, only for zooming past the preview's detail. */
 export const originalFrames = new FrameCache(2);
 
-/** Natural size of a frame. */
+/** Natural size of a frame (0 x 0 once a bitmap is closed). */
 export function frameSize(f: Frame): { w: number; h: number } {
   return f instanceof HTMLImageElement
     ? { w: f.naturalWidth, h: f.naturalHeight }

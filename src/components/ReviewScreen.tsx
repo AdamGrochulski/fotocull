@@ -7,11 +7,13 @@ import {
 } from "react";
 import { useAppState, COMPARE_MAX } from "../state/appStore";
 import { sanitizeName } from "../lib/names";
+import { isTypingTarget } from "../lib/keys";
 import {
   assetUrl,
   exposureLabel,
   getPreview,
   requestPreviews,
+  retryPreview,
   usePreview,
   usePreviewError,
   type PreviewInfo,
@@ -122,6 +124,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
   const preview = usePreview(photo.hash);
   const previewError = usePreviewError(photo.hash);
   useNeighbourPrefetch(photos, reviewIndex);
+  const decidedCount = useMemo(() => decisions.filter(Boolean).length, [decisions]);
 
   function toggleZoomLock() {
     setZoomLock((v) => (zoomLockPref = !v));
@@ -171,7 +174,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
+      if (isTypingTarget(el)) return;
+      // Ctrl/Cmd/Alt combos belong to the system (Ctrl+C is copy, not compare).
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const v = viewerRef.current;
       // A held key auto-repeats; for decisions that would sweep through a
       // dozen photos in a second, so only the first press counts.
@@ -296,13 +301,13 @@ function ReviewCard({ photo }: { photo: Photo }) {
       </header>
 
       <div className="review-progress">
-        <i style={{ width: `${(reviewIndex / photos.length) * 100}%` }} />
+        <i style={{ width: `${(decidedCount / photos.length) * 100}%` }} />
       </div>
 
       {hasJpg ? (
         previewError ? (
           <div className="review-stage">
-            <div className="review-noimg">Could not load JPG preview.</div>
+            <PreviewFailed photo={photo} />
           </div>
         ) : (
           <PhotoViewer
@@ -373,7 +378,10 @@ function ReviewCard({ photo }: { photo: Photo }) {
             type="checkbox"
             checked={hasArw ? includeArw : false}
             disabled={!hasArw}
-            onChange={(e) => setIncludeArw(e.currentTarget.checked)}
+            onChange={(e) => {
+              setIncludeArw(e.currentTarget.checked);
+              e.currentTarget.blur();
+            }}
           />
           <span>+ ARW</span>
         </label>
@@ -436,7 +444,7 @@ export function KeyLegend({ primary, more }: { primary: KeyHint[]; more: KeyHint
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
+      if (isTypingTarget(el)) return;
       if (e.key === "?" && !e.repeat) toggle();
     }
     window.addEventListener("keydown", onKey);
@@ -824,7 +832,7 @@ function CompareView() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !isTypingTarget(e.target)) {
         e.preventDefault();
         cancelCompare();
       }
@@ -896,7 +904,7 @@ function CompareCell({ index, sync }: { index: number; sync: boolean }) {
       <div className="compare-cell__stage">
         {hasJpg ? (
           previewError ? (
-            <div className="review-noimg">Could not load JPG.</div>
+            <PreviewFailed photo={photo} />
           ) : (
             <PhotoViewer
               ref={viewerRef}
@@ -933,7 +941,10 @@ function CompareCell({ index, sync }: { index: number; sync: boolean }) {
             type="checkbox"
             checked={hasArw ? includeArw : false}
             disabled={!hasArw}
-            onChange={(e) => setIncludeArw(e.currentTarget.checked)}
+            onChange={(e) => {
+              setIncludeArw(e.currentTarget.checked);
+              e.currentTarget.blur();
+            }}
           />
           <span>ARW</span>
         </label>
@@ -954,6 +965,26 @@ function CompareCell({ index, sync }: { index: number; sync: boolean }) {
           Accept
         </button>
       </div>
+    </div>
+  );
+}
+
+/** The preview couldn't be generated (unreadable or odd JPG): say so, offer a retry. */
+function PreviewFailed({ photo }: { photo: Photo }) {
+  const [busy, setBusy] = useState(false);
+  async function retry() {
+    if (!photo.hash || !photo.jpgPath) return;
+    setBusy(true);
+    await retryPreview({ hash: photo.hash, path: photo.jpgPath });
+    setBusy(false);
+  }
+  return (
+    <div className="review-noimg">
+      Could not load the JPG preview.
+      <br />
+      <button className="fc-btn" onClick={retry} disabled={busy}>
+        {busy ? "Trying…" : "Try again"}
+      </button>
     </div>
   );
 }

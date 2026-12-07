@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAppState } from "../state/appStore";
 import { videoSrc } from "../lib/media";
 import { openFolder } from "../lib/fs";
+import { isTypingTarget } from "../lib/keys";
 import { DECISION_KEYS, RenameField, releaseButtonFocus } from "./ReviewScreen";
 import type { Video } from "../types/video";
 import "./VideoReviewScreen.css";
@@ -71,7 +72,7 @@ function VideoCard({ clip }: { clip: Video }) {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
+      if (isTypingTarget(el)) return;
       if (e.repeat && DECISION_KEYS.has(e.key) && e.key !== " ") {
         e.preventDefault();
         return;

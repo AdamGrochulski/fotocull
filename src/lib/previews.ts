@@ -33,7 +33,8 @@ interface PreviewResult {
 // and only the components showing a given photo should re-render.
 const infos = new Map<string, PreviewInfo>();
 const errors = new Map<string, string>();
-const inflight = new Set<string>();
+/** Requests on their way, so a second caller waits for the same answer. */
+const inflight = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 let version = 0;
 
@@ -49,8 +50,10 @@ function subscribe(listener: () => void) {
 
 function store(results: PreviewResult[]) {
   for (const r of results) {
-    inflight.delete(r.hash);
-    if (r.info) infos.set(r.hash, r.info);
+    if (r.info) {
+      infos.set(r.hash, r.info);
+      errors.delete(r.hash);
+    }
     else if (r.error) errors.set(r.hash, r.error);
   }
   notify();
@@ -77,20 +80,33 @@ export function getPreview(hash: string | undefined): PreviewInfo | undefined {
 
 /**
  * Make sure these photos have previews, generating the missing ones now (in
- * parallel, ahead of the background warm). Already known ones cost nothing.
+ * parallel, ahead of the background warm). Already known ones cost nothing;
+ * ones already being generated are waited for, not requested twice.
  */
 export async function requestPreviews(reqs: PreviewRequest[]): Promise<void> {
-  const missing = reqs.filter(
-    (r) => !infos.has(r.hash) && !errors.has(r.hash) && !inflight.has(r.hash),
-  );
-  if (missing.length === 0) return;
-  missing.forEach((r) => inflight.add(r.hash));
-  try {
-    store(await invoke<PreviewResult[]>("get_previews", { items: missing }));
-  } catch (err) {
-    missing.forEach((r) => inflight.delete(r.hash));
-    console.error("Preview request failed:", err);
+  const waiting: Promise<void>[] = [];
+  const missing: PreviewRequest[] = [];
+  for (const r of reqs) {
+    if (infos.has(r.hash) || errors.has(r.hash)) continue;
+    const pending = inflight.get(r.hash);
+    if (pending) waiting.push(pending);
+    else missing.push(r);
   }
+  if (missing.length > 0) {
+    const run = invoke<PreviewResult[]>("get_previews", { items: missing })
+      .then(store)
+      .catch((err) => console.error("Preview request failed:", err))
+      .finally(() => missing.forEach((r) => inflight.delete(r.hash)));
+    missing.forEach((r) => inflight.set(r.hash, run));
+    waiting.push(run);
+  }
+  await Promise.all(waiting);
+}
+
+/** Forget a failed preview and try generating it again. */
+export async function retryPreview(req: PreviewRequest): Promise<void> {
+  if (errors.delete(req.hash)) notify();
+  await requestPreviews([req]);
 }
 
 let warmListener: Promise<unknown> | null = null;

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppState, COMPARE_MAX } from "../state/appStore";
 import { burstGroups } from "../lib/bursts";
+import { isTypingTarget } from "../lib/keys";
 import { assetUrl, requestPreviews, usePreview } from "../lib/previews";
 import { VERY_SLOW_SHUTTER_S, shutterLabel } from "../lib/report";
 import type { Decision } from "../types/review";
@@ -190,7 +191,11 @@ export function GridView() {
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
     const el = e.target as HTMLElement | null;
-    if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
+    if (isTypingTarget(el)) return;
+    // Ctrl/Cmd/Alt combos belong to the system (Ctrl+C is copy, not compare);
+    // only Ctrl+A (select all) is handled below.
+    const mod = e.ctrlKey || e.metaKey || e.altKey;
+    if (mod && !((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A"))) return;
     const pos = position.get(focus) ?? 0;
     const move = (delta: number) => {
       const next = items[Math.max(0, Math.min(items.length - 1, pos + delta))];
