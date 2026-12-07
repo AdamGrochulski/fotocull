@@ -82,6 +82,12 @@ fn cache_dir() -> Result<&'static Path, String> {
         .ok_or_else(|| "preview cache unavailable".to_string())
 }
 
+/// A SHA-256 in hex: the only thing a cache file name may be built from, so a
+/// crafted "hash" like `../../x` can't write outside the cache.
+fn is_hash(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// Files of one photo, sharded by the first two hex digits of its hash.
 fn paths_for(dir: &Path, hash: &str) -> (PathBuf, PathBuf, PathBuf) {
     let shard = dir.join(hash.get(..2).unwrap_or("00"));
@@ -95,6 +101,9 @@ fn paths_for(dir: &Path, hash: &str) -> (PathBuf, PathBuf, PathBuf) {
 /// Return the cached previews of a photo, generating them first if needed.
 /// Reads the source JPG only; writes only into the app's cache dir.
 pub fn ensure(dir: &Path, hash: &str, source: &str) -> Result<PreviewInfo, String> {
+    if !is_hash(hash) {
+        return Err(format!("not a content hash: {hash}"));
+    }
     let (preview_path, thumb_path, info_path) = paths_for(dir, hash);
     if let Ok(text) = std::fs::read_to_string(&info_path) {
         if let Ok(info) = serde_json::from_str::<PreviewInfo>(&text) {
@@ -339,6 +348,16 @@ mod tests {
         assert!((over - 30.0).abs() < 1e-9 && (under - 10.0).abs() < 1e-9);
     }
 
+    #[test]
+    fn preview_rejects_non_hex_hash() {
+        let dir = std::env::temp_dir().join(format!("fotocull-prev-bad-{}", std::process::id()));
+        for bad in ["../../etc/x", "abc", &"z".repeat(64), &format!("{}/", "a".repeat(63))] {
+            assert!(ensure(&dir, bad, "/nonexistent.jpg").unwrap_err().starts_with("not a content hash"));
+        }
+        assert!(is_hash(&"aB3f".repeat(16)));
+        assert!(!dir.exists(), "nothing written");
+    }
+
     /// `FOTOCULL_SAMPLE=/path/DSC1.JPG cargo test preview -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -346,13 +365,13 @@ mod tests {
         let path = std::env::var("FOTOCULL_SAMPLE").expect("set FOTOCULL_SAMPLE");
         let dir = std::env::temp_dir().join(format!("fotocull-prev-{}", std::process::id()));
         let t = std::time::Instant::now();
-        let info = ensure(&dir, "abcdef", &path).unwrap();
+        let info = ensure(&dir, &"ab".repeat(32), &path).unwrap();
         println!("{:?} in {:?}", info, t.elapsed());
         let p = image::open(&info.preview).unwrap();
         println!("preview {}x{}", p.width(), p.height());
         assert_eq!(p.width() >= p.height(), info.width >= info.height);
         let t = std::time::Instant::now();
-        ensure(&dir, "abcdef", &path).unwrap();
+        ensure(&dir, &"ab".repeat(32), &path).unwrap();
         println!("cached in {:?}", t.elapsed());
         std::fs::remove_dir_all(dir).unwrap();
     }

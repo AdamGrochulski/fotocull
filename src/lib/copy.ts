@@ -6,8 +6,8 @@ export interface CopyJob {
   baseName: string;
   jpgPath?: string;
   arwPath?: string;
-  /** Identity hash (JPG, else ARW) from the scan. */
-  hash?: string;
+  /** Identity hash (JPG, else ARW) from the scan: the manifest key. */
+  hash: string;
   includeArw: boolean;
   newName?: string;
 }
@@ -17,6 +17,17 @@ export interface CopyReport {
   copied: number;
   filesCopied: number;
   errors: string[];
+  /** Hashes copied in this batch. */
+  copiedHashes: string[];
+  /** Hashes the manifest already had (nothing copied). */
+  alreadyCopied: string[];
+  /** Items that failed; their decisions stay for a retry. */
+  failed: { hash: string; name: string; error: string }[];
+}
+
+/** A report for when nothing could be copied at all. */
+export function emptyReport(errors: string[] = []): CopyReport {
+  return { copied: 0, filesCopied: 0, errors, copiedHashes: [], alreadyCopied: [], failed: [] };
 }
 
 /** Copy progress (event `copy://progress`). */
@@ -29,7 +40,7 @@ export interface CopyProgress {
 export interface VideoJob {
   baseName: string;
   path: string;
-  hash?: string;
+  hash: string;
   newName?: string;
 }
 

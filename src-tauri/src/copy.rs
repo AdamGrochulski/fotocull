@@ -15,8 +15,8 @@ pub struct CopyJob {
     pub jpg_path: Option<String>,
     pub arw_path: Option<String>,
     /// Identity hash from the scan: SHA-256 of the JPG, or of the ARW when the
-    /// photo has no JPG.
-    pub hash: Option<String>,
+    /// photo has no JPG. The manifest key.
+    pub hash: String,
     /// Copy the companion ARW too (ignored for ARW-only photos, which always copy).
     pub include_arw: bool,
     /// New base name, or empty/None to keep the original.
@@ -24,7 +24,7 @@ pub struct CopyJob {
 }
 
 /// Result of the whole copy batch.
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CopyReport {
     /// Photos copied successfully.
@@ -33,6 +33,50 @@ pub struct CopyReport {
     pub files_copied: usize,
     /// Per-photo error messages (batch continues past failures).
     pub errors: Vec<String>,
+    /// Identity hashes copied in this batch.
+    pub copied_hashes: Vec<String>,
+    /// Identity hashes skipped because the manifest already had them.
+    pub already_copied: Vec<String>,
+    /// Items that failed, so the app can keep their decisions for a retry.
+    pub failed: Vec<CopyFailure>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyFailure {
+    pub hash: String,
+    pub name: String,
+    pub error: String,
+}
+
+/// What happened to one item of a batch.
+#[derive(Debug, PartialEq)]
+enum Outcome {
+    /// Copied; the number of files written.
+    Copied(usize),
+    /// Already in the manifest (copied earlier, or twice in this batch).
+    AlreadyCopied,
+}
+
+impl CopyReport {
+    fn record(&mut self, hash: &str, name: &str, result: Result<Outcome, String>) {
+        match result {
+            Ok(Outcome::Copied(files)) => {
+                self.copied += 1;
+                self.files_copied += files;
+                self.copied_hashes.push(hash.to_string());
+            }
+            Ok(Outcome::AlreadyCopied) => self.already_copied.push(hash.to_string()),
+            Err(e) => {
+                self.errors.push(format!("{name}: {e}"));
+                self.failed.push(CopyFailure {
+                    hash: hash.to_string(),
+                    name: name.to_string(),
+                    error: e,
+                });
+            }
+        }
+    }
 }
 
 /// Copy progress (event `copy://progress`).
@@ -141,15 +185,20 @@ pub async fn copy_accepted(
     dest_dir: String,
     jobs: Vec<CopyJob>,
 ) -> Result<CopyReport, String> {
-    tauri::async_runtime::spawn_blocking(move || copy_blocking(&app, &dest_dir, jobs))
-        .await
-        .map_err(|e| format!("Copy task aborted: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        run_photo_batch(&dest_dir, jobs, |done, total| {
+            let _ = app.emit("copy://progress", CopyProgress { done, total });
+        })
+    })
+    .await
+    .map_err(|e| format!("Copy task aborted: {e}"))?
 }
 
-fn copy_blocking(
-    app: &AppHandle,
+/// The photo copy loop, without the app handle so tests can drive it.
+fn run_photo_batch(
     dest_dir: &str,
     jobs: Vec<CopyJob>,
+    mut on_progress: impl FnMut(usize, usize),
 ) -> Result<CopyReport, String> {
     let dest = Path::new(dest_dir);
     if !dest.is_dir() {
@@ -159,40 +208,26 @@ fn copy_blocking(
     remove_stale_parts(dest);
     let mut manifest = load_manifest(dest_dir)?;
     let total = jobs.len();
-    let mut report = CopyReport {
-        copied: 0,
-        files_copied: 0,
-        errors: Vec::new(),
-    };
-
+    let mut report = CopyReport::default();
     for (i, job) in jobs.into_iter().enumerate() {
-        match copy_one(dest, &job, &mut manifest, dest_dir) {
-            Ok(files) => {
-                report.copied += 1;
-                report.files_copied += files;
-            }
-            Err(e) => report.errors.push(format!("{}: {e}", job.base_name)),
-        }
-
-        let _ = app.emit(
-            "copy://progress",
-            CopyProgress {
-                done: i + 1,
-                total,
-            },
-        );
+        let result = copy_one(dest, &job, &mut manifest, dest_dir);
+        report.record(&job.hash, &job.base_name, result);
+        on_progress(i + 1, total);
     }
-
     Ok(report)
 }
 
-/// Copy a single photo. Returns the number of files written.
+/// Copy a single photo, unless the manifest already has it.
 fn copy_one(
     dest: &Path,
     job: &CopyJob,
     manifest: &mut crate::manifest::Manifest,
     dest_dir: &str,
-) -> Result<usize, String> {
+) -> Result<Outcome, String> {
+    if manifest.entries.contains_key(&job.hash) {
+        return Ok(Outcome::AlreadyCopied);
+    }
+
     // Renamed when a usable new name was given → goes to `unique/`. The name is
     // sanitized here too, so nothing typed can leave the destination folder.
     let new_name = job.new_name.as_deref().and_then(sanitize_name);
@@ -243,7 +278,7 @@ fn copy_one(
             .map_err(|e| format!("Cannot create {}: {e}", jpg_dir.display()))?;
         let dst = candidate(&jpg_dir, target_base, n, ext);
         let hash = copy_verified(Path::new(src), &dst).map_err(|e| format!("JPG: {e}"))?;
-        if job.hash.as_deref().is_some_and(|h| h != hash) {
+        if job.hash != hash {
             // The card changed since the scan: don't record a stale identity.
             let _ = std::fs::remove_file(&dst);
             return Err("JPG changed on the card since the scan; scan again".to_string());
@@ -262,7 +297,7 @@ fn copy_one(
                 .and_then(|_| copy_verified(Path::new(src), &dst).map_err(|e| format!("ARW: {e}")));
             let copied = copied.and_then(|hash| {
                 // An ARW-only photo is identified by its ARW: same check as the JPG.
-                if !has_jpg && job.hash.as_deref().is_some_and(|h| h != hash) {
+                if !has_jpg && job.hash != hash {
                     let _ = std::fs::remove_file(&dst);
                     return Err("ARW changed on the card since the scan; scan again".to_string());
                 }
@@ -284,26 +319,24 @@ fn copy_one(
 
     // Record in the manifest (keyed by the identity hash) and persist
     // atomically, so the photo is skipped on every later scan.
-    if let Some(hash) = &job.hash {
-        manifest.entries.insert(
-            hash.clone(),
-            ManifestEntry {
-                original_name: job.base_name.clone(),
-                target_name: target_base.to_string(),
-                target_jpg_path,
-                target_arw_path,
-                arw_hash,
-                renamed,
-                date: chrono::Utc::now().to_rfc3339(),
-            },
-        );
-        if manifest.version == 0 {
-            manifest.version = 1;
-        }
-        save_manifest(dest_dir, manifest)?;
+    manifest.entries.insert(
+        job.hash.clone(),
+        ManifestEntry {
+            original_name: job.base_name.clone(),
+            target_name: target_base.to_string(),
+            target_jpg_path,
+            target_arw_path,
+            arw_hash,
+            renamed,
+            date: chrono::Utc::now().to_rfc3339(),
+        },
+    );
+    if manifest.version == 0 {
+        manifest.version = 1;
     }
+    save_manifest(dest_dir, manifest)?;
 
-    Ok(files)
+    Ok(Outcome::Copied(files))
 }
 
 /// One accepted video clip to copy, sent from the frontend.
@@ -313,7 +346,7 @@ pub struct VideoJob {
     pub base_name: String,
     pub path: String,
     /// SHA-256 of the MP4 (for manifest dedup).
-    pub hash: Option<String>,
+    pub hash: String,
     /// New base name, or empty/None to keep the original.
     pub new_name: Option<String>,
 }
@@ -327,15 +360,19 @@ pub async fn copy_videos(
     dest_dir: String,
     jobs: Vec<VideoJob>,
 ) -> Result<CopyReport, String> {
-    tauri::async_runtime::spawn_blocking(move || copy_videos_blocking(&app, &dest_dir, jobs))
-        .await
-        .map_err(|e| format!("Video copy task aborted: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        run_video_batch(&dest_dir, jobs, |done, total| {
+            let _ = app.emit("copy://progress", CopyProgress { done, total });
+        })
+    })
+    .await
+    .map_err(|e| format!("Video copy task aborted: {e}"))?
 }
 
-fn copy_videos_blocking(
-    app: &AppHandle,
+fn run_video_batch(
     dest_dir: &str,
     jobs: Vec<VideoJob>,
+    mut on_progress: impl FnMut(usize, usize),
 ) -> Result<CopyReport, String> {
     let dest = Path::new(dest_dir);
     if !dest.is_dir() {
@@ -345,24 +382,12 @@ fn copy_videos_blocking(
     remove_stale_parts(dest);
     let mut manifest = load_manifest(dest_dir)?;
     let total = jobs.len();
-    let mut report = CopyReport {
-        copied: 0,
-        files_copied: 0,
-        errors: Vec::new(),
-    };
-
+    let mut report = CopyReport::default();
     for (i, job) in jobs.into_iter().enumerate() {
-        match copy_one_video(dest, &job, &mut manifest, dest_dir) {
-            Ok(files) => {
-                report.copied += 1;
-                report.files_copied += files;
-            }
-            Err(e) => report.errors.push(format!("{}: {e}", job.base_name)),
-        }
-
-        let _ = app.emit("copy://progress", CopyProgress { done: i + 1, total });
+        let result = copy_one_video(dest, &job, &mut manifest, dest_dir);
+        report.record(&job.hash, &job.base_name, result);
+        on_progress(i + 1, total);
     }
-
     Ok(report)
 }
 
@@ -371,7 +396,11 @@ fn copy_one_video(
     job: &VideoJob,
     manifest: &mut crate::manifest::Manifest,
     dest_dir: &str,
-) -> Result<usize, String> {
+) -> Result<Outcome, String> {
+    if manifest.videos.contains_key(&job.hash) {
+        return Ok(Outcome::AlreadyCopied);
+    }
+
     let new_name = job.new_name.as_deref().and_then(sanitize_name);
     let renamed = new_name.is_some();
     let target_base = new_name.as_deref().unwrap_or(&job.base_name);
@@ -395,24 +424,22 @@ fn copy_one_video(
     copy_verified(Path::new(&job.path), &dst).map_err(|e| format!("MP4: {e}"))?;
     let target_path = dst.to_string_lossy().to_string();
 
-    if let Some(hash) = &job.hash {
-        manifest.videos.insert(
-            hash.clone(),
-            VideoEntry {
-                original_name: job.base_name.clone(),
-                target_name: target_base.to_string(),
-                target_path,
-                renamed,
-                date: chrono::Utc::now().to_rfc3339(),
-            },
-        );
-        if manifest.version == 0 {
-            manifest.version = 1;
-        }
-        save_manifest(dest_dir, manifest)?;
+    manifest.videos.insert(
+        job.hash.clone(),
+        VideoEntry {
+            original_name: job.base_name.clone(),
+            target_name: target_base.to_string(),
+            target_path,
+            renamed,
+            date: chrono::Utc::now().to_rfc3339(),
+        },
+    );
+    if manifest.version == 0 {
+        manifest.version = 1;
     }
+    save_manifest(dest_dir, manifest)?;
 
-    Ok(1)
+    Ok(Outcome::Copied(1))
 }
 
 #[cfg(test)]
@@ -441,10 +468,19 @@ mod tests {
             base_name: base.to_string(),
             jpg_path: Some(jpg.to_string_lossy().to_string()),
             arw_path: arw.then(|| src.join(format!("{base}.ARW")).to_string_lossy().to_string()),
-            hash: None,
+            hash: hash_file(&jpg.to_string_lossy()).unwrap(),
             include_arw: arw,
             new_name: new_name.map(str::to_string),
         }
+    }
+
+    /// A card folder and an empty destination under a fresh scratch root.
+    fn card_and_dest(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let root = scratch(name);
+        let (src, dest) = (root.join("card"), root.join("dest"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        (root, src, dest)
     }
 
     #[test]
@@ -486,8 +522,8 @@ mod tests {
         let j = job(&src, "DSC1", true, None);
         std::fs::write(src.join("DSC1.ARW"), b"raw bytes").unwrap();
         let mut manifest = Manifest::default();
-        let files = copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy()).unwrap();
-        assert_eq!(files, 2);
+        let outcome = copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy()).unwrap();
+        assert_eq!(outcome, Outcome::Copied(2));
         assert!(dest.join("jpg/DSC1_1.JPG").exists());
         assert!(dest.join("raw/DSC1_1.ARW").exists());
         assert_eq!(std::fs::read(dest.join("jpg/DSC1.JPG")).unwrap(), b"older");
@@ -507,12 +543,15 @@ mod tests {
             base_name: "DSC9".into(),
             jpg_path: None,
             arw_path: Some(arw.to_string_lossy().to_string()),
-            hash: Some(hash.clone()),
+            hash: hash.clone(),
             include_arw: false,
             new_name: None,
         };
         let mut manifest = Manifest::default();
-        assert_eq!(copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy()).unwrap(), 1);
+        assert_eq!(
+            copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy()).unwrap(),
+            Outcome::Copied(1)
+        );
         let entry = manifest.entries.get(&hash).expect("entry keyed by ARW hash");
         assert!(entry.target_jpg_path.is_none());
         assert_eq!(entry.arw_hash.as_deref(), Some(hash.as_str()));
@@ -531,6 +570,74 @@ mod tests {
         copy_one(&dest, &j, &mut manifest, &dest.to_string_lossy()).unwrap();
         assert!(dest.join("unique/jpg/-..-escape 14-10.JPG").exists());
         assert!(!root.join("escape 14").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn same_hash_twice_in_batch_copies_once() {
+        let (root, src, dest) = card_and_dest("twice");
+        let first = job(&src, "DSC1", false, None);
+        // The same file again, as if it sat in a second card folder.
+        let second = CopyJob {
+            base_name: first.base_name.clone(),
+            jpg_path: first.jpg_path.clone(),
+            arw_path: None,
+            hash: first.hash.clone(),
+            include_arw: false,
+            new_name: None,
+        };
+        let hash = first.hash.clone();
+        let report = run_photo_batch(&dest.to_string_lossy(), vec![first, second], |_, _| {}).unwrap();
+        assert_eq!(report.copied_hashes, vec![hash.clone()]);
+        assert_eq!(report.already_copied, vec![hash.clone()]);
+        assert!(dest.join("jpg/DSC1.JPG").exists());
+        assert!(!dest.join("jpg/DSC1_1.JPG").exists(), "no duplicate copy");
+        let manifest = load_manifest(&dest.to_string_lossy()).unwrap();
+        let entry = manifest.entries.get(&hash).unwrap();
+        assert!(entry.target_jpg_path.as_deref().unwrap().ends_with("DSC1.JPG"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn report_lists_only_successful_hashes() {
+        let (root, src, dest) = card_and_dest("report");
+        let good = job(&src, "DSC1", false, None);
+        // ARW announced but missing on the card: this pair fails.
+        let bad = job(&src, "DSC2", true, None);
+        let (good_hash, bad_hash) = (good.hash.clone(), bad.hash.clone());
+        let mut calls = Vec::new();
+        let report = run_photo_batch(&dest.to_string_lossy(), vec![good, bad], |done, total| {
+            calls.push((done, total))
+        })
+        .unwrap();
+        assert_eq!(report.copied, 1);
+        assert_eq!(report.copied_hashes, vec![good_hash]);
+        assert_eq!(report.failed.len(), 1);
+        assert_eq!(report.failed[0].hash, bad_hash);
+        assert_eq!(report.errors.len(), 1);
+        assert_eq!(calls, vec![(1, 2), (2, 2)]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn video_already_in_manifest_skipped() {
+        let (root, src, dest) = card_and_dest("video");
+        let clip = src.join("C0001.MP4");
+        std::fs::write(&clip, b"video bytes").unwrap();
+        let hash = hash_file(&clip.to_string_lossy()).unwrap();
+        let make = || VideoJob {
+            base_name: "C0001".into(),
+            path: clip.to_string_lossy().to_string(),
+            hash: hash.clone(),
+            new_name: None,
+        };
+        let dest_dir = dest.to_string_lossy().to_string();
+        let first = run_video_batch(&dest_dir, vec![make()], |_, _| {}).unwrap();
+        assert_eq!(first.copied_hashes, vec![hash.clone()]);
+        let again = run_video_batch(&dest_dir, vec![make()], |_, _| {}).unwrap();
+        assert_eq!(again.copied, 0);
+        assert_eq!(again.already_copied, vec![hash]);
+        assert!(!dest.join("video/C0001_1.MP4").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

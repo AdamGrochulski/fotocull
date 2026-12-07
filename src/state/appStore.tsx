@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -13,6 +14,7 @@ import { indexMedia, onIndexProgress, type IndexProgress, type IndexResult } fro
 import {
   copyAccepted,
   copyVideos,
+  emptyReport,
   onCopyProgress,
   type CopyJob,
   type VideoJob,
@@ -96,6 +98,8 @@ interface AppState {
   filteredOut: number;
   /** How many videos were skipped as already-copied/rejected. */
   filteredOutVideos: number;
+  /** Files found twice on the source (same content): shown and copied once. */
+  duplicates: number;
   /** Run a scan of the source folder. */
   startScan: () => Promise<void>;
   /** Go back to the folder selection screen. */
@@ -191,17 +195,36 @@ function byCaptureTime(a: Photo, b: Photo): number {
   );
 }
 
+/**
+ * A session map without the accepts the copy finished (or found already
+ * copied). Anything decided differently meanwhile, and every reject, stays.
+ */
+function pruneCopied(
+  map: Record<string, StoredDecision>,
+  report: CopyReport,
+): Record<string, StoredDecision> {
+  const next = { ...map };
+  for (const h of [...report.copiedHashes, ...report.alreadyCopied]) {
+    if (next[h]?.kind === "accept") delete next[h];
+  }
+  return next;
+}
+
 const AppContext = createContext<AppState | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [store, setStore] = useState<Store | null>(null);
   const [sessions, setSessions] = useState<Store | null>(null);
+  // The destination's session record lives in refs, not state: every change
+  // builds on the latest value, so decisions made while a copy runs (or several
+  // in one event) are never lost to a stale snapshot.
   /** Reviewed hashes for the destination being worked on (accept/reject). */
-  const [reviewed, setReviewed] = useState<Record<string, StoredDecision>>({});
+  const reviewedRef = useRef<Record<string, StoredDecision>>({});
   /** Reviewed video hashes for the destination (accept/reject). */
-  const [videoReviewed, setVideoReviewed] = useState<Record<string, StoredDecision>>({});
+  const videoReviewedRef = useRef<Record<string, StoredDecision>>({});
   /** Rename autocomplete pool (manifest history + this destination's sessions). */
   const [nameSuggestions, setNameSuggestions] = useState<string[]>([]);
+  const namesRef = useRef<string[]>([]);
   const [sourceDir, setSourceDir] = useState<string | null>(null);
   const [destDir, setDestDir] = useState<string | null>(null);
   const [sourceStatus, setSourceStatus] = useState<DirStatus | null>(null);
@@ -219,6 +242,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [shootPhotos, setShootPhotos] = useState<Photo[]>([]);
   const [filteredOut, setFilteredOut] = useState(0);
   const [filteredOutVideos, setFilteredOutVideos] = useState(0);
+  const [duplicates, setDuplicates] = useState(0);
 
   const [reviewIndex, setReviewIndex] = useState(0);
   const [decisions, setDecisions] = useState<(Decision | undefined)[]>([]);
@@ -289,22 +313,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  /** Persist a destination's whole session record (skip-list + resume + names). */
-  async function persistSession(
-    dest: string,
-    map: Record<string, StoredDecision>,
-    videosMap: Record<string, StoredDecision>,
-    names: string[],
-  ) {
+  /** Persist the destination's whole session record (skip-list + resume + names). */
+  async function saveSession() {
+    if (!destDir) return;
     try {
-      await sessions?.set(dest, {
-        reviewed: map,
-        videosReviewed: videosMap,
-        names,
+      await sessions?.set(destDir, {
+        reviewed: reviewedRef.current,
+        videosReviewed: videoReviewedRef.current,
+        names: namesRef.current,
       } satisfies SessionRecord);
     } catch (err) {
       console.error("Failed to persist review progress:", err);
     }
+  }
+
+  function setNames(names: string[]) {
+    namesRef.current = names;
+    setNameSuggestions(names);
+  }
+
+  /** Offer an accepted rename target in autocomplete from now on. */
+  function rememberName(kind: DecisionKind, name: string) {
+    if (kind !== "accept" || !name || namesRef.current.includes(name)) return;
+    setNames([...namesRef.current, name].sort((a, b) => a.localeCompare(b)));
   }
 
   async function startScan() {
@@ -317,6 +348,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setShootPhotos([]);
     setFilteredOut(0);
     setFilteredOutVideos(0);
+    setDuplicates(0);
     setPhotos([]);
     setVideos([]);
 
@@ -365,9 +397,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // accepted-but-not-copied decisions are restored later (resume).
       const record = await sessions?.get<SessionRecord>(destDir);
       const rev = record?.reviewed ?? {};
-      setReviewed(rev);
+      reviewedRef.current = rev;
       const vrev = record?.videosReviewed ?? {};
-      setVideoReviewed(vrev);
+      videoReviewedRef.current = vrev;
 
       // Rename autocomplete pool: manifest history (past copies) + names saved in
       // this destination's session record. Merged, deduplicated, sorted.
@@ -375,30 +407,44 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const pool = Array.from(
         new Set([...(record?.names ?? []), ...manifestNames]),
       ).sort((a, b) => a.localeCompare(b));
-      setNameSuggestions(pool);
+      setNames(pool);
 
       const bad: { path: string; error: string }[] = [];
-      const remaining: Photo[] = [];
+      // One photo per content hash: the same file in two card folders is shown
+      // and copied once. The copy with an ARW companion wins.
       const everything: Photo[] = [];
-      let skipped = 0;
+      const byHash = new Map<string, number>();
+      const copied = new Set<string>();
+      let dupes = 0;
       for (const p of found) {
         const r = photoIndex.get(identityPath(p) ?? "");
         if (!r?.hash) {
           bad.push({ path: identityPath(p) ?? p.baseName, error: r?.error ?? "not indexed" });
           continue;
         }
-        everything.push({ ...p, hash: r.hash, meta: r.meta });
-        if (r.alreadyCopied || rev[r.hash]?.kind === "reject") {
-          skipped++;
-          continue;
+        if (r.alreadyCopied) copied.add(r.hash);
+        const photo = { ...p, hash: r.hash, meta: r.meta };
+        const seen = byHash.get(r.hash);
+        if (seen === undefined) {
+          byHash.set(r.hash, everything.length);
+          everything.push(photo);
+        } else {
+          dupes++;
+          if (!everything[seen].arwPath && photo.arwPath) everything[seen] = photo;
         }
-        remaining.push({ ...p, hash: r.hash, meta: r.meta });
+      }
+      const remaining: Photo[] = [];
+      let skipped = 0;
+      for (const p of everything) {
+        if (copied.has(p.hash!) || rev[p.hash!]?.kind === "reject") skipped++;
+        else remaining.push(p);
       }
       // Shooting order: capture time first (folders and file-number resets
       // don't matter), then name for files without EXIF time.
       remaining.sort(byCaptureTime);
 
       const remainingVideos: Video[] = [];
+      const seenVideos = new Set<string>();
       let skippedVideos = 0;
       for (const v of foundVideos) {
         const r = videoIndex.get(v.path);
@@ -406,6 +452,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           bad.push({ path: v.path, error: r?.error ?? "not indexed" });
           continue;
         }
+        if (seenVideos.has(r.hash)) {
+          dupes++;
+          continue;
+        }
+        seenVideos.add(r.hash);
         if (r.alreadyCopied || vrev[r.hash]?.kind === "reject") {
           skippedVideos++;
           continue;
@@ -414,7 +465,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       setUnreadable(bad);
-      setShootPhotos(everything.sort(byCaptureTime));
+      setDuplicates(dupes);
+      setShootPhotos([...everything].sort(byCaptureTime));
       setFilteredOut(skipped);
       setPhotos(remaining);
       // Start on previews right away: the scan report reads their clipping
@@ -447,6 +499,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // still undecided (resume where you left off). Earlier sessions' rejects
     // never get here (the scan hides them), so any reject in `reviewed` was
     // made in this session, e.g. before stepping back to the results screen.
+    const reviewed = reviewedRef.current;
     const seeded: (Decision | undefined)[] = photos.map((p) => {
       const r = p.hash ? reviewed[p.hash] : undefined;
       return r ? { kind: r.kind, includeArw: r.includeArw, newName: r.newName } : undefined;
@@ -465,6 +518,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCompareSet([]);
 
     // Seed video decisions the same way and resume at the first undecided clip.
+    const videoReviewed = videoReviewedRef.current;
     const seededV: (Decision | undefined)[] = videos.map((v) => {
       const r = v.hash ? videoReviewed[v.hash] : undefined;
       return r?.kind === "accept"
@@ -490,7 +544,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const jobs: CopyJob[] = [];
     photos.forEach((p, i) => {
       const d = decisions[i];
-      if (d?.kind !== "accept") return;
+      if (d?.kind !== "accept" || !p.hash) return;
       jobs.push({
         baseName: p.baseName,
         jpgPath: p.jpgPath,
@@ -504,7 +558,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const videoJobs: VideoJob[] = [];
     videos.forEach((v, i) => {
       const d = videoDecisions[i];
-      if (d?.kind !== "accept") return;
+      if (d?.kind !== "accept" || !v.hash) return;
       videoJobs.push({
         baseName: v.baseName,
         path: v.path,
@@ -519,34 +573,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setVideoReport(null);
     const unlisten = await onCopyProgress(setCopyProgress);
     try {
-      if (jobs.length > 0) {
-        const report = await copyAccepted(destDir, jobs);
-        setCopyReport(report);
-      } else {
-        setCopyReport({ copied: 0, filesCopied: 0, errors: [] });
-      }
+      const report = jobs.length > 0 ? await copyAccepted(destDir, jobs) : emptyReport();
+      setCopyReport(report);
+      reviewedRef.current = pruneCopied(reviewedRef.current, report);
       if (videoJobs.length > 0) {
         const vreport = await copyVideos(destDir, videoJobs);
         setVideoReport(vreport);
+        videoReviewedRef.current = pruneCopied(videoReviewedRef.current, vreport);
       }
-
-      // Copied media now lives in the manifest, so drop pending accepts from the
-      // session record. Rejects stay — they're the permanent skip-list. Prune both
-      // maps and persist them together.
-      const nextReviewed: Record<string, StoredDecision> = {};
-      for (const [h, v] of Object.entries(reviewed)) {
-        if (v.kind === "reject") nextReviewed[h] = v;
-      }
-      const nextVideoReviewed: Record<string, StoredDecision> = {};
-      for (const [h, v] of Object.entries(videoReviewed)) {
-        if (v.kind === "reject") nextVideoReviewed[h] = v;
-      }
-      setReviewed(nextReviewed);
-      setVideoReviewed(nextVideoReviewed);
-      void persistSession(destDir, nextReviewed, nextVideoReviewed, nameSuggestions);
     } catch (err) {
-      setCopyReport({ copied: 0, filesCopied: 0, errors: [String(err)] });
+      setCopyReport(emptyReport([String(err)]));
     } finally {
+      // Copied media now lives in the manifest. Accepts that failed stay in the
+      // session (with their ARW and rename choices) for the next try.
+      void saveSession();
       unlisten();
       setCopyStage("done");
       setPhase("summary");
@@ -566,31 +606,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return next;
     });
 
-    // Remember a new rename target for autocomplete (accept + non-empty name).
-    let names = nameSuggestions;
-    if (kind === "accept" && newName && !nameSuggestions.includes(newName)) {
-      names = [...nameSuggestions, newName].sort((a, b) => a.localeCompare(b));
-      setNameSuggestions(names);
-    }
+    rememberName(kind, newName);
 
     // Persist immediately, keyed by identity hash, so a crash or early quit can't lose
     // the decision. Rejects become a permanent skip-list; accepts are resumable
     // until the copy moves them into the manifest.
     const photo = photos[index];
-    if (photo?.hash && destDir) {
-      const nextReviewed = {
-        ...reviewed,
+    if (photo?.hash) {
+      reviewedRef.current = {
+        ...reviewedRef.current,
         [photo.hash]: { kind, includeArw: opts.includeArw, newName },
       };
-      setReviewed(nextReviewed);
-      void persistSession(destDir, nextReviewed, videoReviewed, names);
+      void saveSession();
     }
   }
 
   function decideMany(indices: number[], kind: DecisionKind | null) {
     if (indices.length === 0) return;
     // ARW toggle and rename stay as they were; only the verdict changes.
-    const nextReviewed = { ...reviewed };
+    const nextReviewed = { ...reviewedRef.current };
     setDecisions((prev) => {
       const next = prev.slice();
       for (const i of indices) {
@@ -615,8 +649,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         delete nextReviewed[hash];
       }
     }
-    setReviewed(nextReviewed);
-    if (destDir) void persistSession(destDir, nextReviewed, videoReviewed, nameSuggestions);
+    reviewedRef.current = nextReviewed;
+    void saveSession();
   }
 
   function decideCurrent(
@@ -639,21 +673,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
 
     // A new rename target joins the shared autocomplete pool.
-    let names = nameSuggestions;
-    if (kind === "accept" && newName && !nameSuggestions.includes(newName)) {
-      names = [...nameSuggestions, newName].sort((a, b) => a.localeCompare(b));
-      setNameSuggestions(names);
-    }
+    rememberName(kind, newName);
 
     // Persist immediately, keyed by MP4 hash (skip-list + resume).
     const clip = videos[index];
-    if (clip?.hash && destDir) {
-      const nextVideoReviewed = {
-        ...videoReviewed,
+    if (clip?.hash) {
+      videoReviewedRef.current = {
+        ...videoReviewedRef.current,
         [clip.hash]: { kind, includeArw: false, newName },
       };
-      setVideoReviewed(nextVideoReviewed);
-      void persistSession(destDir, reviewed, nextVideoReviewed, names);
+      void saveSession();
     }
 
     setVideoIndex((i) => Math.min(i + 1, videos.length));
@@ -760,6 +789,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     shootPhotos,
     filteredOut,
     filteredOutVideos,
+    duplicates,
     startScan,
     resetToSetup,
     reviewIndex,

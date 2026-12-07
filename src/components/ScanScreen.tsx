@@ -24,6 +24,7 @@ export function ScanScreen() {
     shootPhotos,
     filteredOut,
     filteredOutVideos,
+    duplicates,
     resetToSetup,
     startReview,
   } = useAppState();
@@ -77,6 +78,13 @@ export function ScanScreen() {
           Skipped {filteredOut} photo(s)
           {filteredOutVideos > 0 && ` and ${filteredOutVideos} video(s)`} — already
           handled earlier (copied or rejected), matched by content hash.
+        </div>
+      )}
+
+      {duplicates > 0 && (
+        <div className="scan-filtered">
+          {duplicates} file(s) are on the card more than once (same content in
+          another folder), so each is shown and copied once.
         </div>
       )}
 
