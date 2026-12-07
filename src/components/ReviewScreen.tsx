@@ -117,10 +117,17 @@ function ReviewCard({ photo }: { photo: Photo }) {
     copyProgress,
     cancelCopy,
     cancelling,
+    earlier,
+    reviewTotal,
+    photoNumber,
+    restorePhotos,
+    toggleAddRaw,
   } = useAppState();
   const selecting = reviewMode === "select";
   // Copied (or being copied) this session: shown, but its decision is final.
   const copyStatus = photo.hash ? copyState[photo.hash] : undefined;
+  // From an earlier session (opened from its grid filter).
+  const earlierStatus = photo.hash && !copyStatus ? earlier[photo.hash] : undefined;
 
   const existing = decisions[reviewIndex];
   const hasArw = !!photo.arwPath;
@@ -132,7 +139,10 @@ function ReviewCard({ photo }: { photo: Photo }) {
   const preview = usePreview(photo.hash);
   const previewError = usePreviewError(photo.hash);
   useNeighbourPrefetch(photos, reviewIndex);
-  const decidedCount = useMemo(() => decisions.filter(Boolean).length, [decisions]);
+  const decidedCount = useMemo(
+    () => decisions.filter((d, i) => d && photoNumber(i) > 0).length,
+    [decisions, photoNumber],
+  );
 
   function toggleZoomLock() {
     setZoomLock((v) => (zoomLockPref = !v));
@@ -170,7 +180,10 @@ function ReviewCard({ photo }: { photo: Photo }) {
   actions.current = {
     accept,
     reject,
-    toggleArw: () => hasArw && setIncludeArw((v) => !v),
+    toggleArw: () =>
+      earlierStatus === "noRaw"
+        ? toggleAddRaw([reviewIndex])
+        : hasArw && !earlierStatus && setIncludeArw((v) => !v),
     compare: () => (selecting ? openCompare() : startCompareSelect()),
     escape: () => selecting && cancelCompare(),
     toggleLock: toggleZoomLock,
@@ -276,9 +289,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
           ← Results
         </button>
         <div className="review-counter">
-          <span className="review-counter__now">{reviewIndex + 1}</span>
+          <span className="review-counter__now">{photoNumber(reviewIndex) || "earlier"}</span>
           <span className="review-counter__sep">/</span>
-          <span>{photos.length}</span>
+          <span>{reviewTotal}</span>
         </div>
         {copyStage === "copying" && (
           <JobProgress
@@ -321,7 +334,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
       </header>
 
       <div className="review-progress">
-        <i style={{ width: `${(decidedCount / photos.length) * 100}%` }} />
+        <i style={{ width: `${reviewTotal ? (decidedCount / reviewTotal) * 100 : 0}%` }} />
       </div>
 
       {hasJpg ? (
@@ -419,7 +432,34 @@ function ReviewCard({ photo }: { photo: Photo }) {
             {copyStatus === "copied" ? "Copied" : "Copying…"}
           </span>
         )}
-        {!selecting && !copyStatus && (
+        {!selecting && earlierStatus === "rejected" && (
+          <>
+            <span className="review-copied">Rejected earlier</span>
+            <button
+              className="fc-btn review-btn"
+              onClick={() => restorePhotos([reviewIndex], null)}
+              title="Bring it back into the review, undecided"
+            >
+              Restore
+            </button>
+            <button className="fc-btn fc-btn--primary review-btn" onClick={accept} title="Restore and keep (A)">
+              Keep →
+            </button>
+          </>
+        )}
+        {!selecting && earlierStatus === "noRaw" && (
+          <>
+            <span className="review-copied">Copied without RAW</span>
+            <button
+              className={`fc-btn review-btn ${existing?.kind === "accept" ? "fc-btn--primary" : ""}`}
+              onClick={() => toggleAddRaw([reviewIndex])}
+              title="Copy its ARW next to the JPG with the next copy (R)"
+            >
+              {existing?.kind === "accept" ? "RAW queued ✓" : "Add RAW"}
+            </button>
+          </>
+        )}
+        {!selecting && !copyStatus && !earlierStatus && (
           <>
             <button className="fc-btn fc-btn--reject review-btn" onClick={reject} title="Reject (← or X)">
               ← Reject
@@ -512,19 +552,22 @@ function ReviewComplete() {
     cancelCopy,
     cancelling,
     showGrid,
+    reviewTotal,
+    photoNumber,
   } = useAppState();
 
-  const accepted = decisions.filter((d) => d?.kind === "accept").length;
-  const rejected = decisions.filter((d) => d?.kind === "reject").length;
-  const withArw = decisions.filter((d) => d?.kind === "accept" && d.includeArw).length;
-  const renamed = decisions.filter((d) => d?.kind === "accept" && d.newName).length;
+  const inReview = decisions.filter((_, i) => photoNumber(i) > 0);
+  const accepted = inReview.filter((d) => d?.kind === "accept").length;
+  const rejected = inReview.filter((d) => d?.kind === "reject").length;
+  const withArw = inReview.filter((d) => d?.kind === "accept" && d.includeArw).length;
+  const renamed = inReview.filter((d) => d?.kind === "accept" && d.newName).length;
   const videosAccepted = videoDecisions.filter((d) => d?.kind === "accept").length;
   const hasVideos = videos.length > 0;
 
   return (
     <div className="review review--done">
       <h2>Review complete</h2>
-      <p className="review-done-sub">Reviewed all {photos.length} photo(s).</p>
+      <p className="review-done-sub">Reviewed all {reviewTotal} photo(s).</p>
 
       <div className="scan-stats">
         <Stat label="Accepted" value={accepted} />
@@ -742,7 +785,7 @@ const STRIP_RADIUS = 3;
  * frames for comparison. In select mode the window widens so more frames of a
  * burst are reachable. */
 function Filmstrip() {
-  const { photos, reviewIndex, reviewMode, compareSet, goToReview, toggleComparePick } =
+  const { photos, reviewIndex, reviewMode, compareSet, goToReview, toggleComparePick, photoNumber } =
     useAppState();
   const selecting = reviewMode === "select";
 
@@ -751,7 +794,8 @@ function Filmstrip() {
   const end = Math.min(photos.length - 1, reviewIndex + STRIP_RADIUS);
   const items: number[] = [];
   for (let i = start; i <= end; i++) {
-    if (photos[i]?.jpgPath) items.push(i);
+    // Photos from earlier sessions stay in their grid filters.
+    if (photos[i]?.jpgPath && (photoNumber(i) > 0 || i === reviewIndex)) items.push(i);
   }
   if (items.length <= 1) return null;
 

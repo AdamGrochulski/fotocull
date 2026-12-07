@@ -1,5 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useAppState, COMPARE_MAX, type CopyStatus } from "../state/appStore";
+import {
+  useAppState,
+  COMPARE_MAX,
+  type CopyStatus,
+  type EarlierStatus,
+} from "../state/appStore";
 import { burstGroups } from "../lib/bursts";
 import { isTypingTarget } from "../lib/keys";
 import { JobProgress } from "./JobProgress";
@@ -9,8 +14,12 @@ import type { Decision } from "../types/review";
 import type { Photo } from "../types/photo";
 import "./GridView.css";
 
-/** "all" leaves out photos copied this session; "copied" shows only them. */
-type Filter = "all" | "undecided" | "accepted" | "rejected" | "copied";
+/** "all" leaves out photos copied this session and those from earlier
+ * sessions; "copied", "rejectedEarlier" and "noRaw" show only them. */
+type Filter = "all" | "undecided" | "accepted" | "rejected" | "copied" | "rejectedEarlier" | "noRaw";
+
+/** Copied wins over an earlier status (a RAW just added), which wins over copying. */
+type Status = CopyStatus | EarlierStatus;
 
 /** One cell: a photo, or the visible head of a collapsed burst. */
 interface Item {
@@ -56,6 +65,11 @@ export function GridView() {
     copyNow,
     cancelCopy,
     cancelling,
+    earlier,
+    reviewTotal,
+    photoNumber,
+    restorePhotos,
+    toggleAddRaw,
   } = useAppState();
 
   const [filter, setFilter] = useState<Filter>(prefs.filter);
@@ -69,9 +83,29 @@ export function GridView() {
 
   const groups = useMemo(() => burstGroups(photos), [photos]);
   const statuses = useMemo(
-    () => photos.map((p) => (p.hash ? copyState[p.hash] : undefined)),
-    [photos, copyState],
+    () =>
+      photos.map((p): Status | undefined => {
+        if (!p.hash) return undefined;
+        const copy = copyState[p.hash];
+        return copy === "copied" ? copy : (earlier[p.hash] ?? copy);
+      }),
+    [photos, copyState, earlier],
   );
+  const counts = useMemo(() => {
+    const c = { copied: 0, rejectedEarlier: 0, noRaw: 0 };
+    for (const st of statuses) {
+      if (st === "copied") c.copied++;
+      else if (st === "rejected") c.rejectedEarlier++;
+      else if (st === "noRaw") c.noRaw++;
+    }
+    return c;
+  }, [statuses]);
+  // A filter whose photos are all gone (restored, copied) falls back to all.
+  useEffect(() => {
+    if ((filter === "copied" || filter === "rejectedEarlier" || filter === "noRaw") && counts[filter] === 0) {
+      setFilter("all");
+    }
+  }, [filter, counts]);
   const items = useMemo(
     () => buildItems(groups, decisions, statuses, filter, stack, expanded),
     [groups, decisions, statuses, filter, stack, expanded],
@@ -255,6 +289,11 @@ export function GridView() {
         e.preventDefault();
         decideMany(targets(), null);
         return;
+      case "r":
+      case "R":
+        e.preventDefault();
+        toggleAddRaw(targets());
+        return;
       case "c":
       case "C": {
         e.preventDefault();
@@ -290,11 +329,22 @@ export function GridView() {
   }, []);
 
   // --- header numbers ---------------------------------------------------------
-  const accepted = decisions.filter((d) => d?.kind === "accept").length;
-  const rejected = decisions.filter((d) => d?.kind === "reject").length;
-  const left = photos.length - accepted - rejected;
-  const copiedCount = statuses.filter((st) => st === "copied").length;
+  const inReview = (i: number) => photoNumber(i) > 0;
+  const accepted = decisions.filter((d, i) => d?.kind === "accept" && inReview(i)).length;
+  const rejected = decisions.filter((d, i) => d?.kind === "reject" && inReview(i)).length;
+  const left = reviewTotal - accepted - rejected;
   const selCount = targets().length;
+  const chip = (f: "copied" | "rejectedEarlier" | "noRaw", label: string, title: string) =>
+    counts[f] > 0 && (
+      <button
+        className={`grid-filter ${filter === f ? "is-active" : ""}`}
+        onClick={() => setFilter(f)}
+        aria-pressed={filter === f}
+        title={title}
+      >
+        {label} {counts[f]}
+      </button>
+    );
 
   return (
     <div className="grid-view">
@@ -318,17 +368,28 @@ export function GridView() {
               {f}
             </button>
           ))}
-          {copiedCount > 0 && (
-            <button
-              className={`grid-filter ${filter === "copied" ? "is-active" : ""}`}
-              onClick={() => setFilter("copied")}
-              aria-pressed={filter === "copied"}
-              title="Photos copied in this session (hidden from the other views)"
-            >
-              copied {copiedCount}
-            </button>
+          {chip("copied", "copied", "Photos copied in this session (hidden from the other views)")}
+          {chip(
+            "rejectedEarlier",
+            "rejected earlier",
+            "Rejected in an earlier session or on another computer. Select and Restore (0), or keep (A)",
+          )}
+          {chip(
+            "noRaw",
+            "no RAW",
+            "Copied earlier without the ARW that is on the card. Select and Add RAW (R), then Copy",
           )}
         </div>
+        {filter === "rejectedEarlier" && (
+          <button className="fc-btn" onClick={() => restorePhotos(targets(), null)} disabled={selCount === 0}>
+            Restore {selCount}
+          </button>
+        )}
+        {filter === "noRaw" && (
+          <button className="fc-btn" onClick={() => toggleAddRaw(targets())} disabled={selCount === 0}>
+            Add RAW to {selCount}
+          </button>
+        )}
         <label className="review-toggle grid-stack-toggle" title="Group frames shot within 2 s (S on one burst)">
           <input type="checkbox" checked={stack} onChange={(e) => setStack(e.currentTarget.checked)} />
           <span>Stack bursts</span>
@@ -387,6 +448,7 @@ export function GridView() {
                 <GridTile
                   key={it.index}
                   item={it}
+                  number={photoNumber(it.index)}
                   photo={photos[it.index]}
                   decision={decisions[it.index]}
                   status={statuses[it.index]}
@@ -413,7 +475,12 @@ export function GridView() {
         <span className="grid-keys__sel">{selCount} selected</span>
         <span><kbd>A</kbd> keep</span>
         <span><kbd>X</kbd> reject</span>
-        <span><kbd>0</kbd> clear</span>
+        {filter === "rejectedEarlier" ? (
+          <span><kbd>0</kbd> restore</span>
+        ) : (
+          <span><kbd>0</kbd> clear</span>
+        )}
+        {filter === "noRaw" && <span><kbd>R</kbd> add RAW</span>}
         <span><kbd>C</kbd> compare</span>
         <span><kbd>S</kbd> stack</span>
         <span><kbd>Shift</kbd>/<kbd>Ctrl</kbd> + click select</span>
@@ -424,9 +491,11 @@ export function GridView() {
   );
 }
 
-function passes(d: Decision | undefined, status: CopyStatus | undefined, filter: Filter): boolean {
+function passes(d: Decision | undefined, status: Status | undefined, filter: Filter): boolean {
   if (filter === "copied") return status === "copied";
-  if (status === "copied") return false;
+  if (filter === "rejectedEarlier") return status === "rejected";
+  if (filter === "noRaw") return status === "noRaw";
+  if (status === "copied" || status === "rejected" || status === "noRaw") return false;
   if (filter === "all") return true;
   if (filter === "undecided") return !d;
   if (filter === "accepted") return d?.kind === "accept";
@@ -436,7 +505,7 @@ function passes(d: Decision | undefined, status: CopyStatus | undefined, filter:
 function buildItems(
   groups: number[][],
   decisions: (Decision | undefined)[],
-  statuses: (CopyStatus | undefined)[],
+  statuses: (Status | undefined)[],
   filter: Filter,
   stack: boolean,
   expanded: Set<number>,
@@ -457,9 +526,11 @@ function buildItems(
 
 interface TileProps {
   item: Item;
+  /** Number in the review (0 for photos from earlier sessions). */
+  number: number;
   photo: Photo;
   decision?: Decision;
-  status?: CopyStatus;
+  status?: Status;
   stackDecisions?: (Decision | undefined)[];
   focused: boolean;
   selected: boolean;
@@ -474,6 +545,7 @@ interface TileProps {
 
 function GridTile({
   item,
+  number,
   photo,
   decision,
   status,
@@ -511,7 +583,7 @@ function GridTile({
       onDoubleClick={onOpen}
       role="gridcell"
       aria-selected={selected}
-      title={`#${item.index + 1} ${photo.baseName}`}
+      title={number ? `#${number} ${photo.baseName}` : photo.baseName}
     >
       <div className="grid-tile__img" style={{ height: imageH }}>
         {preview ? (
@@ -536,7 +608,7 @@ function GridTile({
         {!item.stack && item.inBurst && <span className="grid-tile__burst" title="Part of a burst" />}
       </div>
       <div className="grid-tile__cap">
-        <span className="grid-tile__no">{item.index + 1}</span>
+        {number > 0 && <span className="grid-tile__no">{number}</span>}
         <span className="grid-tile__name">{photo.baseName}</span>
         {(photo.meta?.exposureS ?? 0) > VERY_SLOW_SHUTTER_S * 1.001 && (
           <span className="grid-tile__slow" title="Slow shutter: check for motion blur">
@@ -548,7 +620,13 @@ function GridTile({
             ? "copying…"
             : status === "copied"
               ? "copied"
-              : item.stack
+              : status === "rejected"
+                ? "rejected earlier"
+                : status === "noRaw"
+                  ? decision?.kind === "accept"
+                    ? "RAW queued"
+                    : "no RAW"
+                  : item.stack
                 ? kept
                   ? `${kept} kept`
                   : ""

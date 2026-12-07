@@ -110,7 +110,7 @@ fn load_with_targets(dest_dir: &str) -> Result<(Manifest, HashSet<String>), Stri
         taken.extend(targets.map(target_key));
         for (hash, entry) in shard.entries {
             match all.entries.get(&hash) {
-                Some(have) if have.date <= entry.date => {}
+                Some(have) if !better(&entry, have) => {}
                 _ => {
                     all.entries.insert(hash, entry);
                 }
@@ -126,6 +126,23 @@ fn load_with_targets(dest_dir: &str) -> Result<(Manifest, HashSet<String>), Stri
         }
     }
     Ok((all, taken))
+}
+
+/// Which record of a photo listed in two files counts: one with its ARW added
+/// later beats one without, otherwise the earlier copy.
+fn better(new: &ManifestEntry, have: &ManifestEntry) -> bool {
+    match (new.target_arw_path.is_some(), have.target_arw_path.is_some()) {
+        (true, false) => true,
+        (false, true) => false,
+        _ => new.date < have.date,
+    }
+}
+
+/// The file name of a stored target path without its extension, as written
+/// (`unique/jpg/Ania_1.JPG` → `Ania_1`).
+pub fn target_stem(stored: &str) -> &str {
+    let file = stored.rsplit(['/', '\\']).next().unwrap_or(stored);
+    file.rsplit_once('.').map_or(file, |(stem, _)| stem)
 }
 
 /// Write `bytes` to `path` atomically: a temp file next to it, flushed, then
@@ -308,6 +325,25 @@ mod tests {
         assert_eq!(all.entries["h"].target_name, "early");
         let book = Book::open(&dir.to_string_lossy(), "c").unwrap();
         assert!(book.is_taken("jpg/late.JPG") && book.is_taken("jpg/x.JPG"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn record_with_added_arw_wins() {
+        let dir = std::env::temp_dir().join(format!("fotocull-arw-wins-{}", std::process::id()));
+        let meta = dir.join(".fotocull");
+        std::fs::create_dir_all(&meta).unwrap();
+        let jpg = r#""originalName":"DSC1","targetName":"DSC1","targetJpgPath":"jpg/DSC1.JPG","renamed":false,"date":"2026-12-01T10:00:00Z""#;
+        std::fs::write(meta.join("manifest-a.json"), format!(r#"{{"entries":{{"h":{{{jpg}}}}}}}"#)).unwrap();
+        std::fs::write(
+            meta.join("manifest-b.json"),
+            format!(r#"{{"entries":{{"h":{{{jpg},"targetArwPath":"raw/DSC1.ARW"}}}}}}"#),
+        )
+        .unwrap();
+        let all = load_manifest(&dir.to_string_lossy()).unwrap();
+        assert_eq!(all.entries["h"].target_arw_path.as_deref(), Some("raw/DSC1.ARW"));
+        assert_eq!(target_stem("unique/jpg/Ania_1.JPG"), "Ania_1");
+        assert_eq!(target_stem(r"E:\Photos\jpg\DSC1.JPG"), "DSC1");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

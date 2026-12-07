@@ -6,12 +6,12 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::jobs::{CancelToken, Jobs, Throttle, PROGRESS_EVERY};
-use crate::manifest::{hash_file, Book, ManifestEntry, VideoEntry};
+use crate::manifest::{hash_file, target_key, target_stem, Book, ManifestEntry, VideoEntry};
 use crate::names::sanitize_name;
 use crate::roots::Roots;
 
 /// One accepted photo to copy, sent from the frontend.
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct CopyJob {
     pub base_name: String,
@@ -355,7 +355,13 @@ fn run_batch(
 
 /// Copy a single photo, unless the manifest already has it.
 fn copy_one(dest: &Path, job: &CopyJob, book: &mut Book, on_chunk: OnChunk) -> Result<Outcome, String> {
-    if book.photo(&job.hash).is_some() {
+    if let Some(entry) = book.photo(&job.hash) {
+        // Copied before without its ARW, and the ARW is wanted now.
+        let wants_raw = job.include_arw && job.jpg_path.is_some() && job.arw_path.is_some();
+        if wants_raw && entry.target_arw_path.is_none() && entry.target_jpg_path.is_some() {
+            let entry = entry.clone();
+            return add_arw(dest, job, book, entry, on_chunk);
+        }
         return Ok(Outcome::AlreadyCopied);
     }
 
@@ -465,6 +471,49 @@ fn copy_one(dest: &Path, job: &CopyJob, book: &mut Book, on_chunk: OnChunk) -> R
     };
     book.add_photo(job.hash.clone(), entry)?;
 
+    Ok(Outcome::Copied(files))
+}
+
+/// Copy the ARW of a photo copied earlier without it, under its JPG's name:
+/// `[unique/]raw/<stem of the JPG>.ARW`. A file already there with the same
+/// content is taken as is; a different one is never overwritten, and the ARW
+/// is never renamed around it (the pair would lose its common name).
+fn add_arw(
+    dest: &Path,
+    job: &CopyJob,
+    book: &mut Book,
+    mut entry: ManifestEntry,
+    on_chunk: OnChunk,
+) -> Result<Outcome, String> {
+    let (Some(src), Some(jpg)) = (job.arw_path.as_deref(), entry.target_jpg_path.clone()) else {
+        return Err("Nothing to add".to_string());
+    };
+    let rel_dir = if target_key(&jpg).starts_with("unique/") { "unique/raw" } else { "raw" };
+    let name = format!("{}.{}", target_stem(&jpg), extension_of(src));
+    let rel = format!("{rel_dir}/{name}");
+    let raw_dir = rel_dir.split('/').fold(dest.to_path_buf(), |p, c| p.join(c));
+    let dst = raw_dir.join(&name);
+
+    let (hash, files) = if dst.exists() {
+        let have = hash_file(&dst.to_string_lossy())?;
+        if have != hash_file(src)? {
+            return Err(format!("{rel} already exists with different content; left as it is"));
+        }
+        (have, 0)
+    } else {
+        if book.is_taken(&rel) || !is_free(&dir_names(&raw_dir), book, &rel, &name) {
+            return Err(format!("{rel} is taken by another photo"));
+        }
+        std::fs::create_dir_all(&raw_dir)
+            .map_err(|e| format!("Cannot create {}: {e}", raw_dir.display()))?;
+        let machine = book.machine().to_string();
+        let hash = copy_verified(Path::new(src), &dst, &machine, on_chunk)
+            .map_err(|e| format!("ARW: {e}"))?;
+        (hash, 1)
+    };
+    entry.target_arw_path = Some(rel);
+    entry.arw_hash = Some(hash);
+    book.add_photo(job.hash.clone(), entry)?;
     Ok(Outcome::Copied(files))
 }
 
@@ -903,6 +952,81 @@ mod tests {
         let book = book(&dest);
         assert!(book.photo(&j.hash).is_some());
         assert!(book.is_taken("jpg/dsc1.jpg"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Copy a photo without its ARW, then ask for the ARW.
+    fn copy_then_add_raw(dest: &Path, j: CopyJob) -> (CopyReport, CopyReport) {
+        let dest_dir = dest.to_string_lossy().to_string();
+        let first = photos_batch(&dest_dir, vec![CopyJob { include_arw: false, ..j.clone() }]);
+        let second = photos_batch(&dest_dir, vec![CopyJob { include_arw: true, ..j }]);
+        (first, second)
+    }
+
+    #[test]
+    fn add_arw_uses_suffixed_stem() {
+        let (root, src, dest) = card_and_dest("add-suffix");
+        std::fs::create_dir_all(dest.join("jpg")).unwrap();
+        std::fs::write(dest.join("jpg/DSC1.JPG"), b"someone else's").unwrap();
+        let j = job(&src, "DSC1", true, None);
+        std::fs::write(src.join("DSC1.ARW"), b"raw").unwrap();
+        let hash = j.hash.clone();
+        let (first, second) = copy_then_add_raw(&dest, j);
+        assert_eq!(first.files_copied, 1);
+        assert_eq!(second.copied_hashes, vec![hash.clone()]);
+        assert!(dest.join("raw/DSC1_1.ARW").exists());
+        assert!(!dest.join("raw/DSC1.ARW").exists());
+        let entry = &load_manifest(&dest.to_string_lossy()).unwrap().entries[&hash];
+        assert_eq!(entry.target_arw_path.as_deref(), Some("raw/DSC1_1.ARW"));
+        assert!(entry.arw_hash.is_some());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn add_arw_renamed_goes_to_unique_raw() {
+        let (root, src, dest) = card_and_dest("add-unique");
+        let j = job(&src, "DSC1", true, Some("Ania"));
+        std::fs::write(src.join("DSC1.ARW"), b"raw").unwrap();
+        copy_then_add_raw(&dest, j);
+        assert!(dest.join("unique/raw/Ania.ARW").exists());
+        assert!(!dest.join("raw").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn add_arw_adopts_identical() {
+        let (root, src, dest) = card_and_dest("add-same");
+        let j = job(&src, "DSC1", true, None);
+        std::fs::write(src.join("DSC1.ARW"), b"raw").unwrap();
+        let dest_dir = dest.to_string_lossy().to_string();
+        photos_batch(&dest_dir, vec![CopyJob { include_arw: false, ..j.clone() }]);
+        // Copied by hand in the meantime.
+        std::fs::create_dir_all(dest.join("raw")).unwrap();
+        std::fs::write(dest.join("raw/DSC1.ARW"), b"raw").unwrap();
+        let report = photos_batch(&dest_dir, vec![j.clone()]);
+        assert_eq!(report.copied_hashes, vec![j.hash.clone()]);
+        assert_eq!(report.files_copied, 0);
+        assert!(!dest.join("raw/DSC1_1.ARW").exists());
+        let entry = &load_manifest(&dest_dir).unwrap().entries[&j.hash];
+        assert_eq!(entry.target_arw_path.as_deref(), Some("raw/DSC1.ARW"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn add_arw_refuses_different() {
+        let (root, src, dest) = card_and_dest("add-diff");
+        let j = job(&src, "DSC1", true, None);
+        std::fs::write(src.join("DSC1.ARW"), b"raw").unwrap();
+        let dest_dir = dest.to_string_lossy().to_string();
+        photos_batch(&dest_dir, vec![CopyJob { include_arw: false, ..j.clone() }]);
+        std::fs::create_dir_all(dest.join("raw")).unwrap();
+        std::fs::write(dest.join("raw/DSC1.ARW"), b"another photo's raw").unwrap();
+        let report = photos_batch(&dest_dir, vec![j.clone()]);
+        assert_eq!(report.failed.len(), 1);
+        assert_eq!(std::fs::read(dest.join("raw/DSC1.ARW")).unwrap(), b"another photo's raw");
+        assert!(!dest.join("raw/DSC1_1.ARW").exists(), "never renamed around");
+        let entry = &load_manifest(&dest_dir).unwrap().entries[&j.hash];
+        assert!(entry.target_arw_path.is_none());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

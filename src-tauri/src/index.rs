@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -45,12 +45,22 @@ static CACHE: Mutex<Option<IndexCache>> = Mutex::new(None);
 /// One indexed file: its content hash (identity), whether the destination's
 /// manifest already has it, and its EXIF. A file that can't be read gets an
 /// `error` instead of failing the whole scan.
+/// How a file was copied earlier: whether its ARW went with it, so the app can
+/// offer to add a RAW left behind.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Copied {
+    pub has_arw: bool,
+    pub renamed: bool,
+}
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct IndexResult {
     pub path: String,
     pub hash: Option<String>,
-    pub already_copied: bool,
+    /// Set when the destination already has this file (from any computer).
+    pub copied: Option<Copied>,
     pub meta: Option<MediaMeta>,
     pub error: Option<String>,
 }
@@ -222,14 +232,18 @@ fn index_files(
     let photos = kind == "photo";
     // Photo entries are keyed by the identity hash; a pair copied with its ARW
     // also records the ARW's hash, so a later ARW-only view of it is known too.
-    let known: HashSet<&str> = if photos {
+    let known: HashMap<&str, Copied> = if photos {
         manifest
             .entries
             .iter()
-            .flat_map(|(k, e)| std::iter::once(k.as_str()).chain(e.arw_hash.as_deref()))
+            .flat_map(|(k, e)| {
+                let c = Copied { has_arw: e.target_arw_path.is_some(), renamed: e.renamed };
+                std::iter::once((k.as_str(), c)).chain(e.arw_hash.as_deref().map(|h| (h, c)))
+            })
             .collect()
     } else {
-        manifest.videos.keys().map(String::as_str).collect()
+        let c = |e: &crate::manifest::VideoEntry| Copied { has_arw: false, renamed: e.renamed };
+        manifest.videos.iter().map(|(k, e)| (k.as_str(), c(e))).collect()
     };
 
     if let Some(cf) = cache_file {
@@ -245,7 +259,7 @@ fn index_files(
     let result_for = |path: &str, outcome: Result<&CachedFile, String>| match outcome {
         Ok(file) => IndexResult {
             path: path.to_string(),
-            already_copied: known.contains(file.hash.as_str()),
+            copied: known.get(file.hash.as_str()).copied(),
             hash: Some(file.hash.clone()),
             meta: file.meta.clone(),
             error: None,
@@ -253,7 +267,7 @@ fn index_files(
         Err(e) => IndexResult {
             path: path.to_string(),
             hash: None,
-            already_copied: false,
+            copied: None,
             meta: None,
             error: Some(e),
         },
@@ -403,6 +417,36 @@ mod tests {
         token.cancel();
         let err = index_files(None, &dest_dir, paths, "video", "j2", &token, |_| {}).err();
         assert_eq!(err.as_deref(), Some(CANCELLED));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn index_reports_copied_without_arw() {
+        let dir = std::env::temp_dir().join(format!("fotocull-index-copied-{}", std::process::id()));
+        let meta = dir.join("dest/.fotocull");
+        std::fs::create_dir_all(&meta).unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let p = dir.join(name);
+            std::fs::write(&p, bytes).unwrap();
+            let path = p.to_string_lossy().to_string();
+            (crate::manifest::hash_file(&path).unwrap(), path)
+        };
+        let (jpg_only, a) = file("A.JPG", b"copied without its raw");
+        let (pair_arw, b) = file("B.ARW", b"raw copied with its jpg");
+        let (_, c) = file("C.JPG", b"never copied");
+        let manifest = format!(
+            r#"{{"version":2,"entries":{{
+            "{jpg_only}":{{"originalName":"A","targetName":"A","targetJpgPath":"jpg/A.JPG","renamed":false,"date":"d"}},
+            "bbbb":{{"originalName":"B","targetName":"Bea","targetJpgPath":"unique/jpg/Bea.JPG",
+              "targetArwPath":"unique/raw/Bea.ARW","arwHash":"{pair_arw}","renamed":true,"date":"d"}}}}}}"#
+        );
+        std::fs::write(meta.join("manifest-x.json"), manifest).unwrap();
+        let dest_dir = dir.join("dest").to_string_lossy().to_string();
+        let token = CancelToken::default();
+        let results = index_files(None, &dest_dir, vec![a, b, c], "photo", "j", &token, |_| {}).unwrap();
+        assert_eq!(results[0].copied, Some(Copied { has_arw: false, renamed: false }));
+        assert_eq!(results[1].copied, Some(Copied { has_arw: true, renamed: true }));
+        assert_eq!(results[2].copied, None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

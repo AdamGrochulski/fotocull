@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -70,6 +71,10 @@ export type MediaTab = "photos" | "videos";
 
 /** A copied item, or one being copied right now. */
 export type CopyStatus = "copying" | "copied";
+
+/** A photo handled in an earlier session, listed only in its own grid filter:
+ * rejected before (can be restored), or copied without its ARW (can get it). */
+export type EarlierStatus = "rejected" | "noRaw";
 
 /** Max photos side by side in compare (current + 3 more). */
 export const COMPARE_MAX = 4;
@@ -203,6 +208,16 @@ interface AppState {
   cancelling: boolean;
   /** The last copy was stopped by the user before the end. */
   copyCancelled: boolean;
+  /** Photos from earlier sessions, shown only in their grid filters. */
+  earlier: Record<string, EarlierStatus>;
+  /** Photos in the review, without the earlier ones. */
+  reviewTotal: number;
+  /** A photo's number among those in the review (0 for earlier ones). */
+  photoNumber: (index: number) => number;
+  /** Bring photos rejected earlier back into the review (undecided or decided). */
+  restorePhotos: (indices: number[], kind: DecisionKind | null) => void;
+  /** Queue the ARW of photos copied without it (or unqueue); Copy adds it. */
+  toggleAddRaw: (indices: number[]) => void;
   /** Review progress couldn't be saved in the destination (offline, removed). */
   sessionError: string | null;
   /** Try saving review progress again now. */
@@ -335,9 +350,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCopyStateValue(copyStateRef.current);
   }
 
-  /** Copying or copied: the decision is final. */
+  const [earlier, setEarlierValue] = useState<Record<string, EarlierStatus>>({});
+  const earlierRef = useRef<Record<string, EarlierStatus>>({});
+  function setEarlier(next: Record<string, EarlierStatus>) {
+    earlierRef.current = next;
+    setEarlierValue(next);
+  }
+
+  /** Copying, copied, or from an earlier session: not decided like the rest. */
   function isLocked(hash: string | undefined): boolean {
-    return !!hash && !!copyStateRef.current[hash];
+    return !!hash && (!!copyStateRef.current[hash] || !!earlierRef.current[hash]);
+  }
+
+  /** Not shown in single view: copied this session, or from an earlier one. */
+  function isHidden(hash: string | undefined): boolean {
+    return !!hash && (copyStateRef.current[hash] === "copied" || !!earlierRef.current[hash]);
   }
 
   /** The backend job running now (scan, index or copy), for Cancel. */
@@ -517,6 +544,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPhotos([]);
     // A new scan is a new session: nothing copied yet in it.
     updateCopyState(() => ({}));
+    setEarlier({});
     setCopyStage("idle");
     setCopyProgress(null);
     setCopyReport(null);
@@ -600,7 +628,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // and copied once. The copy with an ARW companion wins.
       const everything: Photo[] = [];
       const byHash = new Map<string, number>();
-      const copied = new Set<string>();
+      const copied = new Map<string, { hasArw: boolean }>();
       let dupes = 0;
       for (const p of found) {
         const r = photoIndex.get(identityPath(p) ?? "");
@@ -608,7 +636,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           bad.push({ path: identityPath(p) ?? p.baseName, error: r?.error ?? "not indexed" });
           continue;
         }
-        if (r.alreadyCopied) copied.add(r.hash);
+        if (r.copied) copied.set(r.hash, r.copied);
         const photo = { ...p, hash: r.hash, meta: r.meta };
         const seen = byHash.get(r.hash);
         if (seen === undefined) {
@@ -619,15 +647,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (!everything[seen].arwPath && photo.arwPath) everything[seen] = photo;
         }
       }
-      const remaining: Photo[] = [];
+      // Handled in an earlier session: hidden from the review, but a reject
+      // can be restored and a photo copied without its ARW can still get it.
+      const listed: Photo[] = [];
+      const earlierNow: Record<string, EarlierStatus> = {};
       let skipped = 0;
       for (const p of everything) {
-        if (copied.has(p.hash!) || rev[p.hash!]?.kind === "reject") skipped++;
-        else remaining.push(p);
+        const hash = p.hash!;
+        const c = copied.get(hash);
+        if (c) {
+          skipped++;
+          if (c.hasArw || !p.jpgPath || !p.arwPath) continue;
+          earlierNow[hash] = "noRaw";
+        } else if (rev[hash]?.kind === "reject") {
+          skipped++;
+          earlierNow[hash] = "rejected";
+        }
+        listed.push(p);
       }
       // Shooting order: capture time first (folders and file-number resets
       // don't matter), then name for files without EXIF time.
-      remaining.sort(byCaptureTime);
+      listed.sort(byCaptureTime);
+      const remaining = listed.filter((p) => !earlierNow[p.hash!]);
 
       const remainingVideos: Video[] = [];
       const seenVideos = new Set<string>();
@@ -643,7 +684,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           continue;
         }
         seenVideos.add(r.hash);
-        if (r.alreadyCopied || vrev[r.hash]?.kind === "reject") {
+        if (r.copied || vrev[r.hash]?.kind === "reject") {
           skippedVideos++;
           continue;
         }
@@ -654,7 +695,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setDuplicates(dupes);
       setShootPhotos([...everything].sort(byCaptureTime));
       setFilteredOut(skipped);
-      setPhotos(remaining);
+      setEarlier(earlierNow);
+      setPhotos(listed);
       // Start on previews right away: the scan report reads their clipping
       // stats, and review opens on ready pictures.
       void warmPreviews(
@@ -693,17 +735,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const seeded: (Decision | undefined)[] = photos.map((p, i) => {
       // Copied this session: its accept left the session record for the
       // manifest, but the review still shows it as kept.
-      if (isLocked(p.hash)) return decisions[i];
+      if (p.hash && copyStateRef.current[p.hash]) return decisions[i];
+      // Rejected earlier: stays out of this session's numbers until restored.
+      if (p.hash && earlierRef.current[p.hash] === "rejected") return undefined;
       const r = p.hash ? reviewed[p.hash] : undefined;
       return r ? { kind: r.kind, includeArw: r.includeArw, newName: r.newName } : undefined;
     });
-    const firstUndecided = seeded.findIndex((d) => d === undefined);
+    const firstUndecided = seeded.findIndex((d, i) => d === undefined && !isHidden(photos[i].hash));
     const start = firstUndecided === -1 ? photos.length : firstUndecided;
     setDecisions(seeded);
     setReviewIndex(start);
 
     // Generate every preview in the background, starting where review starts.
-    const order = [...photos.slice(start), ...photos.slice(0, start)];
+    const order = [...photos.slice(start), ...photos.slice(0, start)].filter(
+      (p) => !isHidden(p.hash),
+    );
     void warmPreviews(
       order.flatMap((p) => (p.hash && p.jpgPath ? [{ hash: p.hash, path: p.jpgPath }] : [])),
     ).catch((err) => console.error("Preview warm-up failed:", err));
@@ -733,7 +779,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const jobs: CopyJob[] = [];
     photos.forEach((p, i) => {
       const d = decisionsRef.current[i];
-      if (d?.kind !== "accept" || !p.hash || isLocked(p.hash)) return;
+      // Queued "add RAW" of an earlier photo counts; copying/copied don't.
+      if (d?.kind !== "accept" || !p.hash || copyStateRef.current[p.hash]) return;
       jobs.push({
         baseName: p.baseName,
         jpgPath: p.jpgPath,
@@ -865,8 +912,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     kind: DecisionKind,
     opts: { includeArw: boolean; newName: string },
   ) {
-    // A photo being copied (or copied) keeps its decision.
-    if (isLocked(photos[index]?.hash)) return;
+    const hash = photos[index]?.hash;
+    if (hash && earlierRef.current[hash] === "rejected" && !copyStateRef.current[hash]) {
+      // Rejected earlier: any other verdict brings it back into the review.
+      if (kind === "reject") return;
+      const next = { ...earlierRef.current };
+      delete next[hash];
+      setEarlier(next);
+    } else if (isLocked(hash)) {
+      // A photo being copied (or copied) keeps its decision.
+      return;
+    }
     // Store the name the file will really get, so autocomplete offers it back.
     const newName = sanitizeName(opts.newName);
     setDecisions((prev) => {
@@ -891,7 +947,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   function decideMany(all: number[], kind: DecisionKind | null) {
-    const indices = all.filter((i) => !isLocked(photos[i]?.hash));
+    const open = all.filter((i) => !isLocked(photos[i]?.hash));
+    // Rejected earlier and given another verdict: restored with it.
+    if (kind !== "reject") restorePhotos(all, kind);
+    applyDecisions(open, kind);
+  }
+
+  function restorePhotos(all: number[], kind: DecisionKind | null) {
+    const indices = all.filter((i) => {
+      const h = photos[i]?.hash;
+      return !!h && earlierRef.current[h] === "rejected" && !copyStateRef.current[h];
+    });
+    if (indices.length === 0) return;
+    const next = { ...earlierRef.current };
+    for (const i of indices) delete next[photos[i].hash!];
+    setEarlier(next);
+    applyDecisions(indices, kind);
+  }
+
+  function toggleAddRaw(all: number[]) {
+    const indices = all.filter((i) => {
+      const h = photos[i]?.hash;
+      return !!h && earlierRef.current[h] === "noRaw" && !copyStateRef.current[h];
+    });
+    if (indices.length === 0) return;
+    const queued = indices.every((i) => decisionsRef.current[i]?.kind === "accept");
+    const add: StoredDecision = { kind: "accept", includeArw: true, newName: "" };
+    setDecisions((prev) => {
+      const next = prev.slice();
+      for (const i of indices) next[i] = queued ? undefined : { ...add };
+      return next;
+    });
+    const nextReviewed = { ...reviewedRef.current };
+    for (const i of indices) {
+      const h = photos[i].hash!;
+      if (queued) delete nextReviewed[h];
+      else nextReviewed[h] = { ...add };
+    }
+    reviewedRef.current = nextReviewed;
+    void saveSession();
+  }
+
+  /** Set (or clear) the verdict of photos, keeping their ARW and name choices. */
+  function applyDecisions(indices: number[], kind: DecisionKind | null) {
     if (indices.length === 0) return;
     // ARW toggle and rename stay as they were; only the verdict changes.
     const nextReviewed = { ...reviewedRef.current };
@@ -935,7 +1033,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** The next photo from `i` in direction `step` that isn't copied yet. */
   function nextReviewable(i: number, step: 1 | -1): number {
     let j = i + step;
-    while (j >= 0 && j < photos.length && copyStateRef.current[photos[j]?.hash ?? ""] === "copied") {
+    while (j >= 0 && j < photos.length && isHidden(photos[j]?.hash)) {
       j += step;
     }
     if (j < 0) return i; // nothing before: stay
@@ -1024,7 +1122,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Advance past the frames just compared to the next undecided one.
     const from = compareSet.length ? Math.max(...compareSet) + 1 : reviewIndex;
     let idx = from;
-    while (idx < photos.length && decisions[idx]) idx++;
+    while (idx < photos.length && (decisions[idx] || isHidden(photos[idx]?.hash))) idx++;
     setCompareSet([]);
     setReviewIndex(Math.min(idx, photos.length));
   }
@@ -1053,6 +1151,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   const canProceed = isSourceValid(sourceStatus) && isDestValid(destStatus);
+
+  const numbers = useMemo(() => {
+    let n = 0;
+    return photos.map((p) => (p.hash && earlier[p.hash] ? 0 : ++n));
+  }, [photos, earlier]);
+  const reviewTotal = numbers.reduce((m, x) => Math.max(m, x), 0);
 
   function countPending(): number {
     const open = (ds: (Decision | undefined)[], items: { hash?: string }[]) =>
@@ -1124,6 +1228,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     copyCancelled,
     sessionError,
     retrySave: flushSession,
+    earlier,
+    reviewTotal,
+    photoNumber: (i: number) => numbers[i] ?? 0,
+    restorePhotos,
+    toggleAddRaw,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

@@ -16,7 +16,8 @@ function pairKind(p: Photo): "pair" | "jpgOnly" | "arwOnly" {
 export function ScanScreen() {
   const {
     phase,
-    photos,
+    photos: listed,
+    earlier,
     videos,
     scanProgress,
     scanStage,
@@ -68,7 +69,11 @@ export function ScanScreen() {
     );
   }
 
-  // phase === "scanned"
+  // phase === "scanned". Photos from earlier sessions are only in the grid.
+  const photos = listed.filter((p) => !(p.hash && earlier[p.hash]));
+  const statuses = Object.values(earlier);
+  const rejectedEarlier = statuses.filter((st) => st === "rejected").length;
+  const noRaw = statuses.filter((st) => st === "noRaw").length;
   const pairs = photos.filter((p) => pairKind(p) === "pair").length;
   const jpgOnly = photos.filter((p) => pairKind(p) === "jpgOnly").length;
   const arwOnly = photos.filter((p) => pairKind(p) === "arwOnly").length;
@@ -86,7 +91,7 @@ export function ScanScreen() {
           >
             ← Change folders
           </button>
-          {(photos.length > 0 || videos.length > 0) && (
+          {(listed.length > 0 || videos.length > 0) && (
             <button className="fc-btn fc-btn--primary" onClick={startReview}>
               Start review →
             </button>
@@ -99,6 +104,10 @@ export function ScanScreen() {
           Skipped {filteredOut} photo(s)
           {filteredOutVideos > 0 && ` and ${filteredOutVideos} video(s)`} — already
           handled earlier (copied or rejected), matched by content hash.
+          {(rejectedEarlier > 0 || noRaw > 0) &&
+            ` In the grid, "rejected earlier" can bring back a reject and "no RAW" can add the ARW of ${
+              noRaw === 1 ? "a photo" : "photos"
+            } copied without it.`}
         </div>
       )}
 

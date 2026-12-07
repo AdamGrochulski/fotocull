@@ -4,10 +4,11 @@ import "./MediaTabs.css";
 /** Photos | Videos switch, shown at the top of the review phase when the source
  * holds video clips alongside photos. */
 export function MediaTabs() {
-  const { photos, videos, decisions, videoDecisions, mediaTab, setMediaTab } =
+  const { videos, decisions, videoDecisions, mediaTab, setMediaTab, reviewTotal, photoNumber } =
     useAppState();
 
-  const photosLeft = photos.filter((_, i) => !decisions[i]).length;
+  const photosDecided = decisions.filter((d, i) => d && photoNumber(i) > 0).length;
+  const photosLeft = reviewTotal - photosDecided;
   const videosLeft = videos.filter((_, i) => !videoDecisions[i]).length;
 
   return (
@@ -17,11 +18,11 @@ export function MediaTabs() {
         aria-selected={mediaTab === "photos"}
         className={`media-tab ${mediaTab === "photos" ? "is-active" : ""}`}
         onClick={() => setMediaTab("photos")}
-        disabled={photos.length === 0}
+        disabled={reviewTotal === 0}
       >
         <span className="media-tab__icon" aria-hidden>🖼️</span>
         Photos
-        <span className="media-tab__count">{photos.length}</span>
+        <span className="media-tab__count">{reviewTotal}</span>
         {photosLeft > 0 && <span className="media-tab__left">{photosLeft} left</span>}
       </button>
       <button

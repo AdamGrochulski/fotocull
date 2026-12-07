@@ -6,7 +6,8 @@ import type { MediaMeta } from "../types/photo";
 export interface IndexResult {
   path: string;
   hash?: string | null;
-  alreadyCopied: boolean;
+  /** Already in the destination; `hasArw` false means its RAW was left behind. */
+  copied?: { hasArw: boolean; renamed: boolean } | null;
   meta?: MediaMeta | null;
   error?: string | null;
 }
