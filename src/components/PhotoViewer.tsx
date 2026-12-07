@@ -7,6 +7,17 @@ import {
   useState,
 } from "react";
 import { frameSize, originalFrames, previewFrames, thumbFrames, type Frame } from "../lib/frames";
+import {
+  histogramFor,
+  overlayFor,
+  peekHistogram,
+  peekOverlay,
+  CLIP_HIGH,
+  CLIP_LOW,
+  type Histogram,
+  type OverlayKind,
+  type Pixels,
+} from "../lib/analysis";
 import "./PhotoViewer.css";
 
 interface PhotoViewerProps {
@@ -29,6 +40,12 @@ interface PhotoViewerProps {
   onToggleLock?: () => void;
   /** Viewers sharing a group follow each other's zoom and pan (compare). */
   syncGroup?: string;
+  /** Peaking and clipping stay on from photo to photo (the single view). */
+  keepTools?: boolean;
+  /** Show the histogram panel. */
+  showHistogram?: boolean;
+  /** Shows a histogram toggle in the toolbar when given. */
+  onToggleHistogram?: () => void;
 }
 
 /** Imperative controls, driven by the review screen's keyboard shortcuts. */
@@ -38,14 +55,13 @@ export interface PhotoViewerHandle {
   zoomIn: () => void;
   zoomOut: () => void;
   togglePeaking: () => void;
+  toggleClipping: () => void;
 }
 
 const MAX_SCALE = 8;
 const ZOOM_STEP = 1.2;
-/** Cap the focus-peaking analysis resolution (longest side) for speed. */
-const PEAK_MAX_SIDE = 1600;
-/** Sobel gradient magnitude above which a pixel counts as a focused edge. */
-const PEAK_THRESHOLD = 52;
+/** Cap the analysis resolution (longest side) for speed. */
+const SAMPLE_MAX_SIDE = 1600;
 /** Load the original once the screen shows more detail than the preview has. */
 const ORIGINAL_NEEDED_AT = 1.05;
 /** Dwelling on a photo this long pre-decodes its original for a quick zoom. */
@@ -67,6 +83,10 @@ interface SharedView {
 
 /** View shared across photos while the zoom is locked. */
 const locked: SharedView = { scale: 0, cx: 0.5, cy: 0.5 };
+
+/** Overlays left on in the single view, for this run only: the app always
+ * starts photo first. */
+const keptTools = { peaking: false, clipping: false };
 
 /** Synced viewers (compare): each group's members get every user move. */
 const syncGroups = new Map<string, Set<(v: SharedView, from: symbol) => void>>();
@@ -96,12 +116,14 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
       lockView,
       onToggleLock,
       syncGroup,
+      keepTools,
+      showHistogram,
+      onToggleHistogram,
     },
     ref,
   ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const overlayRef = useRef<HTMLCanvasElement | null>(null);
 
   // What is drawn: the best frame available for the current photo.
   const frames = useRef<{ thumb?: Frame; preview?: Frame; original?: Frame }>({});
@@ -116,10 +138,19 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
   const [ready, setReady] = useState(false);
   const [showSpinner, setShowSpinner] = useState(false);
   const [error, setError] = useState(false);
-  const [peaking, setPeaking] = useState(false);
+  const [peaking, setPeaking] = useState(() => !!keepTools && keptTools.peaking);
+  const [clipping, setClipping] = useState(() => !!keepTools && keptTools.clipping);
+  const [histogram, setHistogram] = useState<Histogram | null>(null);
   const [zoomPct, setZoomPct] = useState(100);
-  // Peaking is read inside draw() via a ref so draw() stays identity-stable.
-  const peakingRef = useRef(false);
+  // Overlays are read inside draw() via refs so draw() stays identity-stable.
+  const peakingRef = useRef(peaking);
+  const clippingRef = useRef(clipping);
+  const showHistogramRef = useRef(!!showHistogram);
+  showHistogramRef.current = !!showHistogram;
+  const previewSrcRef = useRef(previewSrc);
+  previewSrcRef.current = previewSrc;
+  const orientationRef = useRef(orientation);
+  orientationRef.current = orientation;
   const lockRef = useRef(!!lockView);
   lockRef.current = !!lockView;
   // Only the viewer with a lock toggle (single view) remembers the shared
@@ -163,13 +194,65 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
     ctx.imageSmoothingQuality = "high";
     drawUpright(ctx, frame, w, h, orientation);
 
-    if (peakingRef.current && overlayRef.current) {
-      // Overlay is analysed at a capped resolution; stretch it over the image rect.
+    // Overlays are made from the preview at a capped resolution and stretched
+    // over the image; until they exist the photo shows without them.
+    const key = previewSrcRef.current;
+    let missing = false;
+    for (const [kind, on] of [
+      ["clipping", clippingRef.current],
+      ["peaking", peakingRef.current],
+    ] as [OverlayKind, boolean][]) {
+      if (!on || !key) continue;
+      const overlay = peekOverlay(key, kind);
+      if (!overlay) {
+        missing = true;
+        continue;
+      }
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(overlayRef.current, 0, 0, w, h);
+      ctx.drawImage(overlay, 0, 0, w, h);
     }
+    if (missing || (showHistogramRef.current && key && !peekHistogram(key))) analyzeSoon();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orientation]);
+
+  /** The preview's pixels, upright, at most SAMPLE_MAX_SIDE on the long side. */
+  function samplePreview(): Pixels | null {
+    const src = usable(frames.current.preview);
+    const { w: iw, h: ih } = dims.current;
+    if (!src || !iw || !ih) return null;
+    const s = Math.min(1, SAMPLE_MAX_SIDE / Math.max(iw, ih));
+    const w = Math.max(1, Math.round(iw * s));
+    const h = Math.max(1, Math.round(ih * s));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.scale(w / iw, h / ih);
+    drawUpright(ctx, src, iw, ih, orientationRef.current);
+    return { data: ctx.getImageData(0, 0, w, h).data, w, h };
+  }
+
+  // Analysis runs after the photo is drawn, so moving on never waits for it.
+  const analyzing = useRef<string | null>(null);
+  function analyzeSoon() {
+    const key = previewSrcRef.current;
+    if (!key || analyzing.current === key || !usable(frames.current.preview)) return;
+    analyzing.current = key;
+    window.setTimeout(() => {
+      analyzing.current = null;
+      if (previewSrcRef.current !== key) return;
+      let made = false;
+      for (const [kind, on] of [
+        ["clipping", clippingRef.current],
+        ["peaking", peakingRef.current],
+      ] as [OverlayKind, boolean][]) {
+        if (on && !peekOverlay(key, kind)) made = !!overlayFor(key, kind, samplePreview) || made;
+      }
+      if (showHistogramRef.current) setHistogram(histogramFor(key, samplePreview));
+      if (made) draw();
+    }, 0);
+  }
 
   /** Preview pixels per original pixel (1 when there's no preview yet). */
   function previewDensity() {
@@ -357,9 +440,13 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
   useEffect(() => {
     let cancelled = false;
     setError(false);
-    setPeaking(false);
-    peakingRef.current = false;
-    overlayRef.current = null;
+    if (!keepTools) {
+      setPeaking(false);
+      peakingRef.current = false;
+      setClipping(false);
+      clippingRef.current = false;
+    }
+    setHistogram(previewSrc ? (peekHistogram(previewSrc) ?? null) : null);
     loadingOriginal.current = null;
 
     const w = width ?? 0;
@@ -448,68 +535,27 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
     return () => ro.disconnect();
   }, [fitToView, applyView, fitScale]);
 
-  // --- focus peaking (built lazily on toggle, from the preview) --------------
-  const buildPeaking = useCallback(() => {
-    const src = frames.current.preview ?? frames.current.thumb;
-    const { w: iw, h: ih } = dims.current;
-    if (!src || !iw || !ih) return false;
-    const s = Math.min(1, PEAK_MAX_SIDE / Math.max(iw, ih));
-    const w = Math.max(1, Math.round(iw * s));
-    const h = Math.max(1, Math.round(ih * s));
-
-    const sample = document.createElement("canvas");
-    sample.width = w;
-    sample.height = h;
-    const sctx = sample.getContext("2d", { willReadFrequently: true });
-    if (!sctx) return false;
-    sctx.scale(w / iw, h / ih);
-    drawUpright(sctx, src, iw, ih, orientation);
-    const data = sctx.getImageData(0, 0, w, h).data;
-
-    // Luma buffer.
-    const luma = new Float32Array(w * h);
-    for (let i = 0, p = 0; i < luma.length; i++, p += 4) {
-      luma[i] = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
-    }
-
-    const out = new ImageData(w, h);
-    const od = out.data;
-    // Sobel gradient magnitude → green where sharp.
-    for (let y = 1; y < h - 1; y++) {
-      for (let x = 1; x < w - 1; x++) {
-        const i = y * w + x;
-        const gx =
-          -luma[i - w - 1] - 2 * luma[i - 1] - luma[i + w - 1] +
-          luma[i - w + 1] + 2 * luma[i + 1] + luma[i + w + 1];
-        const gy =
-          -luma[i - w - 1] - 2 * luma[i - w] - luma[i - w + 1] +
-          luma[i + w - 1] + 2 * luma[i + w] + luma[i + w + 1];
-        const mag = Math.hypot(gx, gy);
-        if (mag >= PEAK_THRESHOLD) {
-          const p = i * 4;
-          od[p] = 61; // --fc-green 3ddc84
-          od[p + 1] = 220;
-          od[p + 2] = 132;
-          od[p + 3] = Math.min(255, 140 + (mag - PEAK_THRESHOLD));
-        }
-      }
-    }
-
-    const overlay = document.createElement("canvas");
-    overlay.width = w;
-    overlay.height = h;
-    overlay.getContext("2d")!.putImageData(out, 0, 0);
-    overlayRef.current = overlay;
-    return true;
-  }, [orientation]);
-
+  // --- overlays ---------------------------------------------------------------
   const togglePeaking = useCallback(() => {
     const next = !peakingRef.current;
-    if (next && !overlayRef.current && !buildPeaking()) return;
     peakingRef.current = next;
+    if (keepTools) keptTools.peaking = next;
     setPeaking(next);
     draw();
-  }, [buildPeaking, draw]);
+  }, [draw, keepTools]);
+
+  const toggleClipping = useCallback(() => {
+    const next = !clippingRef.current;
+    clippingRef.current = next;
+    if (keepTools) keptTools.clipping = next;
+    setClipping(next);
+    draw();
+  }, [draw, keepTools]);
+
+  // The histogram panel was opened: fill it.
+  useEffect(() => {
+    if (showHistogram) draw();
+  }, [showHistogram, draw]);
 
   // Expose zoom/fit/peaking so the review screen's keyboard shortcuts can drive
   // the viewer without the toolbar.
@@ -521,8 +567,9 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
       zoomIn: () => zoomCentered(ZOOM_STEP),
       zoomOut: () => zoomCentered(1 / ZOOM_STEP),
       togglePeaking,
+      toggleClipping,
     }),
-    [fitToView, zoomCentered, togglePeaking],
+    [fitToView, zoomCentered, togglePeaking, toggleClipping],
   );
 
   // --- pointer interaction -------------------------------------------------
@@ -602,6 +649,8 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
         aria-label={`Inspect ${label}`}
       />
 
+      {showHistogram && ready && !error && <HistogramPanel histogram={histogram} />}
+
       {ready && !error && (
         <div className="pv-toolbar" role="toolbar">
           <button className="pv-tool" onClick={() => zoomCentered(1 / ZOOM_STEP)} title="Zoom out">
@@ -622,11 +671,29 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
           <button
             className={`pv-tool pv-peak ${peaking ? "is-on" : ""}`}
             onClick={togglePeaking}
-            title="Focus peaking — highlight sharp edges (off by default)"
+            title="Focus peaking: highlight sharp edges (P)"
             aria-pressed={peaking}
           >
             ◉ Peaking
           </button>
+          <button
+            className={`pv-tool pv-clip ${clipping ? "is-on" : ""}`}
+            onClick={toggleClipping}
+            title="Clipping: blown highlights in red, crushed shadows in blue (J)"
+            aria-pressed={clipping}
+          >
+            Clip
+          </button>
+          {onToggleHistogram && (
+            <button
+              className={`pv-tool pv-histbtn ${showHistogram ? "is-on" : ""}`}
+              onClick={onToggleHistogram}
+              title="Histogram (H)"
+              aria-pressed={!!showHistogram}
+            >
+              Hist
+            </button>
+          )}
           {onToggleLock && (
             <button
               className={`pv-tool pv-lock ${lockView ? "is-on" : ""}`}
@@ -678,4 +745,69 @@ function drawUpright(
   }
   ctx.drawImage(frame, 0, 0, h, w);
   ctx.restore();
+}
+
+const HIST_W = 192;
+const HIST_H = 72;
+
+/** Luma as a grey area, R/G/B as lines; clipped ends marked at the sides. */
+function HistogramPanel({ histogram }: { histogram: Histogram | null }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = HIST_W * dpr;
+    canvas.height = HIST_H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, HIST_W, HIST_H);
+    if (!histogram) return;
+    // Scale to the tallest bin away from the ends, so a clipped spike at 0 or
+    // 255 doesn't flatten the rest (it runs off the top instead).
+    let max = 1;
+    for (const ch of [histogram.luma, histogram.r, histogram.g, histogram.b]) {
+      for (let i = 1; i < 255; i++) max = Math.max(max, ch[i]);
+    }
+    const x = (i: number) => (i / 255) * HIST_W;
+    const y = (n: number) => HIST_H - Math.min(1, n / max) * (HIST_H - 2);
+    ctx.beginPath();
+    ctx.moveTo(0, HIST_H);
+    for (let i = 0; i < 256; i++) ctx.lineTo(x(i), y(histogram.luma[i]));
+    ctx.lineTo(HIST_W, HIST_H);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(228, 235, 229, 0.28)";
+    ctx.fill();
+    ctx.lineWidth = 1;
+    for (const [ch, colour] of [
+      [histogram.r, "rgba(255, 90, 90, 0.85)"],
+      [histogram.g, "rgba(90, 230, 130, 0.85)"],
+      [histogram.b, "rgba(100, 150, 255, 0.85)"],
+    ] as [Uint32Array, string][]) {
+      ctx.beginPath();
+      for (let i = 0; i < 256; i++) {
+        if (i === 0) ctx.moveTo(x(i), y(ch[i]));
+        else ctx.lineTo(x(i), y(ch[i]));
+      }
+      ctx.strokeStyle = colour;
+      ctx.stroke();
+    }
+  }, [histogram]);
+
+  const pct = (n: number) => (histogram ? (n / histogram.total) * 100 : 0);
+  let under = 0;
+  let over = 0;
+  if (histogram) {
+    for (let i = 0; i <= CLIP_LOW; i++) under += histogram.luma[i];
+    for (let i = CLIP_HIGH; i < 256; i++) over += histogram.luma[i];
+  }
+  return (
+    <div className="pv-hist" aria-label="Histogram">
+      <canvas ref={canvasRef} style={{ width: HIST_W, height: HIST_H }} />
+      <div className="pv-hist__clip">
+        <span className={pct(under) >= 1 ? "is-warn" : ""}>◀ {pct(under).toFixed(1)}%</span>
+        <span className={pct(over) >= 1 ? "is-warn" : ""}>{pct(over).toFixed(1)}% ▶</span>
+      </div>
+    </div>
+  );
 }

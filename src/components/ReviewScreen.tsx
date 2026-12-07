@@ -157,6 +157,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
   function toggleZoomLock() {
     updateView({ zoomLock: !zoomLock });
   }
+  function toggleHistogram() {
+    updateView({ histogram: !settings.view.histogram });
+  }
 
   // Name and ARW choice brought over from the previous frame of the burst.
   const { burstOf } = useBursts();
@@ -274,6 +277,8 @@ function ReviewCard({ photo }: { photo: Photo }) {
     },
     { keys: ["Escape"], run: () => (selecting ? cancelCompare() : false) },
     { keys: ["P"], run: () => viewer()?.togglePeaking(), hint: { label: "peaking", more: true } },
+    { keys: ["J"], run: () => viewer()?.toggleClipping(), hint: { label: "clipping", more: true } },
+    { keys: ["H"], run: toggleHistogram, hint: { label: "histogram", more: true } },
     { keys: ["F"], run: () => viewer()?.fit(), hint: { label: "fit", more: true } },
     { keys: ["L"], run: toggleZoomLock, hint: { label: "lock zoom", more: true } },
     {
@@ -360,6 +365,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
             label={photo.baseName}
             lockView={zoomLock}
             onToggleLock={toggleZoomLock}
+            keepTools
+            showHistogram={settings.view.histogram}
+            onToggleHistogram={toggleHistogram}
           />
         )
       ) : (
@@ -914,6 +922,7 @@ function CompareView() {
     { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: "undo", keys: ["U"], more: true } },
     { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: "sync zoom", more: true } },
     { keys: ["P"], run: () => cell()?.viewer()?.togglePeaking(), hint: { label: "peaking", more: true } },
+    { keys: ["J"], run: () => cell()?.viewer()?.toggleClipping(), hint: { label: "clipping", more: true } },
     { keys: ["F"], run: () => cell()?.viewer()?.fit(), hint: { label: "fit", more: true } },
     {
       keys: ["+", "="],

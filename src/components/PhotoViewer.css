@@ -103,8 +103,11 @@
   background: var(--fc-green);
 }
 
-/* Zoom lock is a tool state, not a sharpness signal: neutral, not green. */
-.pv-lock.is-on {
+/* Zoom lock, clipping and the histogram are tool states, not a sharpness
+ * signal: neutral, not green. */
+.pv-lock.is-on,
+.pv-clip.is-on,
+.pv-histbtn.is-on {
   background: var(--fc-line-hi);
   color: var(--fc-text);
   font-weight: 600;
@@ -115,4 +118,31 @@
   .pv-tool {
     transition: none;
   }
+}
+
+/* Histogram (H): top right, over the photo, out of the way of the toolbar. */
+.pv-hist {
+  position: absolute;
+  top: var(--fc-s3);
+  right: var(--fc-s3);
+  padding: var(--fc-s2);
+  border-radius: var(--fc-r);
+  background: rgba(10, 15, 12, 0.72);
+  border: 1px solid var(--fc-line);
+  pointer-events: none;
+  z-index: 2;
+}
+.pv-hist canvas {
+  display: block;
+}
+.pv-hist__clip {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  font-family: var(--fc-mono);
+  font-size: 0.66rem;
+  color: var(--fc-text-faint);
+}
+.pv-hist__clip .is-warn {
+  color: var(--fc-warn);
 }
