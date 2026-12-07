@@ -614,3 +614,27 @@
   font-family: var(--fc-mono);
   color: var(--fc-green);
 }
+
+/* The frame the compare keys act on (1-4, Tab or a click). */
+.compare-cell.is-active {
+  box-shadow: 0 0 0 2px var(--fc-green-dim);
+}
+.compare-cell.is-active.is-accept {
+  box-shadow: 0 0 0 2px var(--fc-green);
+}
+.compare-cell.is-active.is-reject {
+  box-shadow: 0 0 0 2px var(--fc-reject);
+}
+.compare-cell__key {
+  font-family: var(--fc-mono);
+  font-size: var(--fc-fs-xs);
+  padding: 0 0.35em;
+  border: 1px solid var(--fc-line-hi);
+  border-radius: 4px;
+  color: var(--fc-text-muted);
+}
+.compare-cell.is-active .compare-cell__key {
+  color: var(--fc-green-ink);
+  background: var(--fc-green);
+  border-color: var(--fc-green);
+}

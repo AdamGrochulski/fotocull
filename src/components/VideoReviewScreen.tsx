@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useAppState } from "../state/appStore";
 import { videoSrc } from "../lib/media";
 import { openDestFolder } from "../lib/fs";
-import { isTypingTarget } from "../lib/keys";
+import { hintOnly, type Binding } from "../lib/keys";
 import { JobProgress } from "./JobProgress";
-import { DECISION_KEYS, RenameField, releaseButtonFocus, useUndoKeys } from "./ReviewScreen";
+import { KeyLegend, useKeymap } from "./KeyLegend";
+import { RenameField, releaseButtonFocus } from "./ReviewScreen";
 import type { Video } from "../types/video";
 import "./VideoReviewScreen.css";
 
@@ -32,6 +33,7 @@ function VideoCard({ clip }: { clip: Video }) {
     backToResult,
     undo,
     undoDepth,
+    clearVideoAt,
   } = useAppState();
 
   const existing = videoDecisions[videoIndex];
@@ -60,80 +62,26 @@ function VideoCard({ clip }: { clip: Video }) {
     else v.pause();
   }
 
-  // Latest handlers in a ref so the once-mounted key listener never goes stale.
-  const actions = useRef({
-    accept,
-    reject,
-    togglePlay,
-    undo: () => {},
-    prev: () => {},
-    next: () => {},
-  });
-  actions.current = {
-    accept,
-    reject,
-    togglePlay,
-    undo: () => undo("videos"),
-    prev: videoPrev,
-    next: () => goToVideo(videoIndex + 1),
-  };
-
-  // Keyboard: A accept, X/Delete reject, U/Backspace undo, [ ] navigate, Space
-  // play/pause. Arrows are left to the focused <video> for scrubbing.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const el = e.target as HTMLElement | null;
-      if (isTypingTarget(el)) return;
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "z" || e.key === "Z")) {
-        e.preventDefault();
-        if (!e.repeat) actions.current.undo();
-        return;
-      }
-      // Other Ctrl/Cmd/Alt combos belong to the system.
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.repeat && DECISION_KEYS.has(e.key) && e.key !== " ") {
-        e.preventDefault();
-        return;
-      }
+  const renameRef = useRef<HTMLInputElement>(null);
+  // Arrows are left to the focused <video> for scrubbing.
+  const keymap: Binding[] = [
+    { keys: ["A"], run: accept, hint: { label: "accept" } },
+    { keys: ["X", "Delete"], run: reject, hint: { label: "reject", keys: ["X", "Delete"] } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("videos"), hint: { label: "undo", keys: ["U"] } },
+    { keys: ["["], run: videoPrev, repeat: true, hint: { label: "previous / skip", keys: ["[", "]"] } },
+    { keys: ["]"], run: () => goToVideo(videoIndex + 1), repeat: true },
+    {
+      keys: ["Space"],
       // A focused <video> handles Space itself; anywhere else Space would
       // press whatever button was clicked last.
-      if (e.key === " " && el?.tagName !== "VIDEO") {
-        e.preventDefault();
-        if (!e.repeat) actions.current.togglePlay();
-        return;
-      }
-      switch (e.key) {
-        case "a":
-        case "A":
-          e.preventDefault();
-          actions.current.accept();
-          break;
-        case "x":
-        case "X":
-        case "Delete":
-          e.preventDefault();
-          actions.current.reject();
-          break;
-        case "u":
-        case "U":
-        case "Backspace":
-          e.preventDefault();
-          actions.current.undo();
-          break;
-        case "[":
-          e.preventDefault();
-          actions.current.prev();
-          break;
-        case "]":
-          e.preventDefault();
-          actions.current.next();
-          break;
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      run: (e) => ((e.target as HTMLElement | null)?.tagName === "VIDEO" ? false : togglePlay()),
+      hint: { label: "play / pause" },
+    },
+    hintOnly("undo", ["Backspace", "Mod+Z"]),
+    { keys: ["0"], run: () => clearVideoAt(videoIndex), hint: { label: "clear", more: true } },
+    { keys: ["N"], run: () => renameRef.current?.focus(), hint: { label: "rename", more: true } },
+  ];
+  useKeymap(keymap);
 
   return (
     <div className="review vreview">
@@ -204,6 +152,7 @@ function VideoCard({ clip }: { clip: Video }) {
           suggestions={nameSuggestions}
           onAccept={accept}
           placeholder={`Rename… (default: ${clip.baseName})`}
+          inputRef={renameRef}
         />
       </div>
 
@@ -216,13 +165,7 @@ function VideoCard({ clip }: { clip: Video }) {
         </button>
       </div>
 
-      <div className="review-keys" aria-hidden>
-        <span><kbd>A</kbd> accept</span>
-        <span><kbd>X</kbd>/<kbd>Del</kbd> reject</span>
-        <span><kbd>Backspace</kbd>/<kbd>U</kbd> undo</span>
-        <span><kbd>[</kbd>/<kbd>]</kbd> previous / skip</span>
-        <span><kbd>Space</kbd> play/pause</span>
-      </div>
+      <KeyLegend bindings={keymap} />
     </div>
   );
 }
@@ -242,8 +185,19 @@ function VideoReviewComplete() {
     finish,
     cancelCopy,
     cancelling,
+    undo,
   } = useAppState();
-  useUndoKeys("videos");
+  const idle = copyStage !== "copying";
+  const keymap: Binding[] = [
+    {
+      keys: ["Enter"],
+      run: () => (idle ? void finish() : false),
+      hint: idle ? { label: pendingCopies === 0 ? "finish" : "copy" } : undefined,
+    },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("videos"), hint: { label: "undo", keys: ["U"] } },
+    { keys: ["["], run: videoPrev, hint: { label: "last clip" } },
+  ];
+  useKeymap(keymap);
 
   const accepted = videoDecisions.filter((d) => d?.kind === "accept").length;
   const rejected = videoDecisions.filter((d) => d?.kind === "reject").length;
@@ -311,6 +265,7 @@ function VideoReviewComplete() {
           </button>
         </div>
       )}
+      <KeyLegend bindings={keymap} />
     </div>
   );
 }

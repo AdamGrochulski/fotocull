@@ -6,7 +6,8 @@ import {
   type EarlierStatus,
 } from "../state/appStore";
 import { burstGroups } from "../lib/bursts";
-import { isTypingTarget } from "../lib/keys";
+import { hintOnly, type Binding } from "../lib/keys";
+import { KeyLegend, useKeymap } from "./KeyLegend";
 import { JobProgress } from "./JobProgress";
 import { SettingsButton } from "./SettingsDialog";
 import { useSettings } from "../state/settings";
@@ -246,112 +247,68 @@ export function GridView() {
   }
 
   // --- keyboard ---------------------------------------------------------------
-  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
-  keys.current = (e: KeyboardEvent) => {
-    const el = e.target as HTMLElement | null;
-    if (isTypingTarget(el)) return;
-    // Ctrl/Cmd/Alt combos belong to the system (Ctrl+C is copy, not compare);
-    // only Ctrl+A (select all) and Ctrl+Z (undo) are handled here.
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "z" || e.key === "Z")) {
-      e.preventDefault();
-      if (!e.repeat) undoHere();
-      return;
-    }
-    const mod = e.ctrlKey || e.metaKey || e.altKey;
-    if (mod && !((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A"))) return;
-    const pos = position.get(focus) ?? 0;
-    const move = (delta: number) => {
-      const next = items[Math.max(0, Math.min(items.length - 1, pos + delta))];
-      if (!next) return;
-      e.preventDefault();
-      scrollToFocus.current = true;
-      select(next.index, e.shiftKey ? "range" : "only");
-    };
-    // Movement may auto-repeat; verdicts may not (a held key would sweep).
-    switch (e.key) {
-      case "ArrowRight":
-        return move(1);
-      case "ArrowLeft":
-        return move(-1);
-      case "ArrowDown":
-        return move(cols);
-      case "ArrowUp":
-        return move(-cols);
-      case "PageDown":
-        return move(cols * Math.max(1, Math.floor(box.h / rowH)));
-      case "PageUp":
-        return move(-cols * Math.max(1, Math.floor(box.h / rowH)));
-      case "Home":
-        return move(-pos);
-      case "End":
-        return move(items.length);
-    }
-    if (e.repeat) return;
-    switch (e.key) {
-      case "a":
-      case "A":
-        if (e.ctrlKey || e.metaKey) {
-          e.preventDefault();
-          setSelected(new Set(items.map((it) => it.index)));
-          return;
-        }
-        e.preventDefault();
-        decideMany(targets(), "accept");
-        return;
-      case "x":
-      case "X":
-      case "Delete":
-        e.preventDefault();
-        decideMany(targets(), "reject");
-        return;
-      case "0":
-      case "Backspace":
-        e.preventDefault();
-        decideMany(targets(), null);
-        return;
-      case "r":
-      case "R":
-        e.preventDefault();
-        toggleAddRaw(targets());
-        return;
-      case "u":
-      case "U":
-        e.preventDefault();
-        undoHere();
-        return;
-      case "c":
-      case "C": {
-        e.preventDefault();
+  const pos = position.get(focus) ?? 0;
+  const move = (delta: number) => (e: KeyboardEvent) => {
+    const next = items[Math.max(0, Math.min(items.length - 1, pos + delta))];
+    if (!next) return false;
+    scrollToFocus.current = true;
+    select(next.index, e.shiftKey ? "range" : "only");
+  };
+  const page = cols * Math.max(1, Math.floor(box.h / rowH));
+  // Moving may auto-repeat; verdicts may not (a held key would sweep).
+  // Ctrl+C is the system's (copy), not compare.
+  const keymap: Binding[] = [
+    { keys: ["A"], run: () => decideMany(targets(), "accept"), hint: { label: "keep" } },
+    { keys: ["X", "Delete"], run: () => decideMany(targets(), "reject"), hint: { label: "reject", keys: ["X"] } },
+    {
+      keys: ["0"],
+      run: () => decideMany(targets(), null),
+      hint: { label: filter === "rejectedEarlier" ? "restore" : "clear" },
+    },
+    {
+      keys: ["R"],
+      run: () => toggleAddRaw(targets()),
+      hint: filter === "noRaw" ? { label: "add RAW" } : undefined,
+    },
+    { keys: ["U", "Backspace", "Mod+Z"], run: undoHere, hint: { label: "undo", keys: ["U"] } },
+    {
+      keys: ["C"],
+      run: () => {
         const head = items[pos];
         if (selected.size <= 1 && head?.stack) compareIndices(head.stack.slice(0, COMPARE_MAX));
         else compareSelection();
-        return;
-      }
-      case "s":
-      case "S": {
+      },
+      hint: { label: "compare" },
+    },
+    {
+      keys: ["S"],
+      run: () => {
         const head = items[pos];
         const group = groups.find((g) => g.includes(head?.index ?? -1));
-        if (group && group.length > 1) {
-          e.preventDefault();
-          toggleStack(group[0]);
-        }
-        return;
-      }
-      case "Enter":
-      case " ":
-      case "g":
-      case "G":
-      case "Escape":
-        e.preventDefault();
-        showSingle(focus);
-        return;
-    }
-  };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => keys.current(e);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+        if (!group || group.length < 2) return false;
+        toggleStack(group[0]);
+      },
+      hint: { label: "stack" },
+    },
+    {
+      keys: ["Enter", "Space", "G", "Escape"],
+      run: () => showSingle(focus),
+      hint: { label: "open", keys: ["Enter"] },
+    },
+    hintOnly("undo", ["Backspace", "Mod+Z"]),
+    { keys: ["Mod+A"], run: () => setSelected(new Set(items.map((it) => it.index))), hint: { label: "select all", more: true } },
+    hintOnly("+ click select", ["Shift", "Ctrl"]),
+    hintOnly("single view", ["G"]),
+    { keys: ["ArrowRight"], run: move(1), repeat: true },
+    { keys: ["ArrowLeft"], run: move(-1), repeat: true },
+    { keys: ["ArrowDown"], run: move(cols), repeat: true },
+    { keys: ["ArrowUp"], run: move(-cols), repeat: true },
+    { keys: ["PageDown"], run: move(page), repeat: true },
+    { keys: ["PageUp"], run: move(-page), repeat: true },
+    { keys: ["Home"], run: move(-pos), repeat: true },
+    { keys: ["End"], run: move(items.length), repeat: true },
+  ];
+  useKeymap(keymap);
 
   // --- header numbers ---------------------------------------------------------
   const inReview = (i: number) => photoNumber(i) > 0;
@@ -508,23 +465,11 @@ export function GridView() {
         )}
       </div>
 
-      <footer className="grid-keys" aria-hidden>
-        <span className="grid-keys__sel">{selCount} selected</span>
-        <span><kbd>A</kbd> keep</span>
-        <span><kbd>X</kbd> reject</span>
-        {filter === "rejectedEarlier" ? (
-          <span><kbd>0</kbd> restore</span>
-        ) : (
-          <span><kbd>0</kbd> clear</span>
-        )}
-        {filter === "noRaw" && <span><kbd>R</kbd> add RAW</span>}
-        <span><kbd>U</kbd> undo</span>
-        <span><kbd>C</kbd> compare</span>
-        <span><kbd>S</kbd> stack</span>
-        <span><kbd>Shift</kbd>/<kbd>Ctrl</kbd> + click select</span>
-        <span><kbd>Enter</kbd> open</span>
-        <span><kbd>G</kbd> single view</span>
-      </footer>
+      <KeyLegend
+        className="grid-keys"
+        lead={<span className="grid-keys__sel">{selCount} selected</span>}
+        bindings={keymap}
+      />
     </div>
   );
 }

@@ -4,10 +4,14 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type Ref,
+  type RefObject,
+  useImperativeHandle,
 } from "react";
-import { useAppState, COMPARE_MAX, type MediaTab } from "../state/appStore";
+import { useAppState, COMPARE_MAX } from "../state/appStore";
 import { sanitizeName } from "../lib/names";
-import { isTypingTarget } from "../lib/keys";
+import { hintOnly, type Binding } from "../lib/keys";
+import { KeyLegend, useKeymap } from "./KeyLegend";
 import { useSettings } from "../state/settings";
 import { attrsFor } from "../state/decisions";
 import {
@@ -65,33 +69,6 @@ function useNeighbourPrefetch(photos: Photo[], index: number) {
   }, [photos, index]);
 }
 
-/** Keys that decide or move between photos: ignored while auto-repeating. */
-export const DECISION_KEYS = new Set([
-  "ArrowRight", "ArrowLeft", " ", "a", "A", "x", "X", "Delete",
-  "Backspace", "u", "U", "[", "]", "Enter",
-]);
-
-/** U, Backspace and Ctrl+Z (Cmd+Z) take back the last decision: for the
- * screens shown once everything is decided. */
-export function useUndoKeys(media: MediaTab) {
-  const { undo } = useAppState();
-  const undoRef = useRef(undo);
-  undoRef.current = undo;
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (isTypingTarget(e.target as HTMLElement | null) || e.repeat || e.altKey) return;
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
-      if ((mod && key === "z") || (!mod && (key === "u" || e.key === "Backspace"))) {
-        e.preventDefault();
-        undoRef.current(media);
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [media]);
-}
-
 /** After a mouse click on Accept/Reject the button keeps focus, and the next
  * Enter or Space would press it again on the following photo. Drop it. */
 export function releaseButtonFocus() {
@@ -134,6 +111,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
     openCompare,
     cancelCompare,
     showGrid,
+    decideMany,
     copyState,
     copyStage,
     copyProgress,
@@ -201,151 +179,72 @@ function ReviewCard({ photo }: { photo: Photo }) {
     decideCurrent("reject", { includeArw, newName });
   }
 
-  // Latest handlers kept in refs so the window listener (mounted once) never
-  // goes stale as includeArw / newName / mode change.
-  const actions = useRef({
-    accept,
-    reject,
-    right: () => {},
-    left: () => {},
-    undo: () => {},
-    prev: () => {},
-    next: () => {},
-    toggleArw: () => {},
-    compare: () => {},
-    escape: () => {},
-    toggleLock: () => {},
-    grid: () => {},
-  });
-  actions.current = {
-    accept,
-    reject,
-    // Arrows decide, or with the "navigate" setting only move.
-    right: navArrows ? reviewNext : accept,
-    left: navArrows ? reviewPrev : reject,
-    undo: () => undo("photos"),
-    prev: reviewPrev,
-    next: reviewNext,
-    toggleArw: () =>
-      earlierStatus === "noRaw"
-        ? toggleAddRaw([reviewIndex])
-        : hasArw && !earlierStatus && setIncludeArw((v) => !v),
-    compare: () => (selecting ? openCompare() : startCompareSelect()),
-    escape: () => selecting && cancelCompare(),
-    toggleLock: toggleZoomLock,
-    grid: () => !selecting && showGrid(),
-  };
-
-  // Global shortcuts. Photo controls (P/F/1/±) drive the PhotoViewer imperatively.
-  // Suspended while a text field is focused — the rename input handles its own keys.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const el = e.target as HTMLElement | null;
-      if (isTypingTarget(el)) return;
-      // Ctrl/Cmd/Alt combos belong to the system (Ctrl+C is copy, not
-      // compare), except Ctrl+Z / Cmd+Z, which undo as everywhere else.
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "z" || e.key === "Z")) {
-        e.preventDefault();
-        if (!e.repeat) actions.current.undo();
-        return;
-      }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const v = viewerRef.current;
-      // A held key auto-repeats; for decisions that would sweep through a
-      // dozen photos in a second, so only the first press counts.
-      if (e.repeat && DECISION_KEYS.has(e.key)) {
-        e.preventDefault();
-        return;
-      }
-      switch (e.key) {
-        case "ArrowRight":
-          e.preventDefault();
-          actions.current.right();
-          break;
-        case "ArrowLeft":
-          e.preventDefault();
-          actions.current.left();
-          break;
-        case " ": // Space
-        case "a":
-        case "A":
-          e.preventDefault();
-          actions.current.accept();
-          break;
-        case "x":
-        case "X":
-        case "Delete":
-          e.preventDefault();
-          actions.current.reject();
-          break;
-        case "Backspace":
-        case "u":
-        case "U":
-          e.preventDefault();
-          actions.current.undo();
-          break;
-        case "[":
-          e.preventDefault();
-          actions.current.prev();
-          break;
-        case "]":
-          e.preventDefault();
-          actions.current.next();
-          break;
-        case "r":
-        case "R":
-          e.preventDefault();
-          actions.current.toggleArw();
-          break;
-        case "c":
-        case "C":
-          e.preventDefault();
-          actions.current.compare();
-          break;
-        case "Escape":
-          e.preventDefault();
-          actions.current.escape();
-          break;
-        case "p":
-        case "P":
-          e.preventDefault();
-          v?.togglePeaking();
-          break;
-        case "f":
-        case "F":
-          e.preventDefault();
-          v?.fit();
-          break;
-        case "l":
-        case "L":
-          e.preventDefault();
-          if (!e.repeat) actions.current.toggleLock();
-          break;
-        case "g":
-        case "G":
-          e.preventDefault();
-          if (!e.repeat) actions.current.grid();
-          break;
-        case "1":
-          e.preventDefault();
-          v?.actual();
-          break;
-        case "+":
-        case "=":
-          e.preventDefault();
-          v?.zoomIn();
-          break;
-        case "-":
-        case "_":
-          e.preventDefault();
-          v?.zoomOut();
-          break;
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const renameRef = useRef<HTMLInputElement>(null);
+  const viewer = () => viewerRef.current;
+  const nav = navArrows;
+  // One table for the keys and the legend. With "navigate" arrows, ← and →
+  // only move; A and X decide.
+  const keymap: Binding[] = [
+    {
+      keys: nav ? ["X", "Delete"] : ["ArrowLeft", "X", "Delete"],
+      run: reject,
+      hint: { label: "reject", keys: nav ? ["X"] : ["ArrowLeft", "X"] },
+    },
+    {
+      keys: nav ? ["A", "Space"] : ["ArrowRight", "A", "Space"],
+      run: accept,
+      hint: { label: "accept", keys: nav ? ["A"] : ["ArrowRight", "A"] },
+    },
+    {
+      keys: nav ? ["ArrowLeft", "["] : ["["],
+      run: reviewPrev,
+      repeat: true,
+      hint: nav ? { label: "previous", keys: ["ArrowLeft"] } : undefined,
+    },
+    {
+      keys: nav ? ["ArrowRight", "]"] : ["]"],
+      run: reviewNext,
+      repeat: true,
+      hint: nav ? { label: "next", keys: ["ArrowRight"] } : undefined,
+    },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: "undo", keys: ["U"] } },
+    { keys: ["G"], run: () => (selecting ? false : showGrid()), hint: { label: "grid" } },
+    { keys: ["1"], run: () => viewer()?.actual(), hint: { label: "100%" } },
+    hintOnly("accept", ["Space"]),
+    hintOnly("undo", ["Backspace", "Mod+Z"]),
+    hintOnly("previous / next", ["[", "]"]),
+    {
+      keys: ["0"],
+      run: () => decideMany([reviewIndex], null),
+      hint: { label: "clear", more: true },
+    },
+    {
+      keys: ["R"],
+      run: () =>
+        earlierStatus === "noRaw"
+          ? toggleAddRaw([reviewIndex])
+          : hasArw && !earlierStatus && setIncludeArw((v) => !v),
+      hint: { label: "ARW", more: true },
+    },
+    { keys: ["N"], run: () => renameRef.current?.focus(), hint: { label: "rename", more: true } },
+    {
+      keys: ["C"],
+      run: () => (selecting ? openCompare() : startCompareSelect()),
+      hint: { label: "compare", more: true },
+    },
+    { keys: ["Escape"], run: () => (selecting ? cancelCompare() : false) },
+    { keys: ["P"], run: () => viewer()?.togglePeaking(), hint: { label: "peaking", more: true } },
+    { keys: ["F"], run: () => viewer()?.fit(), hint: { label: "fit", more: true } },
+    { keys: ["L"], run: toggleZoomLock, hint: { label: "lock zoom", more: true } },
+    {
+      keys: ["+", "="],
+      run: () => viewer()?.zoomIn(),
+      repeat: true,
+      hint: { label: "zoom", keys: ["+", "-"], more: true },
+    },
+    { keys: ["-", "_"], run: () => viewer()?.zoomOut(), repeat: true },
+  ];
+  useKeymap(keymap);
 
 
   return (
@@ -492,6 +391,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
           suggestions={nameSuggestions}
           onAccept={accept}
           placeholder={`Rename… (default: ${photo.baseName})`}
+          inputRef={renameRef}
         />
 
         {!selecting && copyStatus && (
@@ -546,70 +446,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
         )}
       </div>
 
-      <KeyLegend
-        primary={[
-          [navArrows ? ["X"] : ["←", "X"], "reject"],
-          [navArrows ? ["A"] : ["→", "A"], "accept"],
-          ...(navArrows ? [[["←", "→"], "move"] as KeyHint] : []),
-          [["U"], "undo"],
-          [["G"], "grid"],
-          [["1"], "100%"],
-        ]}
-        more={[
-          [["Space"], "accept"],
-          [["Backspace"], "undo"],
-          [["[", "]"], "previous / next"],
-          [["R"], "ARW"],
-          [["C"], "compare"],
-          [["P"], "peaking"],
-          [["F"], "fit"],
-          [["L"], "lock zoom"],
-          [["+", "−"], "zoom"],
-        ]}
-      />
-    </div>
-  );
-}
-
-type KeyHint = [string[], string];
-
-/** Whether the full shortcut list is open (survives photo changes). */
-let showAllKeysPref = false;
-
-/**
- * One quiet line of the main shortcuts; `?` (or the toggle) reveals the rest.
- * Keeps the photo as large as possible on small screens.
- */
-export function KeyLegend({ primary, more }: { primary: KeyHint[]; more: KeyHint[] }) {
-  const [all, setAll] = useState(showAllKeysPref);
-  const toggle = () => setAll((v) => (showAllKeysPref = !v));
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const el = e.target as HTMLElement | null;
-      if (isTypingTarget(el)) return;
-      if (e.key === "?" && !e.repeat) toggle();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  const hint = ([keys, label]: KeyHint) => (
-    <span key={label + keys.join()}>
-      {keys.map((k, i) => (
-        <span key={k}>
-          {i > 0 && "/"}
-          <kbd>{k}</kbd>
-        </span>
-      ))}{" "}
-      {label}
-    </span>
-  );
-  return (
-    <div className="review-keys">
-      {primary.map(hint)}
-      {all && more.map(hint)}
-      <button className="review-keys__more" onClick={toggle} title="All shortcuts (?)">
-        {all ? "less" : "? more"}
-      </button>
+      <KeyLegend bindings={keymap} />
     </div>
   );
 }
@@ -631,8 +468,20 @@ function ReviewComplete() {
     showGrid,
     reviewTotal,
     photoNumber,
+    undo,
   } = useAppState();
-  useUndoKeys("photos");
+  const idle = copyStage !== "copying";
+  const keymap: Binding[] = [
+    {
+      keys: ["Enter"],
+      run: () => (idle ? void finish() : false),
+      hint: idle ? { label: pendingCopies === 0 ? "finish" : "copy" } : undefined,
+    },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: "undo", keys: ["U"] } },
+    { keys: ["[", "ArrowLeft"], run: reviewPrev, hint: { label: "last photo", keys: ["["] } },
+    { keys: ["G"], run: () => (photos.length ? showGrid() : false), hint: { label: "grid" } },
+  ];
+  useKeymap(keymap);
 
   const inReview = decisions.filter((_, i) => photoNumber(i) > 0);
   const accepted = inReview.filter((d) => d?.kind === "accept").length;
@@ -695,6 +544,7 @@ function ReviewComplete() {
           cancelling={cancelling}
         />
       )}
+      <KeyLegend bindings={keymap} />
     </div>
   );
 }
@@ -732,16 +582,20 @@ export function RenameField({
   suggestions,
   onAccept,
   placeholder,
+  inputRef: givenRef,
 }: {
   value: string;
   onChange: (v: string) => void;
   suggestions: string[];
   onAccept: () => void;
   placeholder: string;
+  /** For focusing the field from a shortcut (N). */
+  inputRef?: RefObject<HTMLInputElement | null>;
 }) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const ownRef = useRef<HTMLInputElement>(null);
+  const inputRef = givenRef ?? ownRef;
 
   const matches = useMemo(() => {
     const q = value.trim().toLowerCase();
@@ -976,21 +830,51 @@ function ExifReadout({ exif }: { exif?: MediaMeta | null }) {
  * peaking) with its own ARW toggle, rename and accept/reject. Decisions apply to
  * that specific frame and don't advance the main review. */
 function CompareView() {
-  const { compareSet, cancelCompare, finishCompare } = useAppState();
+  const { compareSet, cancelCompare, finishCompare, undo, decideMany } = useAppState();
   const indices = [...compareSet].sort((a, b) => a - b);
   const { settings, updateView } = useSettings();
   const sync = settings.view.compareSync;
+  // The frame the keys act on: 1-4 or Tab picks it, a click too.
+  const [active, setActive] = useState(0);
+  const cells = useRef<(CellHandle | null)[]>([]);
+  const cell = () => cells.current[active];
+  const n = indices.length;
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !isTypingTarget(e.target)) {
-        e.preventDefault();
-        cancelCompare();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [cancelCompare]);
+  const keymap: Binding[] = [
+    {
+      keys: ["1", "2", "3", "4"],
+      run: (e) => {
+        const k = Number(e.key) - 1;
+        if (k >= n) return false;
+        setActive(k);
+      },
+      hint: { label: "frame", keys: ["1", "2", "3", "4"].slice(0, n) },
+    },
+    { keys: ["A"], run: () => cell()?.accept(), hint: { label: "accept" } },
+    { keys: ["X", "Delete"], run: () => cell()?.reject(), hint: { label: "reject", keys: ["X"] } },
+    { keys: ["R"], run: () => cell()?.toggleArw(), hint: { label: "ARW" } },
+    { keys: ["Enter"], run: finishCompare, hint: { label: "done" } },
+    { keys: ["Escape"], run: cancelCompare, hint: { label: "back" } },
+    {
+      keys: ["Tab"],
+      run: (e) => setActive((a) => (a + (e.shiftKey ? n - 1 : 1)) % n),
+      hint: { label: "next frame", more: true },
+    },
+    { keys: ["N"], run: () => cell()?.rename(), hint: { label: "rename", more: true } },
+    { keys: ["0"], run: () => decideMany([indices[active]], null), hint: { label: "clear", more: true } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: "undo", keys: ["U"], more: true } },
+    { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: "sync zoom", more: true } },
+    { keys: ["P"], run: () => cell()?.viewer()?.togglePeaking(), hint: { label: "peaking", more: true } },
+    { keys: ["F"], run: () => cell()?.viewer()?.fit(), hint: { label: "fit", more: true } },
+    {
+      keys: ["+", "="],
+      run: () => cell()?.viewer()?.zoomIn(),
+      repeat: true,
+      hint: { label: "zoom", keys: ["+", "-"], more: true },
+    },
+    { keys: ["-", "_"], run: () => cell()?.viewer()?.zoomOut(), repeat: true },
+  ];
+  useKeymap(keymap);
 
   return (
     <div className="review compare">
@@ -999,7 +883,7 @@ function CompareView() {
           ← Back
         </button>
         <span className="compare-title">Comparing {indices.length} frames, decide each</span>
-        <label className="review-toggle" title="Zoom and pan all frames together">
+        <label className="review-toggle" title="Zoom and pan all frames together (S)">
           <input
             type="checkbox"
             checked={sync}
@@ -1007,21 +891,55 @@ function CompareView() {
           />
           <span>Sync zoom</span>
         </label>
-        <button className="fc-btn fc-btn--primary" onClick={finishCompare}>
+        <button className="fc-btn fc-btn--primary" onClick={finishCompare} title="Done (Enter)">
           Done →
         </button>
       </header>
 
       <div className="compare-grid" data-count={indices.length}>
-        {indices.map((i) => (
-          <CompareCell key={i} index={i} sync={sync} />
+        {indices.map((i, k) => (
+          <CompareCell
+            key={i}
+            index={i}
+            number={k + 1}
+            sync={sync}
+            active={k === active}
+            onActivate={() => setActive(k)}
+            handle={(h) => {
+              cells.current[k] = h;
+            }}
+          />
         ))}
       </div>
+      <KeyLegend bindings={keymap} />
     </div>
   );
 }
 
-function CompareCell({ index, sync }: { index: number; sync: boolean }) {
+/** What the compare keys do to one frame. */
+interface CellHandle {
+  accept: () => void;
+  reject: () => void;
+  toggleArw: () => void;
+  rename: () => void;
+  viewer: () => PhotoViewerHandle | null;
+}
+
+function CompareCell({
+  index,
+  number,
+  sync,
+  active,
+  onActivate,
+  handle,
+}: {
+  index: number;
+  number: number;
+  sync: boolean;
+  active: boolean;
+  onActivate: () => void;
+  handle: Ref<CellHandle>;
+}) {
   const { photos, decisions, nameSuggestions, decideAt, draftFor } = useAppState();
   const photo = photos[index];
   const hasArw = !!photo?.arwPath;
@@ -1035,6 +953,20 @@ function CompareCell({ index, sync }: { index: number; sync: boolean }) {
   const preview = usePreview(photo?.hash);
   const previewError = usePreviewError(photo?.hash);
   const viewerRef = useRef<PhotoViewerHandle>(null);
+  const renameRef = useRef<HTMLInputElement>(null);
+
+  // Undo changed this frame's decision: show its name and ARW choice again.
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    const a = attrsFor(existing, draftFor(photo?.hash), hasArw, settings.defaultArw);
+    setIncludeArw(a.includeArw);
+    setNewName(a.newName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existing]);
 
   useEffect(() => {
     if (photo?.hash && photo.jpgPath) {
@@ -1051,9 +983,19 @@ function CompareCell({ index, sync }: { index: number; sync: boolean }) {
     releaseButtonFocus();
     decideAt(index, "reject", { includeArw, newName });
   }
+  useImperativeHandle(handle, () => ({
+    accept,
+    reject,
+    toggleArw: () => hasArw && setIncludeArw((v) => !v),
+    rename: () => renameRef.current?.focus(),
+    viewer: () => viewerRef.current,
+  }));
 
   return (
-    <div className={`compare-cell ${decision ? `is-${decision.kind}` : ""}`}>
+    <div
+      className={`compare-cell ${decision ? `is-${decision.kind}` : ""} ${active ? "is-active" : ""}`}
+      onPointerDown={onActivate}
+    >
       <div className="compare-cell__stage">
         {hasJpg ? (
           previewError ? (
@@ -1078,7 +1020,7 @@ function CompareCell({ index, sync }: { index: number; sync: boolean }) {
 
       <div className="compare-cell__bar">
         <span className="compare-cell__name">
-          #{index + 1} {photo?.baseName}
+          <kbd className="compare-cell__key">{number}</kbd> {photo?.baseName}
           {decision && (
             <em className={`compare-badge is-${decision.kind}`}>
               {decision.kind === "accept" ? "Accepted" : "Rejected"}
@@ -1107,6 +1049,7 @@ function CompareCell({ index, sync }: { index: number; sync: boolean }) {
           suggestions={nameSuggestions}
           onAccept={accept}
           placeholder={`Rename… (${photo?.baseName ?? ""})`}
+          inputRef={renameRef}
         />
       </div>
 

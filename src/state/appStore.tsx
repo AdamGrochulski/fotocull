@@ -172,6 +172,8 @@ interface AppState {
   decideVideoCurrent: (kind: DecisionKind, opts: { newName: string }) => void;
   /** Step back to the previous clip. */
   videoPrev: () => void;
+  /** Take back the decision of a clip (it stays where it is). */
+  clearVideoAt: (index: number) => void;
   /** Jump to a specific clip index. */
   goToVideo: (index: number) => void;
 
@@ -1140,6 +1142,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setVideoIndex((i) => Math.min(i + 1, videos.length));
   }
 
+  function clearVideoAt(index: number) {
+    const clip = videos[index];
+    if (isLocked(clip?.hash)) return;
+    commit("videos", [{ index, hash: clip?.hash, decision: undefined }]);
+  }
+
   function videoPrev() {
     setVideoIndex((i) => Math.max(0, i - 1));
   }
@@ -1280,6 +1288,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     videoDecisions,
     decideVideoCurrent,
     videoPrev,
+    clearVideoAt,
     goToVideo,
     reviewMode,
     compareSet,
