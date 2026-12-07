@@ -41,6 +41,17 @@ import type { DirStatus, FolderRole } from "../types/fs";
 import { identityPath, type Photo } from "../types/photo";
 import type { Video } from "../types/video";
 import type { Decision, DecisionKind } from "../types/review";
+import {
+  applyChanges,
+  attrsFor,
+  pushUndo,
+  revert,
+  type Attrs,
+  type Change,
+  type DecisionState,
+  type EarlierStatus,
+  type UndoEntry,
+} from "./decisions";
 
 const KEY_SOURCE = "sourceDir";
 const KEY_DEST = "destDir";
@@ -73,9 +84,7 @@ export type MediaTab = "photos" | "videos";
 /** A copied item, or one being copied right now. */
 export type CopyStatus = "copying" | "copied";
 
-/** A photo handled in an earlier session, listed only in its own grid filter:
- * rejected before (can be restored), or copied without its ARW (can get it). */
-export type EarlierStatus = "rejected" | "noRaw";
+export type { EarlierStatus } from "./decisions";
 
 /** Max photos side by side in compare (current + 3 more). */
 export const COMPARE_MAX = 4;
@@ -141,7 +150,7 @@ interface AppState {
     kind: DecisionKind,
     opts: { includeArw: boolean; newName: string },
   ) => void;
-  /** Step back to the previous photo (to change a decision). */
+  /** Step back to the previous photo without deciding. */
   reviewPrev: () => void;
   /** Next photo without deciding (arrows in "navigate" mode). */
   reviewNext: () => void;
@@ -227,6 +236,15 @@ interface AppState {
   sessionError: string | null;
   /** Try saving review progress again now. */
   retrySave: () => Promise<void>;
+  /** Undo the last change of photo or clip decisions. Returns the indices
+   * put back, or null when there was nothing to undo. */
+  undo: (media: MediaTab) => number[] | null;
+  /** How many changes can be undone, per tab. */
+  undoDepth: Record<MediaTab, number>;
+  /** ARW choice and name typed for a photo that was left undecided. */
+  draftFor: (hash: string | undefined) => Attrs | undefined;
+  /** Remember what was typed for a photo when leaving it undecided. */
+  keepDraft: (index: number, attrs: Attrs) => void;
 }
 
 /** Index results keyed by file path. */
@@ -347,8 +365,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // the decisions of that moment, not of the render that started them.
   const decisionsRef = useRef<(Decision | undefined)[]>([]);
   const videoDecisionsRef = useRef<(Decision | undefined)[]>([]);
-  decisionsRef.current = decisions;
-  videoDecisionsRef.current = videoDecisions;
+  function setPhotoDecisions(next: (Decision | undefined)[]) {
+    decisionsRef.current = next;
+    setDecisions(next);
+  }
+  function setClipDecisions(next: (Decision | undefined)[]) {
+    videoDecisionsRef.current = next;
+    setVideoDecisions(next);
+  }
+
+  /** Undo history per tab; a new scan starts it afresh. */
+  const undoStack = useRef<Record<MediaTab, UndoEntry[]>>({ photos: [], videos: [] });
+  const [undoDepth, setUndoDepth] = useState<Record<MediaTab, number>>({ photos: 0, videos: 0 });
+  function setUndo(media: MediaTab, stack: UndoEntry[]) {
+    undoStack.current = { ...undoStack.current, [media]: stack };
+    setUndoDepth({ photos: undoStack.current.photos.length, videos: undoStack.current.videos.length });
+  }
+  /** Per hash: ARW choice and name typed for a photo left undecided. */
+  const draftsRef = useRef<Record<string, Attrs>>({});
 
   function updateCopyState(change: (prev: Record<string, CopyStatus>) => Record<string, CopyStatus>) {
     copyStateRef.current = change(copyStateRef.current);
@@ -558,6 +592,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // A new scan is a new session: nothing copied yet in it.
     updateCopyState(() => ({}));
     setEarlier({});
+    setUndo("photos", []);
+    setUndo("videos", []);
+    draftsRef.current = {};
     setCopyStage("idle");
     setCopyProgress(null);
     setCopyReport(null);
@@ -748,7 +785,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const seeded: (Decision | undefined)[] = photos.map((p, i) => {
       // Copied this session: its accept left the session record for the
       // manifest, but the review still shows it as kept.
-      if (p.hash && copyStateRef.current[p.hash]) return decisions[i];
+      if (p.hash && copyStateRef.current[p.hash]) return decisionsRef.current[i];
       // Rejected earlier: stays out of this session's numbers until restored.
       if (p.hash && earlierRef.current[p.hash] === "rejected") return undefined;
       const r = p.hash ? reviewed[p.hash] : undefined;
@@ -756,7 +793,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     const firstUndecided = seeded.findIndex((d, i) => d === undefined && !isHidden(photos[i].hash));
     const start = firstUndecided === -1 ? photos.length : firstUndecided;
-    setDecisions(seeded);
+    setPhotoDecisions(seeded);
     setReviewIndex(start);
 
     // Generate every preview in the background, starting where review starts.
@@ -772,7 +809,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Seed video decisions the same way and resume at the first undecided clip.
     const videoReviewed = videoReviewedRef.current;
     const seededV: (Decision | undefined)[] = videos.map((v, i) => {
-      if (isLocked(v.hash)) return videoDecisions[i];
+      if (isLocked(v.hash)) return videoDecisionsRef.current[i];
       const r = v.hash ? videoReviewed[v.hash] : undefined;
       return r?.kind === "accept"
         ? { kind: "accept", includeArw: false, newName: r.newName }
@@ -781,7 +818,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           : undefined;
     });
     const firstUndecidedV = seededV.findIndex((d) => d === undefined);
-    setVideoDecisions(seededV);
+    setClipDecisions(seededV);
     setVideoIndex(firstUndecidedV === -1 ? videos.length : firstUndecidedV);
     setMediaTab(photos.length > 0 ? "photos" : "videos");
     setPhase("review");
@@ -920,62 +957,136 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (id) void cancelJob(id).catch((err) => console.error("Cancel failed:", err));
   }
 
+  function stateOf(media: MediaTab): DecisionState {
+    return media === "photos"
+      ? { decisions: decisionsRef.current, earlier: earlierRef.current, reviewed: reviewedRef.current }
+      : { decisions: videoDecisionsRef.current, earlier: {}, reviewed: videoReviewedRef.current };
+  }
+
+  function setStateOf(media: MediaTab, state: DecisionState) {
+    if (media === "photos") {
+      setPhotoDecisions(state.decisions);
+      setEarlier(state.earlier);
+      reviewedRef.current = state.reviewed;
+    } else {
+      setClipDecisions(state.decisions);
+      videoReviewedRef.current = state.reviewed;
+    }
+  }
+
+  /** The one way decisions change: applied, saved to the session soon, and
+   * recorded for undo. */
+  function commit(media: MediaTab, changes: Change[]) {
+    const { state, entry } = applyChanges(stateOf(media), changes);
+    if (!entry) return;
+    setStateOf(media, state);
+    setUndo(media, pushUndo(undoStack.current[media], entry));
+    // A decision carries its own name and ARW choice from now on.
+    for (const c of changes) if (c.hash && c.decision) delete draftsRef.current[c.hash];
+    void saveSession();
+  }
+
+  function undo(media: MediaTab): number[] | null {
+    const stack = undoStack.current[media];
+    const entry = stack[stack.length - 1];
+    if (!entry) return null;
+    setUndo(media, stack.slice(0, -1));
+    const before = stateOf(media);
+    // What was copied meanwhile stays as it is.
+    const { state, indices } = revert(before, entry, (h) => !!h && !!copyStateRef.current[h]);
+    if (indices.length === 0) return null;
+    if (media === "photos") {
+      // An undone verdict keeps its name and ARW choice on screen.
+      for (const i of indices) {
+        const d = before.decisions[i];
+        const h = photos[i]?.hash;
+        if (d && h && !state.decisions[i]) {
+          draftsRef.current[h] = { includeArw: d.includeArw, newName: d.newName };
+        }
+      }
+    }
+    setStateOf(media, state);
+    void saveSession();
+    if (media === "videos") {
+      setVideoIndex(indices[0]);
+    } else if (reviewMode !== "grid") {
+      // Back to the photo, unless it went back among the earlier rejects.
+      const shown = indices.find((i) => !isHidden(photos[i]?.hash));
+      if (shown !== undefined) setReviewIndex(shown);
+    }
+    return indices;
+  }
+
+  function draftFor(hash: string | undefined): Attrs | undefined {
+    return hash ? draftsRef.current[hash] : undefined;
+  }
+
+  function keepDraft(index: number, attrs: Attrs) {
+    const p = photos[index];
+    if (!p?.hash) return;
+    const plain = attrs.newName === "" && attrs.includeArw === (settings.defaultArw && !!p.arwPath);
+    if (decisionsRef.current[index] || plain) delete draftsRef.current[p.hash];
+    else draftsRef.current[p.hash] = { ...attrs };
+  }
+
   function decideAt(
     index: number,
     kind: DecisionKind,
     opts: { includeArw: boolean; newName: string },
   ) {
     const hash = photos[index]?.hash;
-    if (hash && earlierRef.current[hash] === "rejected" && !copyStateRef.current[hash]) {
+    const restoring =
+      !!hash && earlierRef.current[hash] === "rejected" && !copyStateRef.current[hash];
+    if (restoring) {
       // Rejected earlier: any other verdict brings it back into the review.
       if (kind === "reject") return;
-      const next = { ...earlierRef.current };
-      delete next[hash];
-      setEarlier(next);
     } else if (isLocked(hash)) {
       // A photo being copied (or copied) keeps its decision.
       return;
     }
     // Store the name the file will really get, so autocomplete offers it back.
     const newName = sanitizeName(opts.newName);
-    setDecisions((prev) => {
-      const next = prev.slice();
-      next[index] = { kind, includeArw: opts.includeArw, newName };
-      return next;
-    });
-
+    commit("photos", [
+      {
+        index,
+        hash,
+        decision: { kind, includeArw: opts.includeArw, newName },
+        earlier: restoring ? null : undefined,
+      },
+    ]);
     rememberName(kind, newName);
+  }
 
-    // Persist immediately, keyed by identity hash, so a crash or early quit can't lose
-    // the decision. Rejects become a permanent skip-list; accepts are resumable
-    // until the copy moves them into the manifest.
-    const photo = photos[index];
-    if (photo?.hash) {
-      reviewedRef.current = {
-        ...reviewedRef.current,
-        [photo.hash]: { kind, includeArw: opts.includeArw, newName },
-      };
-      void saveSession();
-    }
+  /** Verdict `kind` (or none) for a photo, keeping its ARW and name choices. */
+  function verdict(i: number, kind: DecisionKind | null): Decision | undefined {
+    if (!kind) return undefined;
+    const p = photos[i];
+    const attrs = attrsFor(decisionsRef.current[i], draftFor(p?.hash), !!p?.arwPath, settings.defaultArw);
+    return { kind, ...attrs };
+  }
+
+  /** Photos rejected earlier among `all`, brought back with verdict `kind`. */
+  function restoreChanges(all: number[], kind: DecisionKind | null): Change[] {
+    return all
+      .filter((i) => {
+        const h = photos[i]?.hash;
+        return !!h && earlierRef.current[h] === "rejected" && !copyStateRef.current[h];
+      })
+      .map((i) => ({ index: i, hash: photos[i].hash, decision: verdict(i, kind), earlier: null }));
   }
 
   function decideMany(all: number[], kind: DecisionKind | null) {
     const open = all.filter((i) => !isLocked(photos[i]?.hash));
     // Rejected earlier and given another verdict: restored with it.
-    if (kind !== "reject") restorePhotos(all, kind);
-    applyDecisions(open, kind);
+    const restored = kind === "reject" ? [] : restoreChanges(all, kind);
+    commit("photos", [
+      ...restored,
+      ...open.map((i) => ({ index: i, hash: photos[i]?.hash, decision: verdict(i, kind) })),
+    ]);
   }
 
   function restorePhotos(all: number[], kind: DecisionKind | null) {
-    const indices = all.filter((i) => {
-      const h = photos[i]?.hash;
-      return !!h && earlierRef.current[h] === "rejected" && !copyStateRef.current[h];
-    });
-    if (indices.length === 0) return;
-    const next = { ...earlierRef.current };
-    for (const i of indices) delete next[photos[i].hash!];
-    setEarlier(next);
-    applyDecisions(indices, kind);
+    commit("photos", restoreChanges(all, kind));
   }
 
   function toggleAddRaw(all: number[]) {
@@ -985,53 +1096,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     if (indices.length === 0) return;
     const queued = indices.every((i) => decisionsRef.current[i]?.kind === "accept");
-    const add: StoredDecision = { kind: "accept", includeArw: true, newName: "" };
-    setDecisions((prev) => {
-      const next = prev.slice();
-      for (const i of indices) next[i] = queued ? undefined : { ...add };
-      return next;
-    });
-    const nextReviewed = { ...reviewedRef.current };
-    for (const i of indices) {
-      const h = photos[i].hash!;
-      if (queued) delete nextReviewed[h];
-      else nextReviewed[h] = { ...add };
-    }
-    reviewedRef.current = nextReviewed;
-    void saveSession();
-  }
-
-  /** Set (or clear) the verdict of photos, keeping their ARW and name choices. */
-  function applyDecisions(indices: number[], kind: DecisionKind | null) {
-    if (indices.length === 0) return;
-    // ARW toggle and rename stay as they were; only the verdict changes.
-    const nextReviewed = { ...reviewedRef.current };
-    setDecisions((prev) => {
-      const next = prev.slice();
-      for (const i of indices) {
-        const d = prev[i];
-        next[i] = kind
-          ? { kind, includeArw: d?.includeArw ?? settings.defaultArw, newName: d?.newName ?? "" }
-          : undefined;
-      }
-      return next;
-    });
-    for (const i of indices) {
-      const hash = photos[i]?.hash;
-      if (!hash) continue;
-      if (kind) {
-        const d = decisions[i];
-        nextReviewed[hash] = {
-          kind,
-          includeArw: d?.includeArw ?? settings.defaultArw,
-          newName: d?.newName ?? "",
-        };
-      } else {
-        delete nextReviewed[hash];
-      }
-    }
-    reviewedRef.current = nextReviewed;
-    void saveSession();
+    commit(
+      "photos",
+      indices.map((i) => ({
+        index: i,
+        hash: photos[i].hash,
+        decision: queued ? undefined : { kind: "accept" as const, includeArw: true, newName: "" },
+      })),
+    );
   }
 
   function decideCurrent(
@@ -1056,30 +1128,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // --- video review ---
   function decideVideoCurrent(kind: DecisionKind, opts: { newName: string }) {
     const index = videoIndex;
-    if (isLocked(videos[index]?.hash)) {
-      setVideoIndex((i) => Math.min(i + 1, videos.length));
-      return;
-    }
-    const newName = sanitizeName(opts.newName);
-    setVideoDecisions((prev) => {
-      const next = prev.slice();
-      next[index] = { kind, includeArw: false, newName };
-      return next;
-    });
-
-    // A new rename target joins the shared autocomplete pool.
-    rememberName(kind, newName);
-
-    // Persist immediately, keyed by MP4 hash (skip-list + resume).
     const clip = videos[index];
-    if (clip?.hash) {
-      videoReviewedRef.current = {
-        ...videoReviewedRef.current,
-        [clip.hash]: { kind, includeArw: false, newName },
-      };
-      void saveSession();
+    if (!isLocked(clip?.hash)) {
+      const newName = sanitizeName(opts.newName);
+      commit("videos", [
+        { index, hash: clip?.hash, decision: { kind, includeArw: false, newName } },
+      ]);
+      // A new rename target joins the shared autocomplete pool.
+      rememberName(kind, newName);
     }
-
     setVideoIndex((i) => Math.min(i + 1, videos.length));
   }
 
@@ -1253,6 +1310,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     photoNumber: (i: number) => numbers[i] ?? 0,
     restorePhotos,
     toggleAddRaw,
+    undo,
+    undoDepth,
+    draftFor,
+    keepDraft,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

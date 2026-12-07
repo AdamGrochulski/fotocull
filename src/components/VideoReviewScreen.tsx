@@ -4,7 +4,7 @@ import { videoSrc } from "../lib/media";
 import { openDestFolder } from "../lib/fs";
 import { isTypingTarget } from "../lib/keys";
 import { JobProgress } from "./JobProgress";
-import { DECISION_KEYS, RenameField, releaseButtonFocus } from "./ReviewScreen";
+import { DECISION_KEYS, RenameField, releaseButtonFocus, useUndoKeys } from "./ReviewScreen";
 import type { Video } from "../types/video";
 import "./VideoReviewScreen.css";
 
@@ -30,16 +30,18 @@ function VideoCard({ clip }: { clip: Video }) {
     videoPrev,
     goToVideo,
     backToResult,
+    undo,
+    undoDepth,
   } = useAppState();
 
   const existing = videoDecisions[videoIndex];
   const [newName, setNewName] = useState(existing?.newName ?? "");
 
-  // Sync the rename field when the clip changes (e.g. stepping back).
+  // Sync the rename field when the clip or its decision changes (undo).
   useEffect(() => {
     setNewName(existing?.newName ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videoIndex]);
+  }, [videoIndex, existing]);
 
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -59,11 +61,19 @@ function VideoCard({ clip }: { clip: Video }) {
   }
 
   // Latest handlers in a ref so the once-mounted key listener never goes stale.
-  const actions = useRef({ accept, reject, togglePlay, prev: () => {}, next: () => {} });
+  const actions = useRef({
+    accept,
+    reject,
+    togglePlay,
+    undo: () => {},
+    prev: () => {},
+    next: () => {},
+  });
   actions.current = {
     accept,
     reject,
     togglePlay,
+    undo: () => undo("videos"),
     prev: videoPrev,
     next: () => goToVideo(videoIndex + 1),
   };
@@ -74,6 +84,13 @@ function VideoCard({ clip }: { clip: Video }) {
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement | null;
       if (isTypingTarget(el)) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "z" || e.key === "Z")) {
+        e.preventDefault();
+        if (!e.repeat) actions.current.undo();
+        return;
+      }
+      // Other Ctrl/Cmd/Alt combos belong to the system.
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.repeat && DECISION_KEYS.has(e.key) && e.key !== " ") {
         e.preventDefault();
         return;
@@ -101,7 +118,7 @@ function VideoCard({ clip }: { clip: Video }) {
         case "U":
         case "Backspace":
           e.preventDefault();
-          actions.current.prev();
+          actions.current.undo();
           break;
         case "[":
           e.preventDefault();
@@ -132,6 +149,14 @@ function VideoCard({ clip }: { clip: Video }) {
         <span className="review-top__right">
           <button
             className="fc-btn"
+            onClick={videoPrev}
+            disabled={videoIndex === 0}
+            title="Previous without deciding ([)"
+          >
+            ← Prev
+          </button>
+          <button
+            className="fc-btn"
             onClick={() => goToVideo(videoIndex + 1)}
             disabled={videoIndex >= videos.length - 1}
             title="Next without deciding (])"
@@ -140,9 +165,9 @@ function VideoCard({ clip }: { clip: Video }) {
           </button>
           <button
             className="fc-btn"
-            onClick={videoPrev}
-            disabled={videoIndex === 0}
-            title="Previous (Backspace)"
+            onClick={() => undo("videos")}
+            disabled={undoDepth.videos === 0}
+            title="Undo the last decision (U or Ctrl+Z)"
           >
             Undo
           </button>
@@ -195,7 +220,7 @@ function VideoCard({ clip }: { clip: Video }) {
         <span><kbd>A</kbd> accept</span>
         <span><kbd>X</kbd>/<kbd>Del</kbd> reject</span>
         <span><kbd>Backspace</kbd>/<kbd>U</kbd> undo</span>
-        <span><kbd>]</kbd> skip</span>
+        <span><kbd>[</kbd>/<kbd>]</kbd> previous / skip</span>
         <span><kbd>Space</kbd> play/pause</span>
       </div>
     </div>
@@ -218,6 +243,7 @@ function VideoReviewComplete() {
     cancelCopy,
     cancelling,
   } = useAppState();
+  useUndoKeys("videos");
 
   const accepted = videoDecisions.filter((d) => d?.kind === "accept").length;
   const rejected = videoDecisions.filter((d) => d?.kind === "reject").length;

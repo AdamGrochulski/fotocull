@@ -5,10 +5,11 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { useAppState, COMPARE_MAX } from "../state/appStore";
+import { useAppState, COMPARE_MAX, type MediaTab } from "../state/appStore";
 import { sanitizeName } from "../lib/names";
 import { isTypingTarget } from "../lib/keys";
 import { useSettings } from "../state/settings";
+import { attrsFor } from "../state/decisions";
 import {
   assetUrl,
   exposureLabel,
@@ -70,6 +71,27 @@ export const DECISION_KEYS = new Set([
   "Backspace", "u", "U", "[", "]", "Enter",
 ]);
 
+/** U, Backspace and Ctrl+Z (Cmd+Z) take back the last decision: for the
+ * screens shown once everything is decided. */
+export function useUndoKeys(media: MediaTab) {
+  const { undo } = useAppState();
+  const undoRef = useRef(undo);
+  undoRef.current = undo;
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (isTypingTarget(e.target as HTMLElement | null) || e.repeat || e.altKey) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if ((mod && key === "z") || (!mod && (key === "u" || e.key === "Backspace"))) {
+        e.preventDefault();
+        undoRef.current(media);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [media]);
+}
+
 /** After a mouse click on Accept/Reject the button keeps focus, and the next
  * Enter or Space would press it again on the following photo. Drop it. */
 export function releaseButtonFocus() {
@@ -122,6 +144,10 @@ function ReviewCard({ photo }: { photo: Photo }) {
     photoNumber,
     restorePhotos,
     toggleAddRaw,
+    undo,
+    undoDepth,
+    draftFor,
+    keepDraft,
   } = useAppState();
   const selecting = reviewMode === "select";
   // Copied (or being copied) this session: shown, but its decision is final.
@@ -134,9 +160,11 @@ function ReviewCard({ photo }: { photo: Photo }) {
   const hasJpg = !!photo.jpgPath;
 
   const { settings, updateView } = useSettings();
-  const arwDefault = settings.defaultArw && hasArw;
-  const [includeArw, setIncludeArw] = useState(existing?.includeArw ?? arwDefault);
-  const [newName, setNewName] = useState(existing?.newName ?? "");
+  const shown = () => attrsFor(existing, draftFor(photo.hash), hasArw, settings.defaultArw);
+  const [includeArw, setIncludeArw] = useState(() => shown().includeArw);
+  const [newName, setNewName] = useState(() => shown().newName);
+  const typed = useRef({ includeArw, newName });
+  typed.current = { includeArw, newName };
   const zoomLock = settings.view.zoomLock;
   const navArrows = settings.arrowKeys === "navigate";
   const preview = usePreview(photo.hash);
@@ -151,12 +179,16 @@ function ReviewCard({ photo }: { photo: Photo }) {
     updateView({ zoomLock: !zoomLock });
   }
 
-  // Sync inputs when the photo changes (also when stepping back to an edited one).
+  // Sync inputs when the photo or its decision changes (stepping back, undo).
+  // Leaving a photo undecided keeps what was typed for it.
   useEffect(() => {
-    setIncludeArw(existing?.includeArw ?? arwDefault);
-    setNewName(existing?.newName ?? "");
+    const a = shown();
+    setIncludeArw(a.includeArw);
+    setNewName(a.newName);
+    const index = reviewIndex;
+    return () => keepDraft(index, typed.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reviewIndex]);
+  }, [reviewIndex, existing]);
 
   const viewerRef = useRef<PhotoViewerHandle>(null);
 
@@ -176,6 +208,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
     reject,
     right: () => {},
     left: () => {},
+    undo: () => {},
+    prev: () => {},
+    next: () => {},
     toggleArw: () => {},
     compare: () => {},
     escape: () => {},
@@ -188,6 +223,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
     // Arrows decide, or with the "navigate" setting only move.
     right: navArrows ? reviewNext : accept,
     left: navArrows ? reviewPrev : reject,
+    undo: () => undo("photos"),
+    prev: reviewPrev,
+    next: reviewNext,
     toggleArw: () =>
       earlierStatus === "noRaw"
         ? toggleAddRaw([reviewIndex])
@@ -204,7 +242,13 @@ function ReviewCard({ photo }: { photo: Photo }) {
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement | null;
       if (isTypingTarget(el)) return;
-      // Ctrl/Cmd/Alt combos belong to the system (Ctrl+C is copy, not compare).
+      // Ctrl/Cmd/Alt combos belong to the system (Ctrl+C is copy, not
+      // compare), except Ctrl+Z / Cmd+Z, which undo as everywhere else.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "z" || e.key === "Z")) {
+        e.preventDefault();
+        if (!e.repeat) actions.current.undo();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const v = viewerRef.current;
       // A held key auto-repeats; for decisions that would sweep through a
@@ -238,7 +282,15 @@ function ReviewCard({ photo }: { photo: Photo }) {
         case "u":
         case "U":
           e.preventDefault();
-          reviewPrev();
+          actions.current.undo();
+          break;
+        case "[":
+          e.preventDefault();
+          actions.current.prev();
+          break;
+        case "]":
+          e.preventDefault();
+          actions.current.next();
           break;
         case "r":
         case "R":
@@ -338,9 +390,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
           </button>
           <button
             className="fc-btn"
-            onClick={reviewPrev}
-            disabled={reviewIndex === 0}
-            title="Previous (Backspace)"
+            onClick={() => undo("photos")}
+            disabled={undoDepth.photos === 0}
+            title="Undo the last decision (U or Ctrl+Z)"
           >
             Undo
           </button>
@@ -506,6 +558,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
         more={[
           [["Space"], "accept"],
           [["Backspace"], "undo"],
+          [["[", "]"], "previous / next"],
           [["R"], "ARW"],
           [["C"], "compare"],
           [["P"], "peaking"],
@@ -579,6 +632,7 @@ function ReviewComplete() {
     reviewTotal,
     photoNumber,
   } = useAppState();
+  useUndoKeys("photos");
 
   const inReview = decisions.filter((_, i) => photoNumber(i) > 0);
   const accepted = inReview.filter((d) => d?.kind === "accept").length;
@@ -968,15 +1022,16 @@ function CompareView() {
 }
 
 function CompareCell({ index, sync }: { index: number; sync: boolean }) {
-  const { photos, decisions, nameSuggestions, decideAt } = useAppState();
+  const { photos, decisions, nameSuggestions, decideAt, draftFor } = useAppState();
   const photo = photos[index];
   const hasArw = !!photo?.arwPath;
   const hasJpg = !!photo?.jpgPath;
   const existing = decisions[index];
   const { settings } = useSettings();
+  const [initial] = useState(() => attrsFor(existing, draftFor(photo?.hash), hasArw, settings.defaultArw));
 
-  const [includeArw, setIncludeArw] = useState(existing?.includeArw ?? (settings.defaultArw && hasArw));
-  const [newName, setNewName] = useState(existing?.newName ?? "");
+  const [includeArw, setIncludeArw] = useState(initial.includeArw);
+  const [newName, setNewName] = useState(initial.newName);
   const preview = usePreview(photo?.hash);
   const previewError = usePreviewError(photo?.hash);
   const viewerRef = useRef<PhotoViewerHandle>(null);

@@ -72,6 +72,8 @@ export function GridView() {
     photoNumber,
     restorePhotos,
     toggleAddRaw,
+    undo,
+    undoDepth,
   } = useAppState();
 
   const [filter, setFilter] = useState<Filter>(prefs.filter);
@@ -229,6 +231,15 @@ export function GridView() {
     });
   }
 
+  /** Undo the last change and select what it put back. */
+  function undoHere() {
+    const back = undo("photos");
+    if (!back) return;
+    scrollToFocus.current = true;
+    setFocus(back[0]);
+    setSelected(new Set(back));
+  }
+
   function compareSelection() {
     const sel = targets();
     if (sel.length >= 2) compareIndices(sel.slice(0, COMPARE_MAX));
@@ -240,7 +251,12 @@ export function GridView() {
     const el = e.target as HTMLElement | null;
     if (isTypingTarget(el)) return;
     // Ctrl/Cmd/Alt combos belong to the system (Ctrl+C is copy, not compare);
-    // only Ctrl+A (select all) is handled below.
+    // only Ctrl+A (select all) and Ctrl+Z (undo) are handled here.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "z" || e.key === "Z")) {
+      e.preventDefault();
+      if (!e.repeat) undoHere();
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey || e.altKey;
     if (mod && !((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A"))) return;
     const pos = position.get(focus) ?? 0;
@@ -297,6 +313,11 @@ export function GridView() {
       case "R":
         e.preventDefault();
         toggleAddRaw(targets());
+        return;
+      case "u":
+      case "U":
+        e.preventDefault();
+        undoHere();
         return;
       case "c":
       case "C": {
@@ -403,6 +424,14 @@ export function GridView() {
         </label>
         <span className="grid-top__right">
           <SettingsButton />
+          <button
+            className="fc-btn"
+            onClick={undoHere}
+            disabled={undoDepth.photos === 0}
+            title="Undo the last decision (U or Ctrl+Z)"
+          >
+            Undo
+          </button>
           <button className="fc-btn" onClick={() => showSingle(focus)} title="Single photo (G / Enter)">
             Single view
           </button>
@@ -489,6 +518,7 @@ export function GridView() {
           <span><kbd>0</kbd> clear</span>
         )}
         {filter === "noRaw" && <span><kbd>R</kbd> add RAW</span>}
+        <span><kbd>U</kbd> undo</span>
         <span><kbd>C</kbd> compare</span>
         <span><kbd>S</kbd> stack</span>
         <span><kbd>Shift</kbd>/<kbd>Ctrl</kbd> + click select</span>
