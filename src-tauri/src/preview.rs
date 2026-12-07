@@ -1,7 +1,9 @@
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use fast_image_resize as fr;
 use image::{metadata::Orientation, DynamicImage, RgbImage};
@@ -23,7 +25,7 @@ const THUMB_QUALITY: u8 = 78;
 /// Background warming uses its own small pool so on-demand requests for the
 /// photo on screen never queue behind it.
 const WARM_THREADS: usize = 2;
-/// Keep the preview cache under this size; oldest files go first.
+/// Keep the preview cache under this size; photos used longest ago go first.
 const CACHE_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// Pixels at or above / below these luma values count as clipped.
 const CLIP_HIGH: u8 = 250;
@@ -62,6 +64,12 @@ pub struct PreviewResult {
 static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
 /// Bumped by every `warm_previews` call; older warm runs stop when they see it.
 static WARM_GEN: AtomicU64 = AtomicU64::new(0);
+/// Photos shown or prepared since the app started: never evicted while it runs.
+static IN_USE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+fn in_use() -> MutexGuard<'static, HashSet<String>> {
+    IN_USE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Resolve the cache dir, allow the asset protocol to serve it, and trim it in
 /// the background. Called once at startup.
@@ -73,7 +81,7 @@ pub fn init(app: &AppHandle) {
         eprintln!("fotocull: cannot expose preview cache: {e}");
     }
     let _ = CACHE_DIR.set(dir.clone());
-    std::thread::spawn(move || prune(&dir, CACHE_MAX_BYTES));
+    std::thread::spawn(move || prune(&dir, CACHE_MAX_BYTES, &HashSet::new()));
 }
 
 fn cache_dir() -> Result<&'static Path, String> {
@@ -105,10 +113,16 @@ pub fn ensure(dir: &Path, hash: &str, source: &str) -> Result<PreviewInfo, Strin
     if !is_hash(hash) {
         return Err(format!("not a content hash: {hash}"));
     }
+    in_use().insert(hash.to_string());
     let (preview_path, thumb_path, info_path) = paths_for(dir, hash);
     if let Ok(text) = std::fs::read_to_string(&info_path) {
         if let Ok(info) = serde_json::from_str::<PreviewInfo>(&text) {
             if preview_path.exists() && thumb_path.exists() {
+                // Last use, for trimming the cache.
+                let _ = std::fs::File::options()
+                    .write(true)
+                    .open(&info_path)
+                    .and_then(|f| f.set_modified(SystemTime::now()));
                 return Ok(info);
             }
         }
@@ -257,31 +271,75 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| format!("cannot write cache: {e}"))
 }
 
-/// Delete the oldest cache files until the cache fits in `max_bytes`. Only
-/// touches files this module created.
-fn prune(dir: &Path, max_bytes: u64) {
-    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = walkdir::WalkDir::new(dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .filter_map(|e| {
-            let md = e.metadata().ok()?;
-            Some((md.modified().ok()?, md.len(), e.into_path()))
-        })
-        .collect();
-    let mut total: u64 = files.iter().map(|f| f.1).sum();
+/// Trim the cache to `max_bytes`, dropping the photos used longest ago first,
+/// all files of a photo together. Photos in `keep` stay.
+fn prune(dir: &Path, max_bytes: u64, keep: &HashSet<String>) {
+    let mut groups: HashMap<String, (SystemTime, u64, Vec<PathBuf>)> = HashMap::new();
+    for e in walkdir::WalkDir::new(dir).into_iter().filter_map(|e| e.ok()) {
+        if !e.file_type().is_file() {
+            continue;
+        }
+        let Ok(md) = e.metadata() else { continue };
+        let name = e.file_name().to_string_lossy().to_string();
+        let hash = name.split('.').next().unwrap_or_default().to_string();
+        let group = groups.entry(hash).or_insert((UNIX_EPOCH, 0, Vec::new()));
+        group.0 = group.0.max(md.modified().unwrap_or(UNIX_EPOCH));
+        group.1 += md.len();
+        group.2.push(e.into_path());
+    }
+    let mut total: u64 = groups.values().map(|g| g.1).sum();
     if total <= max_bytes {
         return;
     }
-    files.sort_by_key(|f| f.0);
-    for (_, len, path) in files {
+    let mut oldest: Vec<_> = groups.into_iter().filter(|(h, _)| !keep.contains(h)).collect();
+    oldest.sort_by_key(|(_, g)| g.0);
+    for (_, (_, len, files)) in oldest {
         if total <= max_bytes {
             break;
         }
-        if std::fs::remove_file(&path).is_ok() {
-            total = total.saturating_sub(len);
+        for f in files {
+            let _ = std::fs::remove_file(f);
         }
+        total = total.saturating_sub(len);
     }
+}
+
+fn dir_size(dir: &Path) -> u64 {
+    walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| m.len())
+        .sum()
+}
+
+/// Bytes the preview cache takes on disk.
+#[tauri::command]
+pub async fn cache_size() -> Result<u64, String> {
+    let dir = cache_dir()?;
+    tauri::async_runtime::spawn_blocking(move || dir_size(dir))
+        .await
+        .map_err(|e| format!("Cache task aborted: {e}"))
+}
+
+/// Empty the preview cache (the app offers it only when no photos are on
+/// screen). Previews are made again when needed.
+#[tauri::command]
+pub async fn clear_cache() -> Result<(), String> {
+    let dir = cache_dir()?;
+    WARM_GEN.fetch_add(1, Ordering::SeqCst);
+    in_use().clear();
+    tauri::async_runtime::spawn_blocking(move || {
+        let entries = std::fs::read_dir(dir).map_err(|e| format!("Cannot read cache: {e}"))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Cache task aborted: {e}"))?
 }
 
 /// Each request with `Err` if its file isn't one the scan found.
@@ -336,6 +394,10 @@ pub fn warm_previews(app: AppHandle, items: Vec<PreviewRequest>) -> Result<(), S
                 let _ = app.emit("preview://ready", run(dir, req));
             });
         });
+        if WARM_GEN.load(Ordering::SeqCst) == generation {
+            let keep = in_use().clone();
+            prune(dir, CACHE_MAX_BYTES, &keep);
+        }
     });
     Ok(())
 }
@@ -391,6 +453,32 @@ mod tests {
         let t = std::time::Instant::now();
         ensure(&dir, &"ab".repeat(32), &path).unwrap();
         println!("cached in {:?}", t.elapsed());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn prune_drops_least_recent_photos_whole_and_keeps_those_in_use() {
+        let dir = std::env::temp_dir().join(format!("fotocull-prune-{}", std::process::id()));
+        let shard = dir.join("ab");
+        std::fs::create_dir_all(&shard).unwrap();
+        let old = SystemTime::now() - std::time::Duration::from_secs(3600);
+        let write = |hash: &str, when: SystemTime| {
+            for ext in ["p.jpg", "t.jpg", "json"] {
+                let f = shard.join(format!("{hash}.{ext}"));
+                std::fs::write(&f, [0u8; 100]).unwrap();
+                std::fs::File::options().write(true).open(&f).unwrap().set_modified(when).unwrap();
+            }
+        };
+        write("aaa", old);
+        write("bbb", old - std::time::Duration::from_secs(60));
+        write("ccc", SystemTime::now());
+        // Room for two photos; "bbb" is oldest but in use, so "aaa" goes.
+        let keep = HashSet::from(["bbb".to_string()]);
+        prune(&dir, 600, &keep);
+        assert!(!shard.join("aaa.p.jpg").exists() && !shard.join("aaa.json").exists());
+        assert!(shard.join("bbb.t.jpg").exists());
+        assert!(shard.join("ccc.p.jpg").exists());
+        assert_eq!(dir_size(&dir), 600);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

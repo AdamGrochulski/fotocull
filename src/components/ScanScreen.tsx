@@ -2,6 +2,7 @@ import { useAppState } from "../state/appStore";
 import { baseName } from "../lib/paths";
 import { ShootReport } from "./ShootReport";
 import { JobProgress } from "./JobProgress";
+import { SettingsButton } from "./SettingsDialog";
 import type { Photo } from "../types/photo";
 import "./ScanScreen.css";
 
@@ -96,6 +97,7 @@ export function ScanScreen() {
               Start review →
             </button>
           )}
+          <SettingsButton />
         </div>
       </header>
 

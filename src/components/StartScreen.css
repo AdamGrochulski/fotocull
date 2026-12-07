@@ -124,3 +124,48 @@
   font-size: var(--fc-fs-md);
   padding: 0.75em 1.9em;
 }
+
+.start-screen__gear {
+  position: fixed;
+  top: var(--fc-s4);
+  right: var(--fc-s4);
+}
+
+.folder-card__recent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fc-s1) var(--fc-s2);
+  margin-top: var(--fc-s3);
+  padding-top: var(--fc-s3);
+  border-top: 1px solid var(--fc-line);
+}
+
+.folder-card__recent-label {
+  font-family: var(--fc-mono);
+  font-size: var(--fc-fs-xs);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fc-text-faint);
+  margin-right: var(--fc-s1);
+}
+
+.folder-card__recent-item {
+  max-width: 100%;
+  padding: 2px var(--fc-s2);
+  border: 1px solid var(--fc-line-hi);
+  border-radius: var(--fc-r-sm);
+  background: transparent;
+  color: var(--fc-text-muted);
+  font: inherit;
+  font-size: var(--fc-fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.folder-card__recent-item:hover {
+  color: var(--fc-text);
+  border-color: var(--fc-green-dim);
+}

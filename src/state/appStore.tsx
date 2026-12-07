@@ -26,6 +26,8 @@ import {
 import { cancelJob, isCancelled, newJobId } from "../lib/jobs";
 import { sanitizeName } from "../lib/names";
 import { warmPreviews } from "../lib/previews";
+import { withRecent } from "../lib/settingsStore";
+import { useSettings } from "./settings";
 import {
   diffDecisions,
   isEmptyDelta,
@@ -40,7 +42,6 @@ import { identityPath, type Photo } from "../types/photo";
 import type { Video } from "../types/video";
 import type { Decision, DecisionKind } from "../types/review";
 
-const SETTINGS_FILE = "settings.json";
 const KEY_SOURCE = "sourceDir";
 const KEY_DEST = "destDir";
 
@@ -88,6 +89,8 @@ interface AppState {
   loading: boolean;
   /** Open the dialog and pick a folder for the given role. */
   selectFolder: (role: FolderRole) => Promise<void>;
+  /** Use a folder without the picker (a recent one). */
+  chooseFolder: (role: FolderRole, path: string) => Promise<void>;
   /** Both folders selected and valid. */
   canProceed: boolean;
 
@@ -140,6 +143,8 @@ interface AppState {
   ) => void;
   /** Step back to the previous photo (to change a decision). */
   reviewPrev: () => void;
+  /** Next photo without deciding (arrows in "navigate" mode). */
+  reviewNext: () => void;
   /** Jump to a specific photo index (from the filmstrip). */
   goToReview: (index: number) => void;
   /** Return from review to the scan-result screen. */
@@ -271,7 +276,7 @@ function mergeReports(a: CopyReport | null, b: CopyReport): CopyReport {
 const AppContext = createContext<AppState | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [store, setStore] = useState<Store | null>(null);
+  const { store, settings, update: updateSettings } = useSettings();
   const [legacySessions, setLegacySessions] = useState<Store | null>(null);
   // The destination's session record lives in refs, not state: every change
   // builds on the latest value, so decisions made while a copy runs (or several
@@ -384,14 +389,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const s = await load(SETTINGS_FILE, { autoSave: true });
         const sess = await load(LEGACY_SESSIONS_FILE, { autoSave: false });
         if (cancelled) return;
-        setStore(s);
         setLegacySessions(sess);
 
-        const savedSource = (await s.get<string>(KEY_SOURCE)) ?? null;
-        const savedDest = (await s.get<string>(KEY_DEST)) ?? null;
+        // The settings provider renders the app once its store is loaded.
+        const savedSource = (await store?.get<string>(KEY_SOURCE)) ?? null;
+        const savedDest = (await store?.get<string>(KEY_DEST)) ?? null;
 
         if (savedSource) {
           setSourceDir(savedSource);
@@ -447,16 +451,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         : "Choose destination folder";
     const picked = await pickDirectory(title);
     if (!picked) return; // cancelled
+    await chooseFolder(role, picked);
+  }
 
-    const status = await checkDir(picked, role);
+  /** Use a folder (picked, or one of the recent ones). */
+  async function chooseFolder(role: FolderRole, path: string) {
+    const status = await checkDir(path, role);
     if (role === "source") {
-      setSourceDir(picked);
+      setSourceDir(path);
       setSourceStatus(status);
-      await store?.set(KEY_SOURCE, picked);
+      await store?.set(KEY_SOURCE, path);
     } else {
-      setDestDir(picked);
+      setDestDir(path);
       setDestStatus(status);
-      await store?.set(KEY_DEST, picked);
+      await store?.set(KEY_DEST, path);
     }
   }
 
@@ -530,6 +538,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function startScan() {
     if (!sourceDir || !destDir) return;
     await flushSession();
+    // Folders count as recent once they are used, not when picked by mistake.
+    updateSettings({
+      recentSources: withRecent(settings.recentSources, sourceDir),
+      recentDests: withRecent(settings.recentDests, destDir),
+    });
     scanCancelled.current = false;
     setCancelling(false);
     setPhase("scanning");
@@ -998,7 +1011,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       for (const i of indices) {
         const d = prev[i];
         next[i] = kind
-          ? { kind, includeArw: d?.includeArw ?? false, newName: d?.newName ?? "" }
+          ? { kind, includeArw: d?.includeArw ?? settings.defaultArw, newName: d?.newName ?? "" }
           : undefined;
       }
       return next;
@@ -1010,7 +1023,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const d = decisions[i];
         nextReviewed[hash] = {
           kind,
-          includeArw: d?.includeArw ?? false,
+          includeArw: d?.includeArw ?? settings.defaultArw,
           newName: d?.newName ?? "",
         };
       } else {
@@ -1131,6 +1144,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setReviewIndex((i) => nextReviewable(i, -1));
   }
 
+  /** The next photo without deciding this one. */
+  function reviewNext() {
+    setReviewIndex((i) => nextReviewable(i, 1));
+  }
+
   function goToReview(index: number) {
     setReviewIndex(Math.max(0, Math.min(index, photos.length)));
   }
@@ -1171,6 +1189,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     destStatus,
     loading,
     selectFolder,
+    chooseFolder,
     canProceed,
     phase,
     photos,
@@ -1195,6 +1214,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     decideCurrent,
     decideAt,
     reviewPrev,
+    reviewNext,
     goToReview,
     backToResult,
     mediaTab,

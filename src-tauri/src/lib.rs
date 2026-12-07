@@ -51,6 +51,8 @@ pub fn run() {
             index::index_media,
             preview::get_previews,
             preview::warm_previews,
+            preview::cache_size,
+            preview::clear_cache,
             copy::copy_media,
             session::session_open,
             session::session_put,

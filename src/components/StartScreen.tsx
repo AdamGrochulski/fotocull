@@ -2,6 +2,8 @@ import { useAppState, isSourceValid, isDestValid } from "../state/appStore";
 import { baseName } from "../lib/paths";
 import type { DirStatus, FolderRole } from "../types/fs";
 import { UpdateBanner } from "./UpdateBanner";
+import { SettingsButton } from "./SettingsDialog";
+import { useSettings } from "../state/settings";
 import "./StartScreen.css";
 
 /**
@@ -13,6 +15,9 @@ export function StartScreen() {
 
   return (
     <div className="start-screen">
+      <div className="start-screen__gear">
+        <SettingsButton />
+      </div>
       <header className="start-screen__brand">
         <h1 className="start-screen__title">fotocull</h1>
         <p className="start-screen__tagline">
@@ -46,8 +51,9 @@ export function StartScreen() {
 }
 
 function FolderCard({ role }: { role: FolderRole }) {
-  const { sourceDir, destDir, sourceStatus, destStatus, selectFolder } =
+  const { sourceDir, destDir, sourceStatus, destStatus, selectFolder, chooseFolder } =
     useAppState();
+  const { settings } = useSettings();
 
   const isSource = role === "source";
   const dir = isSource ? sourceDir : destDir;
@@ -55,6 +61,9 @@ function FolderCard({ role }: { role: FolderRole }) {
   const valid = isSource ? isSourceValid(status) : isDestValid(status);
   const label = isSource ? "Source folder (SD card)" : "Destination folder";
   const buttonLabel = dir ? "Change…" : "Choose…";
+  const recent = (isSource ? settings.recentSources : settings.recentDests).filter(
+    (p) => p !== dir,
+  );
 
   return (
     <div className={`folder-card ${dir ? (valid ? "is-valid" : "is-invalid") : ""}`}>
@@ -77,6 +86,22 @@ function FolderCard({ role }: { role: FolderRole }) {
         </>
       ) : (
         <div className="folder-card__empty">Not selected.</div>
+      )}
+
+      {recent.length > 0 && (
+        <div className="folder-card__recent">
+          <span className="folder-card__recent-label">Recent</span>
+          {recent.map((p) => (
+            <button
+              key={p}
+              className="folder-card__recent-item"
+              onClick={() => chooseFolder(role, p)}
+              title={p}
+            >
+              {baseName(p) || p}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

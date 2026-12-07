@@ -9,6 +9,8 @@ const NON_TEXT_INPUTS = new Set([
  */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
+  // An open dialog (settings) takes every key; the review behind it doesn't.
+  if (target.closest("dialog[open]")) return true;
   if (target.isContentEditable) return true;
   if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
   if (target instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(target.type);

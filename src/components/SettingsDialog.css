@@ -1,0 +1,68 @@
+.settings {
+  width: min(560px, calc(100vw - 2rem));
+  padding: 0;
+  border: 1px solid var(--fc-line-hi);
+  border-radius: 14px;
+  background: var(--fc-panel);
+  color: var(--fc-text);
+}
+
+.settings::backdrop {
+  background: rgba(5, 10, 8, 0.6);
+}
+
+.settings__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fc-s3);
+  padding: 1.25rem 1.5rem;
+}
+
+.settings__body h2 {
+  margin: 0;
+  font-size: var(--fc-fs-lg);
+}
+
+.settings__group {
+  margin: 0;
+  padding: var(--fc-s2) 0 0;
+  border: 0;
+  border-top: 1px solid var(--fc-line);
+}
+
+.settings__group legend {
+  padding: 0 0 var(--fc-s1);
+  color: var(--fc-text-muted);
+  font-size: var(--fc-fs-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.settings__choice {
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s2);
+  padding: var(--fc-s1) 0;
+  font-size: var(--fc-fs-sm);
+}
+
+.settings__number {
+  width: 4.5rem;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--fc-line-hi);
+  border-radius: 6px;
+  background: var(--fc-ground-2);
+  color: var(--fc-text);
+  font: inherit;
+}
+
+.settings__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.settings-gear {
+  padding-inline: 0.6rem;
+  font-size: 1.05rem;
+  line-height: 1;
+}

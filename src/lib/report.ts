@@ -61,6 +61,7 @@ export function shutterLabel(s: number): string {
 export function shootReport(
   photos: Photo[],
   preview: (hash?: string) => PreviewInfo | undefined,
+  burstGapMs?: number,
 ): ShootReport {
   const withExif = photos.filter((p) => p.meta?.exposureS || p.meta?.isoValue);
   const times = withExif.map((p) => p.meta?.exposureS).filter((x): x is number => !!x);
@@ -87,7 +88,7 @@ export function shootReport(
     })
     .sort((a, b) => b.count - a.count);
 
-  const groups = burstGroups(photos).filter((g) => g.length > 1);
+  const groups = burstGroups(photos, burstGapMs).filter((g) => g.length > 1);
   let analysed = 0;
   let overexposed = 0;
   let underexposed = 0;

@@ -8,6 +8,7 @@ import {
 import { useAppState, COMPARE_MAX } from "../state/appStore";
 import { sanitizeName } from "../lib/names";
 import { isTypingTarget } from "../lib/keys";
+import { useSettings } from "../state/settings";
 import {
   assetUrl,
   exposureLabel,
@@ -22,6 +23,7 @@ import { previewFrames, thumbFrames } from "../lib/frames";
 import { PhotoViewer, type PhotoViewerHandle } from "./PhotoViewer";
 import { GridView } from "./GridView";
 import { JobProgress } from "./JobProgress";
+import { SettingsButton } from "./SettingsDialog";
 import type { MediaMeta, Photo } from "../types/photo";
 import "./ReviewScreen.css";
 
@@ -29,9 +31,6 @@ import "./ReviewScreen.css";
  * decoded in advance, so moving through them is a redraw, not a load. */
 const PREFETCH_AHEAD = 6;
 const PREFETCH_BEHIND = 3;
-
-/** Zoom lock survives leaving and re-entering the single view. */
-let zoomLockPref = false;
 
 /**
  * Keep the photo at `index` and its neighbours ready: previews generated (the
@@ -105,6 +104,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
     nameSuggestions,
     decideCurrent,
     reviewPrev,
+    reviewNext,
     backToResult,
     reviewMode,
     compareSet,
@@ -133,9 +133,12 @@ function ReviewCard({ photo }: { photo: Photo }) {
   const hasArw = !!photo.arwPath;
   const hasJpg = !!photo.jpgPath;
 
-  const [includeArw, setIncludeArw] = useState(existing?.includeArw ?? false);
+  const { settings, updateView } = useSettings();
+  const arwDefault = settings.defaultArw && hasArw;
+  const [includeArw, setIncludeArw] = useState(existing?.includeArw ?? arwDefault);
   const [newName, setNewName] = useState(existing?.newName ?? "");
-  const [zoomLock, setZoomLock] = useState(zoomLockPref);
+  const zoomLock = settings.view.zoomLock;
+  const navArrows = settings.arrowKeys === "navigate";
   const preview = usePreview(photo.hash);
   const previewError = usePreviewError(photo.hash);
   useNeighbourPrefetch(photos, reviewIndex);
@@ -145,12 +148,12 @@ function ReviewCard({ photo }: { photo: Photo }) {
   );
 
   function toggleZoomLock() {
-    setZoomLock((v) => (zoomLockPref = !v));
+    updateView({ zoomLock: !zoomLock });
   }
 
   // Sync inputs when the photo changes (also when stepping back to an edited one).
   useEffect(() => {
-    setIncludeArw(existing?.includeArw ?? false);
+    setIncludeArw(existing?.includeArw ?? arwDefault);
     setNewName(existing?.newName ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewIndex]);
@@ -171,6 +174,8 @@ function ReviewCard({ photo }: { photo: Photo }) {
   const actions = useRef({
     accept,
     reject,
+    right: () => {},
+    left: () => {},
     toggleArw: () => {},
     compare: () => {},
     escape: () => {},
@@ -180,6 +185,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
   actions.current = {
     accept,
     reject,
+    // Arrows decide, or with the "navigate" setting only move.
+    right: navArrows ? reviewNext : accept,
+    left: navArrows ? reviewPrev : reject,
     toggleArw: () =>
       earlierStatus === "noRaw"
         ? toggleAddRaw([reviewIndex])
@@ -207,13 +215,19 @@ function ReviewCard({ photo }: { photo: Photo }) {
       }
       switch (e.key) {
         case "ArrowRight":
+          e.preventDefault();
+          actions.current.right();
+          break;
+        case "ArrowLeft":
+          e.preventDefault();
+          actions.current.left();
+          break;
         case " ": // Space
         case "a":
         case "A":
           e.preventDefault();
           actions.current.accept();
           break;
-        case "ArrowLeft":
         case "x":
         case "X":
         case "Delete":
@@ -330,6 +344,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
           >
             Undo
           </button>
+          <SettingsButton />
         </span>
       </header>
 
@@ -461,10 +476,18 @@ function ReviewCard({ photo }: { photo: Photo }) {
         )}
         {!selecting && !copyStatus && !earlierStatus && (
           <>
-            <button className="fc-btn fc-btn--reject review-btn" onClick={reject} title="Reject (← or X)">
+            <button
+              className="fc-btn fc-btn--reject review-btn"
+              onClick={reject}
+              title={navArrows ? "Reject (X)" : "Reject (← or X)"}
+            >
               ← Reject
             </button>
-            <button className="fc-btn fc-btn--primary review-btn" onClick={accept} title="Accept (→, A or Space)">
+            <button
+              className="fc-btn fc-btn--primary review-btn"
+              onClick={accept}
+              title={navArrows ? "Accept (A or Space)" : "Accept (→, A or Space)"}
+            >
               Accept →
             </button>
           </>
@@ -473,8 +496,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
 
       <KeyLegend
         primary={[
-          [["←", "X"], "reject"],
-          [["→", "A"], "accept"],
+          [navArrows ? ["X"] : ["←", "X"], "reject"],
+          [navArrows ? ["A"] : ["→", "A"], "accept"],
+          ...(navArrows ? [[["←", "→"], "move"] as KeyHint] : []),
           [["U"], "undo"],
           [["G"], "grid"],
           [["1"], "100%"],
@@ -897,13 +921,11 @@ function ExifReadout({ exif }: { exif?: MediaMeta | null }) {
 /** Side-by-side compare grid. Each cell is a full mini-inspector (zoom/pan/
  * peaking) with its own ARW toggle, rename and accept/reject. Decisions apply to
  * that specific frame and don't advance the main review. */
-/** Synced zoom in compare survives reopening it. */
-let compareSyncPref = true;
-
 function CompareView() {
   const { compareSet, cancelCompare, finishCompare } = useAppState();
   const indices = [...compareSet].sort((a, b) => a - b);
-  const [sync, setSync] = useState(compareSyncPref);
+  const { settings, updateView } = useSettings();
+  const sync = settings.view.compareSync;
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -927,7 +949,7 @@ function CompareView() {
           <input
             type="checkbox"
             checked={sync}
-            onChange={(e) => setSync((compareSyncPref = e.currentTarget.checked))}
+            onChange={(e) => updateView({ compareSync: e.currentTarget.checked })}
           />
           <span>Sync zoom</span>
         </label>
@@ -951,8 +973,9 @@ function CompareCell({ index, sync }: { index: number; sync: boolean }) {
   const hasArw = !!photo?.arwPath;
   const hasJpg = !!photo?.jpgPath;
   const existing = decisions[index];
+  const { settings } = useSettings();
 
-  const [includeArw, setIncludeArw] = useState(existing?.includeArw ?? false);
+  const [includeArw, setIncludeArw] = useState(existing?.includeArw ?? (settings.defaultArw && hasArw));
   const [newName, setNewName] = useState(existing?.newName ?? "");
   const preview = usePreview(photo?.hash);
   const previewError = usePreviewError(photo?.hash);

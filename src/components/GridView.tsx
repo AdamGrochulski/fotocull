@@ -8,6 +8,8 @@ import {
 import { burstGroups } from "../lib/bursts";
 import { isTypingTarget } from "../lib/keys";
 import { JobProgress } from "./JobProgress";
+import { SettingsButton } from "./SettingsDialog";
+import { useSettings } from "../state/settings";
 import { assetUrl, requestPreviews, usePreview } from "../lib/previews";
 import { VERY_SLOW_SHUTTER_S, shutterLabel } from "../lib/report";
 import type { Decision } from "../types/review";
@@ -40,8 +42,8 @@ const CAPTION = 24;
 /** Rows rendered above and below the viewport. */
 const OVERSCAN = 2;
 
-/** Persist view options while the review screen remounts. */
-const prefs: { filter: Filter; stack: boolean } = { filter: "all", stack: true };
+/** The filter survives the review screen remounting, not a restart. */
+const prefs: { filter: Filter } = { filter: "all" };
 
 /**
  * Grid of every photo, for an overview and bulk decisions. Bursts (frames shot
@@ -73,15 +75,17 @@ export function GridView() {
   } = useAppState();
 
   const [filter, setFilter] = useState<Filter>(prefs.filter);
-  const [stack, setStack] = useState(prefs.stack);
+  const { settings, updateView } = useSettings();
+  const stack = settings.view.gridStack;
+  const setStack = (on: boolean) => updateView({ gridStack: on });
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   const [focus, setFocus] = useState(() => Math.min(reviewIndex, photos.length - 1));
   const [selected, setSelected] = useState<Set<number>>(() => new Set([focus]));
   const anchor = useRef(focus);
   prefs.filter = filter;
-  prefs.stack = stack;
 
-  const groups = useMemo(() => burstGroups(photos), [photos]);
+  const gapMs = settings.burstGapSec * 1000;
+  const groups = useMemo(() => burstGroups(photos, gapMs), [photos, gapMs]);
   const statuses = useMemo(
     () =>
       photos.map((p): Status | undefined => {
@@ -390,11 +394,15 @@ export function GridView() {
             Add RAW to {selCount}
           </button>
         )}
-        <label className="review-toggle grid-stack-toggle" title="Group frames shot within 2 s (S on one burst)">
+        <label
+          className="review-toggle grid-stack-toggle"
+          title={`Group frames shot within ${settings.burstGapSec} s (S on one burst)`}
+        >
           <input type="checkbox" checked={stack} onChange={(e) => setStack(e.currentTarget.checked)} />
           <span>Stack bursts</span>
         </label>
         <span className="grid-top__right">
+          <SettingsButton />
           <button className="fc-btn" onClick={() => showSingle(focus)} title="Single photo (G / Enter)">
             Single view
           </button>

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { getPreview, usePreviewsVersion } from "../lib/previews";
 import { shootReport, shutterLabel } from "../lib/report";
+import { useSettings } from "../state/settings";
 import type { Photo } from "../types/photo";
 import "./ShootReport.css";
 
@@ -14,8 +15,9 @@ const MIN_PHOTOS = 10;
  */
 export function ShootReport({ photos }: { photos: Photo[] }) {
   const version = usePreviewsVersion();
+  const gapMs = useSettings().settings.burstGapSec * 1000;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const r = useMemo(() => shootReport(photos, getPreview), [photos, version]);
+  const r = useMemo(() => shootReport(photos, getPreview, gapMs), [photos, version, gapMs]);
   if (r.measured < MIN_PHOTOS) return null;
   const pct = (k: number) => Math.round((k / r.measured) * 100);
 

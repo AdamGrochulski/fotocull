@@ -1,4 +1,6 @@
 import { AppProvider, useAppState } from "./state/appStore";
+import { SettingsProvider } from "./state/settings";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { StartScreen } from "./components/StartScreen";
 import { ScanScreen } from "./components/ScanScreen";
 import { ReviewScreen } from "./components/ReviewScreen";
@@ -50,10 +52,13 @@ function Router() {
 
 function App() {
   return (
-    <AppProvider>
-      <Router />
-      <SaveWarning />
-    </AppProvider>
+    <SettingsProvider>
+      <AppProvider>
+        <Router />
+        <SaveWarning />
+        <SettingsDialog />
+      </AppProvider>
+    </SettingsProvider>
   );
 }
 

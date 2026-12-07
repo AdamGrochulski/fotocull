@@ -1,5 +1,6 @@
 import { useAppState } from "../state/appStore";
 import { openDestFolder } from "../lib/fs";
+import { SettingsButton } from "./SettingsDialog";
 import "./SummaryScreen.css";
 
 export function SummaryScreen() {
@@ -83,6 +84,7 @@ export function SummaryScreen() {
         <button className="fc-btn fc-btn--primary" onClick={resetToSetup}>
           New session
         </button>
+        <SettingsButton />
       </div>
 
       <p className="summary-note">

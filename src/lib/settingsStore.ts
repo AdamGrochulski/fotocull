@@ -1,0 +1,109 @@
+/** App settings: one versioned object under `settings` in `settings.json`,
+ * next to the last-used folders. Anything missing or invalid falls back to
+ * its default, so an older or hand-edited file always loads. */
+
+export type Language = "auto" | "en" | "pl";
+/** Arrow keys decide (accept/reject, Tinder style) or only move. */
+export type ArrowKeys = "decide" | "navigate";
+
+export interface ViewPrefs {
+  /** Grid stacks bursts into one cell. */
+  gridStack: boolean;
+  /** Zoom and position carry over to the next photo. */
+  zoomLock: boolean;
+  /** Compare cells zoom and pan together. */
+  compareSync: boolean;
+  /** Histogram panel over the photo. */
+  histogram: boolean;
+}
+
+export interface Settings {
+  version: 1;
+  language: Language;
+  /** New decisions copy the ARW too. */
+  defaultArw: boolean;
+  /** Frames shot at most this many seconds apart form a burst. */
+  burstGapSec: number;
+  arrowKeys: ArrowKeys;
+  /** Moving on within a burst carries the name and ARW choice over as a draft. */
+  carryInBurst: boolean;
+  recentSources: string[];
+  recentDests: string[];
+  view: ViewPrefs;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  version: 1,
+  language: "auto",
+  defaultArw: false,
+  burstGapSec: 2,
+  arrowKeys: "decide",
+  carryInBurst: true,
+  recentSources: [],
+  recentDests: [],
+  view: { gridStack: true, zoomLock: false, compareSync: true, histogram: false },
+};
+
+export const RECENT_MAX = 5;
+export const BURST_GAP_MIN = 0.5;
+export const BURST_GAP_MAX = 10;
+
+export const SETTINGS_FILE = "settings.json";
+export const SETTINGS_KEY = "settings";
+
+type Raw = Record<string, unknown>;
+
+function pick<T>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback;
+}
+
+function bool(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function paths(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((p): p is string => typeof p === "string" && p.length > 0).slice(0, RECENT_MAX);
+}
+
+/** A settings object from whatever the file held. */
+export function normalizeSettings(raw: unknown): Settings {
+  const r: Raw = raw && typeof raw === "object" ? (raw as Raw) : {};
+  const v: Raw = r.view && typeof r.view === "object" ? (r.view as Raw) : {};
+  const d = DEFAULT_SETTINGS;
+  const gap = typeof r.burstGapSec === "number" && Number.isFinite(r.burstGapSec) ? r.burstGapSec : d.burstGapSec;
+  return {
+    version: 1,
+    language: pick(r.language, ["auto", "en", "pl"] as const, d.language),
+    defaultArw: bool(r.defaultArw, d.defaultArw),
+    burstGapSec: Math.min(BURST_GAP_MAX, Math.max(BURST_GAP_MIN, gap)),
+    arrowKeys: pick(r.arrowKeys, ["decide", "navigate"] as const, d.arrowKeys),
+    carryInBurst: bool(r.carryInBurst, d.carryInBurst),
+    recentSources: paths(r.recentSources),
+    recentDests: paths(r.recentDests),
+    view: {
+      gridStack: bool(v.gridStack, d.view.gridStack),
+      zoomLock: bool(v.zoomLock, d.view.zoomLock),
+      compareSync: bool(v.compareSync, d.view.compareSync),
+      histogram: bool(v.histogram, d.view.histogram),
+    },
+  };
+}
+
+/** `path` first, then the others, at most `RECENT_MAX`. */
+export function withRecent(list: string[], path: string): string[] {
+  return [path, ...list.filter((p) => p !== path)].slice(0, RECENT_MAX);
+}
+
+/** "1.4 GB", "320 MB", "12 KB". */
+export function formatBytes(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  const digits = unit >= 3 && value < 10 ? 1 : 0;
+  return `${value.toFixed(digits)} ${units[unit]}`;
+}
