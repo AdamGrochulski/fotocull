@@ -34,17 +34,22 @@
   padding: var(--fc-s6);
 }
 
-/* Floating control bar, bottom-centre. */
+/* Floating control bar, bottom-centre. In a narrow compare cell it wraps
+ * onto a second row instead of running past the photo. */
 .pv-toolbar {
   position: absolute;
   bottom: var(--fc-s3);
-  left: 50%;
-  transform: translateX(-50%);
+  left: var(--fc-s2);
+  right: var(--fc-s2);
+  width: fit-content;
+  margin: 0 auto;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: var(--fc-s2);
   padding: 6px 8px;
-  border-radius: 999px;
+  border-radius: 20px;
   background: color-mix(in srgb, var(--fc-panel) 82%, transparent);
   border: 1px solid var(--fc-line-hi);
   backdrop-filter: blur(8px);

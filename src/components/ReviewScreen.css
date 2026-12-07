@@ -228,6 +228,13 @@
 .compare-cell__stage .review-noimg {
   flex: 1;
 }
+/* Cells are narrow: a tighter toolbar keeps it on one row with two photos. */
+.compare-cell__stage .pv-toolbar {
+  gap: var(--fc-s1);
+}
+.compare-cell__stage .pv-tool {
+  padding-inline: 6px;
+}
 .compare-cell__bar {
   display: flex;
   align-items: center;
