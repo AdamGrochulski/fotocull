@@ -7,6 +7,7 @@ export const SLOW_SHUTTER_S = 1 / 60;
 export const VERY_SLOW_SHUTTER_S = 1 / 30;
 
 export interface LensUse {
+  /** Lens name, or the camera model; empty when neither is known. */
   lens: string;
   count: number;
   /** Widest aperture the lens can do, from its name ("F1.8"), if stated. */
@@ -15,11 +16,45 @@ export interface LensUse {
   medianF?: number;
 }
 
-export interface Tip {
-  /** Short headline, then the reason with numbers. */
-  title: string;
-  detail: string;
-}
+/** Advice for the next shoot, as a code with the numbers behind it; the UI
+ * turns it into a headline and a reason in the chosen language. */
+export type Tip =
+  | {
+      /** Many frames sit at the top ISO and are slow: raise the limit. */
+      code: "isoLimit";
+      isoMax: number;
+      /** Frames at `isoMax`, and their share of the timed ones (%). */
+      count: number;
+      pct: number;
+      /** Of those, slower than 1/60 s. */
+      slow: number;
+    }
+  | {
+      /** Many frames slower than 1/30 s. */
+      code: "motionBlur";
+      count: number;
+      pct: number;
+      /** Longest shutter time, in seconds. */
+      slowest: number;
+    }
+  | {
+      /** A fast lens used stopped down while the shutter got slow. */
+      code: "openLens";
+      lens: string;
+      maxAperture: number;
+      medianF: number;
+      /** Light given away, in stops. */
+      stops: number;
+      /** Of the lens's `count` frames, slower than 1/60 s. */
+      slow: number;
+      count: number;
+    }
+  | {
+      /** Many analysed previews are blown out. */
+      code: "clipping";
+      overexposed: number;
+      analysed: number;
+    };
 
 export interface ShootReport {
   /** Photos with usable EXIF. */
@@ -73,7 +108,7 @@ export function shootReport(
 
   const byLens = new Map<string, Photo[]>();
   for (const p of withExif) {
-    const lens = p.meta?.lens || p.meta?.model || "Unknown lens";
+    const lens = p.meta?.lens || p.meta?.model || "";
     byLens.set(lens, [...(byLens.get(lens) ?? []), p]);
   }
   const lenses: LensUse[] = [...byLens.entries()]
@@ -111,22 +146,15 @@ export function shootReport(
   ).length;
   if (isoMax && atIsoMaxPhotos.length >= Math.max(5, n * 0.2) && slowAtMax >= atIsoMaxPhotos.length * 0.4) {
     tips.push({
-      title: `Raise the Auto ISO limit above ${isoMax}`,
-      detail:
-        `${atIsoMaxPhotos.length} photos (${pct(atIsoMaxPhotos.length)}%) sit exactly at ISO ${isoMax}, ` +
-        `and ${slowAtMax} of them are slower than 1/60 s: the camera ran out of ISO and lengthened ` +
-        `the shutter instead. A limit of 3200-6400 keeps faces sharp; the extra noise is fine online.`,
+      code: "isoLimit",
+      isoMax,
+      count: atIsoMaxPhotos.length,
+      pct: pct(atIsoMaxPhotos.length),
+      slow: slowAtMax,
     });
   }
   if (verySlow >= Math.max(3, n * 0.05)) {
-    const slowest = Math.max(...times);
-    tips.push({
-      title: "Watch for motion blur",
-      detail:
-        `${verySlow} photos (${pct(verySlow)}%) were shot slower than 1/30 s, down to ${shutterLabel(slowest)}. ` +
-        `Stabilisation steadies the camera, not the people. For moving subjects use 1/125 s ` +
-        `(shutter priority, S) and let ISO rise.`,
-    });
+    tips.push({ code: "motionBlur", count: verySlow, pct: pct(verySlow), slowest: Math.max(...times) });
   }
   for (const l of lenses) {
     if (!l.maxAperture || !l.medianF || l.count < 10) continue;
@@ -136,21 +164,18 @@ export function shootReport(
     ).length;
     if (stops >= 1.5 && lensSlow >= l.count * 0.25) {
       tips.push({
-        title: `Open up the ${l.lens}`,
-        detail:
-          `It can do f/${l.maxAperture} but was used around f/${l.medianF.toFixed(1)} ` +
-          `(${stops.toFixed(1)} stops less light) while ${lensSlow} of its ${l.count} photos ` +
-          `were slower than 1/60 s. Indoors, f/${l.maxAperture}-2.8 buys a faster shutter.`,
+        code: "openLens",
+        lens: l.lens,
+        maxAperture: l.maxAperture,
+        medianF: l.medianF,
+        stops,
+        slow: lensSlow,
+        count: l.count,
       });
     }
   }
   if (analysed >= 10 && overexposed >= Math.max(3, analysed * 0.1)) {
-    tips.push({
-      title: "Highlights are clipping",
-      detail:
-        `${overexposed} of ${analysed} photos have over 5% blown-out pixels. Try -0.7 EV ` +
-        `exposure compensation against bright screens and windows, or turn on zebras.`,
-    });
+    tips.push({ code: "clipping", overexposed, analysed });
   }
 
   return {

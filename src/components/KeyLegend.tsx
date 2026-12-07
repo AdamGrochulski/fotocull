@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isTypingTarget, keyLabel, runKeymap, type Binding } from "../lib/keys";
+import { useT } from "../i18n";
 
 /** Listen to the keyboard with a view's keymap. The latest bindings are used,
  * so handlers never go stale; one listener for the life of the view. */
@@ -30,6 +31,7 @@ export function KeyLegend({
   /** Shown before the keys (the grid's selection count). */
   lead?: ReactNode;
 }) {
+  const t = useT();
   const [all, setAll] = useState(showAllKeysPref);
   const toggle = () => setAll((v) => (showAllKeysPref = !v));
   useEffect(() => {
@@ -59,13 +61,13 @@ export function KeyLegend({
     );
   };
   return (
-    <div className={className} aria-label="Keyboard shortcuts">
+    <div className={className} aria-label={t.common.keys.title}>
       {lead}
       {main.map(hint)}
       {all && more.map(hint)}
       {more.length > 0 && (
-        <button className="review-keys__more" onClick={toggle} title="All shortcuts (?)">
-          {all ? "less" : "? more"}
+        <button className="review-keys__more" onClick={toggle} title={t.common.keys.moreTitle}>
+          {all ? t.common.keys.less : t.common.keys.more}
         </button>
       )}
     </div>

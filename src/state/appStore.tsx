@@ -28,6 +28,7 @@ import { sanitizeName } from "../lib/names";
 import { warmPreviews } from "../lib/previews";
 import { withRecent } from "../lib/settingsStore";
 import { useSettings } from "./settings";
+import { useT } from "../i18n";
 import {
   diffDecisions,
   isEmptyDelta,
@@ -302,6 +303,10 @@ const AppContext = createContext<AppState | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const { store, settings, update: updateSettings } = useSettings();
+  // The close handler is registered once; it reads the latest texts here.
+  const t = useT();
+  const quitTexts = useRef(t.screens.quit);
+  quitTexts.current = t.screens.quit;
   const [legacySessions, setLegacySessions] = useState<Store | null>(null);
   // The destination's session record lives in refs, not state: every change
   // builds on the latest value, so decisions made while a copy runs (or several
@@ -465,10 +470,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await Promise.race([flushSession(), new Promise((r) => setTimeout(r, 3000))]);
         return;
       }
-      const quit = await ask(
-        "A copy is still running. Quit anyway? It stops now, and photos not copied yet stay accepted for next time.",
-        { title: "fotocull", kind: "warning", okLabel: "Quit", cancelLabel: "Keep copying" },
-      );
+      const texts = quitTexts.current;
+      const quit = await ask(texts.message, {
+        title: "fotocull",
+        kind: "warning",
+        okLabel: texts.quit,
+        cancelLabel: texts.keepCopying,
+      });
       if (!quit) {
         event.preventDefault();
         return;
@@ -488,8 +496,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function selectFolder(role: FolderRole) {
     const title =
       role === "source"
-        ? "Choose source card / folder"
-        : "Choose destination folder";
+        ? t.screens.start.pickSource
+        : t.screens.start.pickDest;
     const picked = await pickDirectory(title);
     if (!picked) return; // cancelled
     await chooseFolder(role, picked);

@@ -53,7 +53,6 @@
   color: var(--fc-text-muted);
   font-family: var(--fc-sans);
   font-size: var(--fc-fs-xs);
-  text-transform: capitalize;
   padding: 4px 10px;
   border-radius: var(--fc-r-pill);
   cursor: pointer;

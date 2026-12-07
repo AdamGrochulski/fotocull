@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { getPreview, usePreviewsVersion } from "../lib/previews";
-import { shootReport, shutterLabel } from "../lib/report";
+import { shootReport, shutterLabel, type Tip } from "../lib/report";
 import { useSettings } from "../state/settings";
+import { useT, type Dict } from "../i18n";
 import type { Photo } from "../types/photo";
 import "./ShootReport.css";
 
@@ -14,6 +15,8 @@ const MIN_PHOTOS = 10;
  * previews; nothing here is a verdict on single photos.
  */
 export function ShootReport({ photos }: { photos: Photo[] }) {
+  const t = useT();
+  const tr = t.screens.report;
   const version = usePreviewsVersion();
   const gapMs = useSettings().settings.burstGapSec * 1000;
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -22,34 +25,34 @@ export function ShootReport({ photos }: { photos: Photo[] }) {
   const pct = (k: number) => Math.round((k / r.measured) * 100);
 
   return (
-    <section className="report" aria-label="Shoot report">
+    <section className="report" aria-label={tr.title}>
       <header className="report-head">
-        <h3>Shoot report</h3>
-        <span className="report-head__sub">from the EXIF of {r.measured} photos</span>
+        <h3>{tr.title}</h3>
+        <span className="report-head__sub">{tr.fromExif(r.measured)}</span>
       </header>
 
       <div className="report-figures">
         <Figure
           value={`${pct(r.slow)}%`}
-          label="slower than 1/60 s"
+          label={tr.slower}
           warn={r.slow > r.measured * 0.25}
-          note={r.slowest ? `slowest ${shutterLabel(r.slowest)}` : undefined}
+          note={r.slowest ? tr.slowest(shutterLabel(r.slowest)) : undefined}
         />
         <Figure
-          value={r.isoMax ? `ISO ${r.isoMax}` : "n/a"}
-          label="highest ISO"
-          note={r.isoMax ? `${r.atIsoMax} photos at it` : undefined}
+          value={r.isoMax ? `ISO ${r.isoMax}` : tr.notAvailable}
+          label={tr.highestIso}
+          note={r.isoMax ? tr.atIsoMax(r.atIsoMax) : undefined}
         />
         <Figure
           value={String(r.bursts)}
-          label="bursts"
-          note={`${r.framesInBursts} frames in them`}
+          label={tr.bursts(r.bursts)}
+          note={tr.framesInBursts(r.framesInBursts)}
         />
         <Figure
           value={r.analysed ? String(r.overexposed) : "…"}
-          label="overexposed"
+          label={tr.overexposed(r.overexposed)}
           warn={r.analysed > 0 && r.overexposed > r.analysed * 0.1}
-          note={r.analysed < photos.length ? `${r.analysed}/${photos.length} checked` : "all checked"}
+          note={r.analysed < photos.length ? tr.checked(r.analysed, photos.length) : tr.allChecked}
         />
       </div>
 
@@ -57,12 +60,12 @@ export function ShootReport({ photos }: { photos: Photo[] }) {
         <ul className="report-lenses">
           {r.lenses.map((l) => (
             <li key={l.lens}>
-              <span className="report-lenses__name">{l.lens}</span>
-              <span>{l.count} photos</span>
+              <span className="report-lenses__name">{l.lens || tr.unknownLens}</span>
+              <span>{t.common.photos(l.count)}</span>
               {l.medianF && (
                 <span>
-                  mostly f/{l.medianF.toFixed(1)}
-                  {l.maxAperture ? ` (opens to f/${l.maxAperture})` : ""}
+                  {tr.mostly(l.medianF.toFixed(1))}
+                  {l.maxAperture ? ` (${tr.opensTo(l.maxAperture)})` : ""}
                 </span>
               )}
             </li>
@@ -72,17 +75,46 @@ export function ShootReport({ photos }: { photos: Photo[] }) {
 
       {r.tips.length > 0 ? (
         <ul className="report-tips">
-          {r.tips.map((t) => (
-            <li key={t.title}>
-              <strong>{t.title}.</strong> {t.detail}
-            </li>
-          ))}
+          {r.tips.map((tip) => {
+            const { title, detail } = tipText(tr.tips, tip);
+            return (
+              <li key={tip.code === "openLens" ? `${tip.code}:${tip.lens}` : tip.code}>
+                <strong>{title}.</strong> {detail}
+              </li>
+            );
+          })}
         </ul>
       ) : (
-        <p className="report-ok">Exposure looks under control for this shoot.</p>
+        <p className="report-ok">{tr.allGood}</p>
       )}
     </section>
   );
+}
+
+/** A tip's headline and reason in the chosen language. */
+function tipText(d: Dict["screens"]["report"]["tips"], tip: Tip): { title: string; detail: string } {
+  switch (tip.code) {
+    case "isoLimit":
+      return {
+        title: d.isoLimit.title(tip.isoMax),
+        detail: d.isoLimit.detail(tip.count, tip.pct, tip.isoMax, tip.slow),
+      };
+    case "motionBlur":
+      return {
+        title: d.motionBlur.title(),
+        detail: d.motionBlur.detail(tip.count, tip.pct, shutterLabel(tip.slowest)),
+      };
+    case "openLens":
+      return {
+        title: d.openLens.title(tip.lens),
+        detail: d.openLens.detail(tip.maxAperture, tip.medianF, tip.stops, tip.slow, tip.count),
+      };
+    case "clipping":
+      return {
+        title: d.clipping.title(),
+        detail: d.clipping.detail(tip.overexposed, tip.analysed),
+      };
+  }
 }
 
 function Figure({

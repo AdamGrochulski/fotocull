@@ -367,7 +367,6 @@
   border-radius: 999px;
   border: 1px solid var(--fc-line-hi);
   color: var(--fc-text-muted);
-  text-transform: capitalize;
   cursor: default;
 }
 .review-metric em {

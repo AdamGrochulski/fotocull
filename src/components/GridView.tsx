@@ -16,6 +16,7 @@ import { SettingsButton } from "./SettingsDialog";
 import { useSettings } from "../state/settings";
 import { assetUrl, requestPreviews, usePreview } from "../lib/previews";
 import { VERY_SLOW_SHUTTER_S, shutterLabel } from "../lib/report";
+import { useT } from "../i18n";
 import type { Decision } from "../types/review";
 import type { Photo } from "../types/photo";
 import "./GridView.css";
@@ -56,6 +57,8 @@ const prefs: { filter: Filter } = { filter: "all" };
  * Only the rows on screen are rendered, so thousands of photos scroll smoothly.
  */
 export function GridView() {
+  const t = useT();
+  const tg = t.grid;
   const {
     photos,
     decisions,
@@ -169,8 +172,8 @@ export function GridView() {
       const p = photos[index];
       return p?.hash && p.jpgPath ? [{ hash: p.hash, path: p.jpgPath }] : [];
     });
-    const t = window.setTimeout(() => void requestPreviews(reqs), 60);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => void requestPreviews(reqs), 60);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firstRow, lastRow, items, photos]);
 
@@ -277,16 +280,16 @@ export function GridView() {
   // Moving may auto-repeat; verdicts may not (a held key would sweep).
   // Ctrl+C is the system's (copy), not compare.
   const keymap: Binding[] = [
-    { keys: ["A"], run: () => decideMany(targets(), "accept"), hint: { label: "keep" } },
-    { keys: ["X", "Delete"], run: () => decideMany(targets(), "reject"), hint: { label: "reject", keys: ["X"] } },
+    { keys: ["A"], run: () => decideMany(targets(), "accept"), hint: { label: tg.keys.keep } },
+    { keys: ["X", "Delete"], run: () => decideMany(targets(), "reject"), hint: { label: tg.keys.reject, keys: ["X"] } },
     {
       keys: ["0"],
       run: () => decideMany(targets(), null),
-      hint: { label: filter === "rejectedEarlier" ? "restore" : "clear" },
+      hint: { label: filter === "rejectedEarlier" ? tg.keys.restore : tg.keys.clear },
     },
-    { keys: ["R"], run: () => toggleArwMany(targets()), hint: { label: filter === "noRaw" ? "add RAW" : "ARW" } },
-    { keys: ["N"], run: () => (selCount ? setNaming(true) : false), hint: { label: "name" } },
-    { keys: ["U", "Backspace", "Mod+Z"], run: undoHere, hint: { label: "undo", keys: ["U"] } },
+    { keys: ["R"], run: () => toggleArwMany(targets()), hint: { label: filter === "noRaw" ? tg.keys.addRaw : "ARW" } },
+    { keys: ["N"], run: () => (selCount ? setNaming(true) : false), hint: { label: tg.keys.name } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: undoHere, hint: { label: tg.keys.undo, keys: ["U"] } },
     {
       keys: ["C"],
       run: () => {
@@ -294,7 +297,7 @@ export function GridView() {
         if (selected.size <= 1 && head?.stack) compareIndices(head.stack.slice(0, COMPARE_MAX));
         else compareSelection();
       },
-      hint: { label: "compare" },
+      hint: { label: tg.keys.compare },
     },
     {
       keys: ["S"],
@@ -304,17 +307,17 @@ export function GridView() {
         if (!group || group.length < 2) return false;
         toggleStack(group[0]);
       },
-      hint: { label: "stack" },
+      hint: { label: tg.keys.stack },
     },
     {
       keys: ["Enter", "Space", "G", "Escape"],
       run: (e) => (naming && e.key === "Escape" ? setNaming(false) : showSingle(focus)),
-      hint: { label: "open", keys: ["Enter"] },
+      hint: { label: tg.keys.open, keys: ["Enter"] },
     },
-    hintOnly("undo", ["Backspace", "Mod+Z"]),
-    { keys: ["Mod+A"], run: () => setSelected(new Set(items.map((it) => it.index))), hint: { label: "select all", more: true } },
-    hintOnly("+ click select", ["Shift", "Ctrl"]),
-    hintOnly("single view", ["G"]),
+    hintOnly(tg.keys.undo, ["Backspace", "Mod+Z"]),
+    { keys: ["Mod+A"], run: () => setSelected(new Set(items.map((it) => it.index))), hint: { label: tg.keys.selectAll, more: true } },
+    hintOnly(tg.keys.clickSelect, ["Shift", "Ctrl"]),
+    hintOnly(tg.keys.single, ["G"]),
     { keys: ["ArrowRight"], run: move(1), repeat: true },
     { keys: ["ArrowLeft"], run: move(-1), repeat: true },
     { keys: ["ArrowDown"], run: move(cols), repeat: true },
@@ -332,15 +335,15 @@ export function GridView() {
   const rejected = decisions.filter((d, i) => d?.kind === "reject" && inReview(i)).length;
   const left = reviewTotal - accepted - rejected;
   const selCount = targets().length;
-  const chip = (f: "copied" | "rejectedEarlier" | "noRaw", label: string, title: string) =>
+  const chip = (f: "copied" | "rejectedEarlier" | "noRaw") =>
     counts[f] > 0 && (
       <button
         className={`grid-filter ${filter === f ? "is-active" : ""}`}
         onClick={() => setFilter(f)}
         aria-pressed={filter === f}
-        title={title}
+        title={tg.filters.titles[f]}
       >
-        {label} {counts[f]}
+        {tg.filters.names[f]} {counts[f]}
       </button>
     );
 
@@ -348,14 +351,14 @@ export function GridView() {
     <div className="grid-view">
       <header className="grid-top">
         <button className="fc-btn" onClick={backToResult}>
-          ← Results
+          {tg.results}
         </button>
         <div className="grid-tally" aria-live="polite">
-          <span className="is-accept">{accepted} kept</span>
-          <span className="is-reject">{rejected} rejected</span>
-          <span>{left} left</span>
+          <span className="is-accept">{tg.tally.kept(accepted)}</span>
+          <span className="is-reject">{tg.tally.rejected(rejected)}</span>
+          <span>{tg.left(left)}</span>
         </div>
-        <div className="grid-filters" role="group" aria-label="Show">
+        <div className="grid-filters" role="group" aria-label={tg.filters.label}>
           {(["all", "undecided", "accepted", "rejected"] as Filter[]).map((f) => (
             <button
               key={f}
@@ -363,37 +366,29 @@ export function GridView() {
               onClick={() => setFilter(f)}
               aria-pressed={filter === f}
             >
-              {f}
+              {tg.filters.names[f]}
             </button>
           ))}
-          {chip("copied", "copied", "Photos copied in this session (hidden from the other views)")}
-          {chip(
-            "rejectedEarlier",
-            "rejected earlier",
-            "Rejected in an earlier session or on another computer. Select and Restore (0), or keep (A)",
-          )}
-          {chip(
-            "noRaw",
-            "no RAW",
-            "Copied earlier without the ARW that is on the card. Select and Add RAW (R), then Copy",
-          )}
+          {chip("copied")}
+          {chip("rejectedEarlier")}
+          {chip("noRaw")}
         </div>
         {filter === "rejectedEarlier" && (
           <button className="fc-btn" onClick={() => restorePhotos(targets(), null)} disabled={selCount === 0}>
-            Restore {selCount}
+            {tg.top.restore(selCount)}
           </button>
         )}
         {filter === "noRaw" && (
           <button className="fc-btn" onClick={() => toggleAddRaw(targets())} disabled={selCount === 0}>
-            Add RAW to {selCount}
+            {tg.top.addRaw(selCount)}
           </button>
         )}
         <label
           className="review-toggle grid-stack-toggle"
-          title={`Group frames shot within ${settings.burstGapSec} s (S on one burst)`}
+          title={tg.top.stackTitle(settings.burstGapSec)}
         >
           <input type="checkbox" checked={stack} onChange={(e) => setStack(e.currentTarget.checked)} />
-          <span>Stack bursts</span>
+          <span>{tg.top.stack}</span>
         </label>
         <span className="grid-top__right">
           <SettingsButton />
@@ -401,25 +396,25 @@ export function GridView() {
             className="fc-btn"
             onClick={() => setNaming(true)}
             disabled={selCount === 0}
-            title="One name for the selected photos (N)"
+            title={tg.top.nameTitle}
           >
-            Name…
+            {tg.top.name}
           </button>
           <button
             className="fc-btn"
             onClick={undoHere}
             disabled={undoDepth.photos === 0}
-            title="Undo the last decision (U or Ctrl+Z)"
+            title={tg.undoTitle}
           >
-            Undo
+            {t.common.undo}
           </button>
-          <button className="fc-btn" onClick={() => showSingle(focus)} title="Single photo (G / Enter)">
-            Single view
+          <button className="fc-btn" onClick={() => showSingle(focus)} title={tg.top.singleTitle}>
+            {tg.top.single}
           </button>
           {copyStage === "copying" ? (
             <JobProgress
               compact
-              label="Copying"
+              label={tg.copying}
               done={copyProgress?.done ?? 0}
               total={copyProgress?.total ?? pendingCopies}
               bytesDone={copyProgress?.bytesDone}
@@ -432,13 +427,9 @@ export function GridView() {
               className="fc-btn fc-btn--primary"
               onClick={() => void copyNow()}
               disabled={pendingCopies === 0}
-              title={
-                pendingCopies === 0
-                  ? "Accept photos first"
-                  : "Copy the accepted photos now and keep reviewing"
-              }
+              title={pendingCopies === 0 ? tg.top.copyNothingTitle : tg.top.copyTitle}
             >
-              Copy {pendingCopies} →
+              {tg.top.copy(pendingCopies)}
             </button>
           )}
         </span>
@@ -463,7 +454,7 @@ export function GridView() {
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
       >
         {items.length === 0 ? (
-          <p className="grid-empty">No photos match this filter.</p>
+          <p className="grid-empty">{tg.top.empty}</p>
         ) : (
           <div
             className="grid-canvas"
@@ -505,7 +496,7 @@ export function GridView() {
 
       <KeyLegend
         className="grid-keys"
-        lead={<span className="grid-keys__sel">{selCount} selected</span>}
+        lead={<span className="grid-keys__sel">{tg.top.selected(selCount)}</span>}
         bindings={keymap}
       />
     </div>
@@ -584,6 +575,7 @@ function GridTile({
   onOpen,
   onToggleStack,
 }: TileProps) {
+  const tt = useT().grid.tile;
   const preview = usePreview(photo.hash);
   // A stack shows how its frames are decided: all kept, all rejected, mixed.
   const kinds = stackDecisions ? new Set(stackDecisions.map((d) => d?.kind ?? "none")) : null;
@@ -615,7 +607,7 @@ function GridTile({
         ) : photo.jpgPath ? (
           <span className="grid-tile__ph" />
         ) : (
-          <span className="grid-tile__raw">ARW only</span>
+          <span className="grid-tile__raw">{tt.arwOnly}</span>
         )}
         {item.stack && (
           <button
@@ -624,12 +616,12 @@ function GridTile({
               e.stopPropagation();
               onToggleStack();
             }}
-            title="Burst: click (or S) to show every frame"
+            title={tt.burstTitle}
           >
             ▤ {item.stack.length}
           </button>
         )}
-        {!item.stack && item.inBurst && <span className="grid-tile__burst" title="Part of a burst" />}
+        {!item.stack && item.inBurst && <span className="grid-tile__burst" title={tt.inBurstTitle} />}
       </div>
       <div className="grid-tile__cap">
         {number > 0 && <span className="grid-tile__no">{number}</span>}
@@ -640,34 +632,34 @@ function GridTile({
           {attrs?.newName || photo.baseName}
         </span>
         {attrs?.includeArw && photo.arwPath && status !== "noRaw" && (
-          <span className="grid-tile__arw" title="The ARW is copied too">
-            +RAW
+          <span className="grid-tile__arw" title={tt.plusRawTitle}>
+            {tt.plusRaw}
           </span>
         )}
         {(photo.meta?.exposureS ?? 0) > VERY_SLOW_SHUTTER_S * 1.001 && (
-          <span className="grid-tile__slow" title="Slow shutter: check for motion blur">
+          <span className="grid-tile__slow" title={tt.slowTitle}>
             {shutterLabel(photo.meta!.exposureS!)}
           </span>
         )}
         <span className="grid-tile__mark">
           {status === "copying"
-            ? "copying…"
+            ? tt.copying
             : status === "copied"
-              ? "copied"
+              ? tt.copied
               : status === "rejected"
-                ? "rejected earlier"
+                ? tt.rejectedEarlier
                 : status === "noRaw"
                   ? decision?.kind === "accept"
-                    ? "RAW queued"
-                    : "no RAW"
+                    ? tt.rawQueued
+                    : tt.noRaw
                   : item.stack
                 ? kept
-                  ? `${kept} kept`
+                  ? tt.keptOf(kept)
                   : ""
                 : decision?.kind === "accept"
-                  ? "kept"
+                  ? tt.kept
                   : decision?.kind === "reject"
-                    ? "rejected"
+                    ? tt.rejected
                     : ""}
         </span>
       </div>
@@ -690,6 +682,8 @@ function NameBar({
   onApply: (name: string) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
+  const tn = t.grid.nameBar;
   const [value, setValue] = useState(initial);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -701,31 +695,31 @@ function NameBar({
     <div
       className="grid-namebar"
       role="group"
-      aria-label="Name the selected photos"
+      aria-label={tn.groupLabel}
       // Esc closes the bar (unless it only closed the suggestion list).
       onKeyDown={(e) => {
         if (e.key === "Escape" && !e.defaultPrevented) onCancel();
       }}
     >
       <span className="grid-namebar__label">
-        Name {count} photo{count === 1 ? "" : "s"}
+        {tn.label(count)}
       </span>
       <RenameField
         value={value}
         onChange={setValue}
         suggestions={suggestions}
         onAccept={() => onApply(value)}
-        placeholder="New name (empty keeps the original names)"
+        placeholder={tn.placeholder}
         inputRef={ref}
       />
       <span className="grid-namebar__preview">
-        {name ? namePreview(name, count) : value.trim() ? "no usable name" : "original names"}
+        {name ? namePreview(name, count) : value.trim() ? tn.unusable : tn.original}
       </span>
       <button className="fc-btn" onClick={onCancel}>
-        Cancel
+        {t.common.cancel}
       </button>
       <button className="fc-btn fc-btn--primary" onClick={() => onApply(value)}>
-        Apply
+        {tn.apply}
       </button>
     </div>
   );

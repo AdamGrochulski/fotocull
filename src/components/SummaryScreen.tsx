@@ -1,6 +1,7 @@
 import { useAppState } from "../state/appStore";
 import { openDestFolder } from "../lib/fs";
 import { SettingsButton } from "./SettingsDialog";
+import { useT } from "../i18n";
 import "./SummaryScreen.css";
 
 export function SummaryScreen() {
@@ -14,6 +15,7 @@ export function SummaryScreen() {
     resetToSetup,
     startScan,
   } = useAppState();
+  const ts = useT().screens.summary;
 
   const accepted = decisions.filter((d) => d?.kind === "accept").length;
   const rejected = decisions.filter((d) => d?.kind === "reject").length;
@@ -23,7 +25,6 @@ export function SummaryScreen() {
   const videosAccepted = videoDecisions.filter((d) => d?.kind === "accept").length;
   const hadVideos = videoDecisions.some((d) => d !== undefined);
 
-  const totalCopied = (copyReport?.copied ?? 0) + (videoReport?.copied ?? 0);
   const totalFiles = (copyReport?.filesCopied ?? 0) + (videoReport?.filesCopied ?? 0);
   const errors = [...(copyReport?.errors ?? []), ...(videoReport?.errors ?? [])];
 
@@ -33,42 +34,39 @@ export function SummaryScreen() {
         <div className="summary-mark" aria-hidden>
           ✓
         </div>
-        <h1>Session complete</h1>
+        <h1>{ts.title}</h1>
         <p className="summary-sub">
-          Copied {totalCopied} item(s) — {totalFiles} file(s).
+          {ts.copied(copyReport?.copied ?? 0, videoReport?.copied ?? 0, totalFiles)}
         </p>
       </header>
 
       <div className="scan-stats summary-stats">
-        <Stat label="Accepted" value={accepted} />
-        <Stat label="Rejected" value={rejected} />
-        <Stat label="With ARW" value={withArw} />
-        <Stat label="Renamed" value={renamed} />
-        {hadVideos && <Stat label="Videos kept" value={videosAccepted} />}
+        <Stat label={ts.accepted} value={accepted} />
+        <Stat label={ts.rejected} value={rejected} />
+        <Stat label={ts.withArw} value={withArw} />
+        <Stat label={ts.renamed} value={renamed} />
+        {hadVideos && <Stat label={ts.videosKept} value={videosAccepted} />}
       </div>
 
       <div className="summary-dest">
-        <span className="fc-label">Saved to</span>
+        <span className="fc-label">{ts.savedTo}</span>
         <code className="summary-path">{destDir}</code>
         <button
           className="fc-btn"
           onClick={() => void openDestFolder().catch((err) => console.error(err))}
           disabled={!destDir}
         >
-          Open folder
+          {ts.openFolder}
         </button>
       </div>
 
       {copyCancelled && (
-        <p className="summary-note">
-          Copying was stopped. The accepted photos that weren't copied are kept:
-          scan again to finish them.
-        </p>
+        <p className="summary-note">{ts.stopped}</p>
       )}
 
       {errors.length > 0 && (
         <div className="summary-errors">
-          <strong>{errors.length} error(s) during copy:</strong>
+          <strong>{ts.errors(errors.length)}</strong>
           <ul>
             {errors.map((e, i) => (
               <li key={i}>{e}</li>
@@ -79,18 +77,15 @@ export function SummaryScreen() {
 
       <div className="summary-actions">
         <button className="fc-btn" onClick={startScan}>
-          Scan again
+          {ts.scanAgain}
         </button>
         <button className="fc-btn fc-btn--primary" onClick={resetToSetup}>
-          New session
+          {ts.newSession}
         </button>
         <SettingsButton />
       </div>
 
-      <p className="summary-note">
-        “Scan again” re-scans the same source — already-copied photos are now
-        hidden via the manifest.
-      </p>
+      <p className="summary-note">{ts.scanAgainNote}</p>
     </div>
   );
 }

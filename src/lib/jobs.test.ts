@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { etaLabel, etaSeconds, isCancelled } from "./jobs";
+import { en, pl } from "../i18n/sections/grid";
 
 describe("etaSeconds", () => {
   it("extrapolates the average rate", () => {
@@ -16,11 +17,21 @@ describe("etaSeconds", () => {
 
 describe("etaLabel", () => {
   it("rounds like a person would", () => {
-    expect(etaLabel(undefined)).toBe("");
-    expect(etaLabel(4)).toBe("a few seconds left");
-    expect(etaLabel(44)).toBe("about 40 s left");
-    expect(etaLabel(150)).toBe("about 3 min left");
-    expect(etaLabel(3 * 3600 + 20 * 60)).toBe("about 3 h 20 min left");
+    const eta = en.job.eta;
+    expect(etaLabel(undefined, eta)).toBe("");
+    expect(etaLabel(4, eta)).toBe("a few seconds left");
+    expect(etaLabel(44, eta)).toBe("about 40 s left");
+    expect(etaLabel(150, eta)).toBe("about 3 min left");
+    expect(etaLabel(3 * 3600 + 20 * 60, eta)).toBe("about 3 h 20 min left");
+  });
+
+  it("speaks Polish", () => {
+    const eta = pl.job.eta;
+    expect(etaLabel(undefined, eta)).toBe("");
+    expect(etaLabel(4, eta)).toBe("zostało kilka sekund");
+    expect(etaLabel(44, eta)).toBe("zostało ok. 40 s");
+    expect(etaLabel(150, eta)).toBe("zostało ok. 3 min");
+    expect(etaLabel(3 * 3600 + 20 * 60, eta)).toBe("zostało ok. 3 h 20 min");
   });
 });
 

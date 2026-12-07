@@ -2,14 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { useAppState } from "../state/appStore";
 import { useSettings } from "../state/settings";
 import { cacheSize, clearCache } from "../lib/cache";
-import { BURST_GAP_MAX, BURST_GAP_MIN, formatBytes } from "../lib/settingsStore";
+import { BURST_GAP_MAX, BURST_GAP_MIN, formatBytes, type Language } from "../lib/settingsStore";
+import { useT } from "../i18n";
 import "./SettingsDialog.css";
 
 /** The gear that opens the settings (also Ctrl+, / Cmd+,). */
 export function SettingsButton() {
   const { openSettings } = useSettings();
+  const t = useT();
   return (
-    <button className="fc-btn settings-gear" onClick={openSettings} title="Settings (Ctrl+,)" aria-label="Settings">
+    <button
+      className="fc-btn settings-gear"
+      onClick={openSettings}
+      title={`${t.common.settings} (Ctrl+,)`}
+      aria-label={t.common.settings}
+    >
       ⚙
     </button>
   );
@@ -18,6 +25,13 @@ export function SettingsButton() {
 export function SettingsDialog() {
   const { settings, update, dialogOpen, openSettings, closeSettings } = useSettings();
   const { phase } = useAppState();
+  const t = useT();
+  const ts = t.screens.settings;
+  const languages: [Language, string][] = [
+    ["auto", ts.languageAuto],
+    ["en", ts.languageEn],
+    ["pl", ts.languagePl],
+  ];
   const ref = useRef<HTMLDialogElement>(null);
   const [size, setSize] = useState<number | null>(null);
   const [clearing, setClearing] = useState(false);
@@ -62,10 +76,25 @@ export function SettingsDialog() {
   return (
     <dialog ref={ref} className="settings" onClose={closeSettings}>
       <form method="dialog" className="settings__body">
-        <h2>Settings</h2>
+        <h2>{t.common.settings}</h2>
 
         <fieldset className="settings__group">
-          <legend>Arrow keys in single view</legend>
+          <legend>{ts.language}</legend>
+          {languages.map(([value, label]) => (
+            <label className="settings__choice" key={value}>
+              <input
+                type="radio"
+                name="language"
+                checked={settings.language === value}
+                onChange={() => update({ language: value })}
+              />
+              <span lang={value === "auto" ? undefined : value}>{label}</span>
+            </label>
+          ))}
+        </fieldset>
+
+        <fieldset className="settings__group">
+          <legend>{ts.arrows}</legend>
           <label className="settings__choice">
             <input
               type="radio"
@@ -74,7 +103,7 @@ export function SettingsDialog() {
               onChange={() => update({ arrowKeys: "decide" })}
             />
             <span>
-              Decide: <kbd>→</kbd> keep, <kbd>←</kbd> reject
+              {ts.decide}: <kbd>→</kbd> {ts.keep}, <kbd>←</kbd> {ts.reject}
             </span>
           </label>
           <label className="settings__choice">
@@ -85,27 +114,28 @@ export function SettingsDialog() {
               onChange={() => update({ arrowKeys: "navigate" })}
             />
             <span>
-              Move: <kbd>→</kbd> next, <kbd>←</kbd> previous (decide with <kbd>A</kbd> / <kbd>X</kbd>)
+              {ts.move}: <kbd>→</kbd> {ts.next}, <kbd>←</kbd> {ts.previous} ({ts.decideWith}{" "}
+              <kbd>A</kbd> / <kbd>X</kbd>)
             </span>
           </label>
         </fieldset>
 
         <fieldset className="settings__group">
-          <legend>Copying</legend>
+          <legend>{ts.copying}</legend>
           <label className="settings__choice">
             <input
               type="checkbox"
               checked={settings.defaultArw}
               onChange={(e) => update({ defaultArw: e.currentTarget.checked })}
             />
-            <span>Copy the ARW with every kept photo (you can still turn it off per photo)</span>
+            <span>{ts.defaultArw}</span>
           </label>
         </fieldset>
 
         <fieldset className="settings__group">
-          <legend>Bursts</legend>
+          <legend>{ts.bursts}</legend>
           <label className="settings__choice">
-            <span>Frames shot at most</span>
+            <span>{ts.burstBefore}</span>
             <input
               type="number"
               className="settings__number"
@@ -120,7 +150,7 @@ export function SettingsDialog() {
                 }
               }}
             />
-            <span>s apart are one burst</span>
+            <span>{ts.burstAfter}</span>
           </label>
           <label className="settings__choice">
             <input
@@ -128,29 +158,29 @@ export function SettingsDialog() {
               checked={settings.carryInBurst}
               onChange={(e) => update({ carryInBurst: e.currentTarget.checked })}
             />
-            <span>Carry the name and ARW choice to the next frame of a burst</span>
+            <span>{ts.carryInBurst}</span>
           </label>
         </fieldset>
 
         <fieldset className="settings__group">
-          <legend>Preview cache</legend>
+          <legend>{ts.cache}</legend>
           <div className="settings__choice">
-            <span>{size === null ? "…" : formatBytes(size)} on disk</span>
+            <span>{ts.onDisk(size === null ? "…" : formatBytes(size))}</span>
             <button
               type="button"
               className="fc-btn"
               onClick={() => void clear()}
               disabled={!canClear || clearing || size === 0}
-              title={canClear ? "Previews are made again when needed" : "Available on the start and summary screens"}
+              title={canClear ? ts.clearHint : ts.clearUnavailable}
             >
-              {clearing ? "Clearing…" : "Clear"}
+              {clearing ? ts.clearing : ts.clear}
             </button>
           </div>
         </fieldset>
 
         <div className="settings__actions">
           <button className="fc-btn fc-btn--primary" value="done">
-            Done
+            {t.common.done}
           </button>
         </div>
       </form>

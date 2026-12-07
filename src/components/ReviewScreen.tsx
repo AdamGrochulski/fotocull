@@ -30,6 +30,7 @@ import { PhotoViewer, type PhotoViewerHandle } from "./PhotoViewer";
 import { GridView } from "./GridView";
 import { JobProgress } from "./JobProgress";
 import { SettingsButton } from "./SettingsDialog";
+import { useT } from "../i18n";
 import type { MediaMeta, Photo } from "../types/photo";
 import "./ReviewScreen.css";
 
@@ -128,6 +129,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
     draftFor,
     keepDraft,
   } = useAppState();
+  const t = useT();
+  const lbl = t.review.keys;
+  const tx = t.review.single;
   const selecting = reviewMode === "select";
   // Copied (or being copied) this session: shown, but its decision is final.
   const copyStatus = photo.hash ? copyState[photo.hash] : undefined;
@@ -231,35 +235,35 @@ function ReviewCard({ photo }: { photo: Photo }) {
     {
       keys: nav ? ["X", "Delete"] : ["ArrowLeft", "X", "Delete"],
       run: reject,
-      hint: { label: "reject", keys: nav ? ["X"] : ["ArrowLeft", "X"] },
+      hint: { label: lbl.reject, keys: nav ? ["X"] : ["ArrowLeft", "X"] },
     },
     {
       keys: nav ? ["A", "Space"] : ["ArrowRight", "A", "Space"],
       run: accept,
-      hint: { label: "accept", keys: nav ? ["A"] : ["ArrowRight", "A"] },
+      hint: { label: lbl.accept, keys: nav ? ["A"] : ["ArrowRight", "A"] },
     },
     {
       keys: nav ? ["ArrowLeft", "["] : ["["],
       run: reviewPrev,
       repeat: true,
-      hint: nav ? { label: "previous", keys: ["ArrowLeft"] } : undefined,
+      hint: nav ? { label: lbl.previous, keys: ["ArrowLeft"] } : undefined,
     },
     {
       keys: nav ? ["ArrowRight", "]"] : ["]"],
       run: reviewNext,
       repeat: true,
-      hint: nav ? { label: "next", keys: ["ArrowRight"] } : undefined,
+      hint: nav ? { label: lbl.next, keys: ["ArrowRight"] } : undefined,
     },
-    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: "undo", keys: ["U"] } },
-    { keys: ["G"], run: () => (selecting ? false : showGrid()), hint: { label: "grid" } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo, keys: ["U"] } },
+    { keys: ["G"], run: () => (selecting ? false : showGrid()), hint: { label: lbl.grid } },
     { keys: ["1"], run: () => viewer()?.actual(), hint: { label: "100%" } },
-    hintOnly("accept", ["Space"]),
-    hintOnly("undo", ["Backspace", "Mod+Z"]),
-    hintOnly("previous / next", ["[", "]"]),
+    hintOnly(lbl.accept, ["Space"]),
+    hintOnly(lbl.undo, ["Backspace", "Mod+Z"]),
+    hintOnly(lbl.previousNext, ["[", "]"]),
     {
       keys: ["0"],
       run: () => decideMany([reviewIndex], null),
-      hint: { label: "clear", more: true },
+      hint: { label: lbl.clear, more: true },
     },
     {
       keys: ["R"],
@@ -269,23 +273,23 @@ function ReviewCard({ photo }: { photo: Photo }) {
           : hasArw && !earlierStatus && setIncludeArw((v) => !v),
       hint: { label: "ARW", more: true },
     },
-    { keys: ["N"], run: () => renameRef.current?.focus(), hint: { label: "rename", more: true } },
+    { keys: ["N"], run: () => renameRef.current?.focus(), hint: { label: lbl.rename, more: true } },
     {
       keys: ["C"],
       run: () => (selecting ? openCompare() : startCompareSelect()),
-      hint: { label: "compare", more: true },
+      hint: { label: lbl.compare, more: true },
     },
     { keys: ["Escape"], run: () => (selecting ? cancelCompare() : false) },
-    { keys: ["P"], run: () => viewer()?.togglePeaking(), hint: { label: "peaking", more: true } },
-    { keys: ["J"], run: () => viewer()?.toggleClipping(), hint: { label: "clipping", more: true } },
-    { keys: ["H"], run: toggleHistogram, hint: { label: "histogram", more: true } },
-    { keys: ["F"], run: () => viewer()?.fit(), hint: { label: "fit", more: true } },
-    { keys: ["L"], run: toggleZoomLock, hint: { label: "lock zoom", more: true } },
+    { keys: ["P"], run: () => viewer()?.togglePeaking(), hint: { label: lbl.peaking, more: true } },
+    { keys: ["J"], run: () => viewer()?.toggleClipping(), hint: { label: lbl.clipping, more: true } },
+    { keys: ["H"], run: toggleHistogram, hint: { label: lbl.histogram, more: true } },
+    { keys: ["F"], run: () => viewer()?.fit(), hint: { label: lbl.fit, more: true } },
+    { keys: ["L"], run: toggleZoomLock, hint: { label: lbl.lockZoom, more: true } },
     {
       keys: ["+", "="],
       run: () => viewer()?.zoomIn(),
       repeat: true,
-      hint: { label: "zoom", keys: ["+", "-"], more: true },
+      hint: { label: lbl.zoom, keys: ["+", "-"], more: true },
     },
     { keys: ["-", "_"], run: () => viewer()?.zoomOut(), repeat: true },
   ];
@@ -296,17 +300,17 @@ function ReviewCard({ photo }: { photo: Photo }) {
     <div className="review">
       <header className="review-top">
         <button className="fc-btn" onClick={backToResult}>
-          ← Results
+          ← {tx.results}
         </button>
         <div className="review-counter">
-          <span className="review-counter__now">{photoNumber(reviewIndex) || "earlier"}</span>
+          <span className="review-counter__now">{photoNumber(reviewIndex) || tx.earlier}</span>
           <span className="review-counter__sep">/</span>
           <span>{reviewTotal}</span>
         </div>
         {copyStage === "copying" && (
           <JobProgress
             compact
-            label="Copying"
+            label={tx.copyingJob}
             done={copyProgress?.done ?? 0}
             total={copyProgress?.total ?? 0}
             bytesDone={copyProgress?.bytesDone}
@@ -320,25 +324,25 @@ function ReviewCard({ photo }: { photo: Photo }) {
             className="fc-btn"
             onClick={showGrid}
             disabled={selecting}
-            title="All photos in a grid, bursts stacked (G)"
+            title={tx.gridTitle}
           >
-            ▦ Grid
+            ▦ {tx.grid}
           </button>
           <button
             className="fc-btn"
             onClick={startCompareSelect}
             disabled={selecting}
-            title="Compare this frame with nearby ones (C)"
+            title={tx.compareTitle}
           >
-            ⊞ Compare
+            ⊞ {tx.compare}
           </button>
           <button
             className="fc-btn"
             onClick={() => undo("photos")}
             disabled={undoDepth.photos === 0}
-            title="Undo the last decision (U or Ctrl+Z)"
+            title={tx.undoTitle}
           >
-            Undo
+            {t.common.undo}
           </button>
           <SettingsButton />
         </span>
@@ -373,9 +377,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
       ) : (
         <div className="review-stage">
           <div className="review-noimg">
-            ARW only — no JPG preview.
+            {tx.arwOnly}
             <br />
-            Accepting will copy the RAW file.
+            {tx.arwOnlyCopies}
           </div>
         </div>
       )}
@@ -383,21 +387,21 @@ function ReviewCard({ photo }: { photo: Photo }) {
       {selecting && (
         <div className="review-selectbar">
           <span className="review-selectbar__hint">
-            Pick up to {COMPARE_MAX} frames to compare — click thumbnails below.
+            {tx.pickHint(COMPARE_MAX)}
           </span>
           <span className="review-selectbar__count">
             {compareSet.length}/{COMPARE_MAX}
           </span>
           <button className="fc-btn" onClick={cancelCompare}>
-            Cancel
+            {t.common.cancel}
           </button>
           <button
             className="fc-btn fc-btn--primary"
             onClick={openCompare}
             disabled={compareSet.length < 2}
-            title={compareSet.length < 2 ? "Pick at least 2 frames" : "Open compare"}
+            title={compareSet.length < 2 ? tx.pickMore : tx.openCompare}
           >
-            Compare {compareSet.length} →
+            {tx.compareN(compareSet.length)} →
           </button>
         </div>
       )}
@@ -419,7 +423,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
       <div className="review-bar">
         <label
           className={`review-toggle ${hasArw ? "" : "is-disabled"}`}
-          title={hasArw ? "Copy the RAW file too (R)" : "This photo has no ARW"}
+          title={hasArw ? tx.arwTitle : tx.noArwTitle}
         >
           <input
             type="checkbox"
@@ -438,48 +442,48 @@ function ReviewCard({ photo }: { photo: Photo }) {
           onChange={setNewName}
           suggestions={nameSuggestions}
           onAccept={accept}
-          placeholder={`Rename… (default: ${photo.baseName})`}
+          placeholder={tx.renamePlaceholder(photo.baseName)}
           inputRef={renameRef}
         />
         {showCarried && (
           <button
             className="review-carried"
             onClick={dropCarried}
-            title="Name and ARW choice carried over from the previous frame of this burst. Click to drop them for this photo."
+            title={tx.carriedTitle}
           >
-            burst ×
+            {tx.carried} ×
           </button>
         )}
 
         {!selecting && copyStatus && (
           <span className="review-copied">
-            {copyStatus === "copied" ? "Copied" : "Copying…"}
+            {copyStatus === "copied" ? tx.copied : tx.copying}
           </span>
         )}
         {!selecting && earlierStatus === "rejected" && (
           <>
-            <span className="review-copied">Rejected earlier</span>
+            <span className="review-copied">{tx.rejectedEarlier}</span>
             <button
               className="fc-btn review-btn"
               onClick={() => restorePhotos([reviewIndex], null)}
-              title="Bring it back into the review, undecided"
+              title={tx.restoreTitle}
             >
-              Restore
+              {tx.restore}
             </button>
-            <button className="fc-btn fc-btn--primary review-btn" onClick={accept} title="Restore and keep (A)">
-              Keep →
+            <button className="fc-btn fc-btn--primary review-btn" onClick={accept} title={tx.keepTitle}>
+              {tx.keep} →
             </button>
           </>
         )}
         {!selecting && earlierStatus === "noRaw" && (
           <>
-            <span className="review-copied">Copied without RAW</span>
+            <span className="review-copied">{tx.copiedNoRaw}</span>
             <button
               className={`fc-btn review-btn ${existing?.kind === "accept" ? "fc-btn--primary" : ""}`}
               onClick={() => toggleAddRaw([reviewIndex])}
-              title="Copy its ARW next to the JPG with the next copy (R)"
+              title={tx.addRawTitle}
             >
-              {existing?.kind === "accept" ? "RAW queued ✓" : "Add RAW"}
+              {existing?.kind === "accept" ? `${tx.rawQueued} ✓` : tx.addRaw}
             </button>
           </>
         )}
@@ -488,16 +492,16 @@ function ReviewCard({ photo }: { photo: Photo }) {
             <button
               className="fc-btn fc-btn--reject review-btn"
               onClick={reject}
-              title={navArrows ? "Reject (X)" : "Reject (← or X)"}
+              title={navArrows ? tx.rejectTitle : tx.rejectTitleArrows}
             >
-              ← Reject
+              ← {t.common.reject}
             </button>
             <button
               className="fc-btn fc-btn--primary review-btn"
               onClick={accept}
-              title={navArrows ? "Accept (A or Space)" : "Accept (→, A or Space)"}
+              title={navArrows ? tx.acceptTitle : tx.acceptTitleArrows}
             >
-              Accept →
+              {t.common.accept} →
             </button>
           </>
         )}
@@ -527,16 +531,19 @@ function ReviewComplete() {
     photoNumber,
     undo,
   } = useAppState();
+  const t = useT();
+  const lbl = t.review.keys;
+  const tx = t.review.done;
   const idle = copyStage !== "copying";
   const keymap: Binding[] = [
     {
       keys: ["Enter"],
       run: () => (idle ? void finish() : false),
-      hint: idle ? { label: pendingCopies === 0 ? "finish" : "copy" } : undefined,
+      hint: idle ? { label: pendingCopies === 0 ? lbl.finish : lbl.copy } : undefined,
     },
-    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: "undo", keys: ["U"] } },
-    { keys: ["[", "ArrowLeft"], run: reviewPrev, hint: { label: "last photo", keys: ["["] } },
-    { keys: ["G"], run: () => (photos.length ? showGrid() : false), hint: { label: "grid" } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo, keys: ["U"] } },
+    { keys: ["[", "ArrowLeft"], run: reviewPrev, hint: { label: lbl.lastPhoto, keys: ["["] } },
+    { keys: ["G"], run: () => (photos.length ? showGrid() : false), hint: { label: lbl.grid } },
   ];
   useKeymap(keymap);
 
@@ -550,48 +557,45 @@ function ReviewComplete() {
 
   return (
     <div className="review review--done">
-      <h2>Review complete</h2>
-      <p className="review-done-sub">Reviewed all {reviewTotal} photo(s).</p>
+      <h2>{tx.title}</h2>
+      <p className="review-done-sub">{tx.reviewed(reviewTotal)}</p>
 
       <div className="scan-stats">
-        <Stat label="Accepted" value={accepted} />
-        <Stat label="Rejected" value={rejected} />
-        <Stat label="With ARW" value={withArw} />
-        <Stat label="Renamed" value={renamed} />
+        <Stat label={tx.accepted} value={accepted} />
+        <Stat label={tx.rejected} value={rejected} />
+        <Stat label={tx.withArw} value={withArw} />
+        <Stat label={tx.renamed} value={renamed} />
       </div>
 
       {copyStage !== "copying" && (
         <>
           <p className="review-note">
-            Accepted photos will be copied to <code>{destDir}</code> and recorded in
-            the manifest. The source is never touched.
+            {tx.noteBefore} <code>{destDir}</code> {tx.noteAfter}
           </p>
           <div className="review-done-actions">
             <button className="fc-btn" onClick={reviewPrev}>
-              ← Back to last photo
+              ← {tx.backToLast}
             </button>
             <button className="fc-btn" onClick={showGrid} disabled={photos.length === 0}>
-              ▦ Look over in grid
+              ▦ {tx.lookOver}
             </button>
             <button
               className="fc-btn fc-btn--primary"
               onClick={() => void finish()}
-              title={pendingCopies === 0 ? "Nothing left to copy: finish the session" : "Copy accepted"}
+              title={pendingCopies === 0 ? tx.finishTitle : tx.copyTitle}
             >
-              {pendingCopies === 0 ? "Finish →" : `Copy ${pendingCopies} accepted →`}
+              {pendingCopies === 0 ? tx.finish : tx.copyN(pendingCopies)} →
             </button>
           </div>
           {hasVideos && videosAccepted > 0 && (
-            <p className="review-note">
-              Includes {videosAccepted} accepted video(s) from the Videos tab.
-            </p>
+            <p className="review-note">{tx.videos(videosAccepted)}</p>
           )}
         </>
       )}
 
       {copyStage === "copying" && (
         <JobProgress
-          label="Copying"
+          label={tx.copyingJob}
           done={copyProgress?.done ?? 0}
           total={copyProgress?.total ?? pendingCopies}
           bytesDone={copyProgress?.bytesDone}
@@ -609,9 +613,11 @@ function ReviewComplete() {
 /** Compact exposure readout from the preview's clipping stats. Sharpness is
  * judged by eye via focus peaking, so no blur label here. */
 function QualityReadout({ preview, hasJpg }: { preview?: PreviewInfo; hasJpg: boolean }) {
+  const t = useT();
+  const tx = t.review.quality;
   if (!hasJpg) return null;
   if (!preview) {
-    return <span className="review-quality review-quality--wait">analyzing…</span>;
+    return <span className="review-quality review-quality--wait">{tx.analyzing}</span>;
   }
   const label = exposureLabel(preview);
   const tone = label === "ok" ? "good" : "warn";
@@ -619,9 +625,9 @@ function QualityReadout({ preview, hasJpg }: { preview?: PreviewInfo; hasJpg: bo
     <span className="review-quality">
       <span
         className={`review-metric review-metric--${tone}`}
-        title={`Clipped highlights ${preview.overPct.toFixed(1)}% · shadows ${preview.underPct.toFixed(1)}%`}
+        title={tx.clippedTitle(preview.overPct, preview.underPct)}
       >
-        {label}
+        {tx[label]}
       </span>
     </span>
   );
@@ -649,6 +655,7 @@ export function RenameField({
   /** For focusing the field from a shortcut (N). */
   inputRef?: RefObject<HTMLInputElement | null>;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
   const ownRef = useRef<HTMLInputElement>(null);
@@ -739,7 +746,7 @@ export function RenameField({
       />
       {showSavedAs && (
         <span className="review-rename__hint" aria-live="polite">
-          {savedAs ? `saved as “${savedAs}”` : "no usable name, original kept"}
+          {savedAs ? t.review.rename.savedAs(savedAs) : t.review.rename.unusable}
         </span>
       )}
       {showList && (
@@ -776,6 +783,7 @@ const STRIP_RADIUS = 3;
 function Filmstrip() {
   const { photos, reviewIndex, reviewMode, compareSet, goToReview, toggleComparePick, photoNumber } =
     useAppState();
+  const t = useT();
   const selecting = reviewMode === "select";
 
   // Current frame in the middle, three each side.
@@ -792,7 +800,7 @@ function Filmstrip() {
     <div
       className={`review-strip ${selecting ? "is-selecting" : ""}`}
       role="list"
-      aria-label="Nearby frames"
+      aria-label={t.review.single.nearby}
     >
       {items.map((i) => (
         <Thumb
@@ -888,6 +896,9 @@ function ExifReadout({ exif }: { exif?: MediaMeta | null }) {
  * that specific frame and don't advance the main review. */
 function CompareView() {
   const { compareSet, cancelCompare, finishCompare, undo, decideMany } = useAppState();
+  const t = useT();
+  const lbl = t.review.keys;
+  const tx = t.review.compare;
   const indices = [...compareSet].sort((a, b) => a - b);
   const { settings, updateView } = useSettings();
   const sync = settings.view.compareSync;
@@ -905,30 +916,30 @@ function CompareView() {
         if (k >= n) return false;
         setActive(k);
       },
-      hint: { label: "frame", keys: ["1", "2", "3", "4"].slice(0, n) },
+      hint: { label: lbl.frame, keys: ["1", "2", "3", "4"].slice(0, n) },
     },
-    { keys: ["A"], run: () => cell()?.accept(), hint: { label: "accept" } },
-    { keys: ["X", "Delete"], run: () => cell()?.reject(), hint: { label: "reject", keys: ["X"] } },
+    { keys: ["A"], run: () => cell()?.accept(), hint: { label: lbl.accept } },
+    { keys: ["X", "Delete"], run: () => cell()?.reject(), hint: { label: lbl.reject, keys: ["X"] } },
     { keys: ["R"], run: () => cell()?.toggleArw(), hint: { label: "ARW" } },
-    { keys: ["Enter"], run: finishCompare, hint: { label: "done" } },
-    { keys: ["Escape"], run: cancelCompare, hint: { label: "back" } },
+    { keys: ["Enter"], run: finishCompare, hint: { label: lbl.done } },
+    { keys: ["Escape"], run: cancelCompare, hint: { label: lbl.back } },
     {
       keys: ["Tab"],
       run: (e) => setActive((a) => (a + (e.shiftKey ? n - 1 : 1)) % n),
-      hint: { label: "next frame", more: true },
+      hint: { label: lbl.nextFrame, more: true },
     },
-    { keys: ["N"], run: () => cell()?.rename(), hint: { label: "rename", more: true } },
-    { keys: ["0"], run: () => decideMany([indices[active]], null), hint: { label: "clear", more: true } },
-    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: "undo", keys: ["U"], more: true } },
-    { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: "sync zoom", more: true } },
-    { keys: ["P"], run: () => cell()?.viewer()?.togglePeaking(), hint: { label: "peaking", more: true } },
-    { keys: ["J"], run: () => cell()?.viewer()?.toggleClipping(), hint: { label: "clipping", more: true } },
-    { keys: ["F"], run: () => cell()?.viewer()?.fit(), hint: { label: "fit", more: true } },
+    { keys: ["N"], run: () => cell()?.rename(), hint: { label: lbl.rename, more: true } },
+    { keys: ["0"], run: () => decideMany([indices[active]], null), hint: { label: lbl.clear, more: true } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo, keys: ["U"], more: true } },
+    { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: lbl.syncZoom, more: true } },
+    { keys: ["P"], run: () => cell()?.viewer()?.togglePeaking(), hint: { label: lbl.peaking, more: true } },
+    { keys: ["J"], run: () => cell()?.viewer()?.toggleClipping(), hint: { label: lbl.clipping, more: true } },
+    { keys: ["F"], run: () => cell()?.viewer()?.fit(), hint: { label: lbl.fit, more: true } },
     {
       keys: ["+", "="],
       run: () => cell()?.viewer()?.zoomIn(),
       repeat: true,
-      hint: { label: "zoom", keys: ["+", "-"], more: true },
+      hint: { label: lbl.zoom, keys: ["+", "-"], more: true },
     },
     { keys: ["-", "_"], run: () => cell()?.viewer()?.zoomOut(), repeat: true },
   ];
@@ -937,20 +948,20 @@ function CompareView() {
   return (
     <div className="review compare">
       <header className="compare-top">
-        <button className="fc-btn" onClick={cancelCompare} title="Back (Esc)">
-          ← Back
+        <button className="fc-btn" onClick={cancelCompare} title={tx.backTitle}>
+          ← {tx.back}
         </button>
-        <span className="compare-title">Comparing {indices.length} frames, decide each</span>
-        <label className="review-toggle" title="Zoom and pan all frames together (S)">
+        <span className="compare-title">{tx.title(indices.length)}</span>
+        <label className="review-toggle" title={tx.syncZoomTitle}>
           <input
             type="checkbox"
             checked={sync}
             onChange={(e) => updateView({ compareSync: e.currentTarget.checked })}
           />
-          <span>Sync zoom</span>
+          <span>{tx.syncZoom}</span>
         </label>
-        <button className="fc-btn fc-btn--primary" onClick={finishCompare} title="Done (Enter)">
-          Done →
+        <button className="fc-btn fc-btn--primary" onClick={finishCompare} title={tx.doneTitle}>
+          {t.common.done} →
         </button>
       </header>
 
@@ -999,6 +1010,7 @@ function CompareCell({
   handle: Ref<CellHandle>;
 }) {
   const { photos, decisions, nameSuggestions, decideAt, draftFor } = useAppState();
+  const t = useT();
   const photo = photos[index];
   const hasArw = !!photo?.arwPath;
   const hasJpg = !!photo?.jpgPath;
@@ -1072,7 +1084,7 @@ function CompareCell({
             />
           )
         ) : (
-          <div className="review-noimg">ARW only — no JPG preview.</div>
+          <div className="review-noimg">{t.review.single.arwOnly}</div>
         )}
       </div>
 
@@ -1081,7 +1093,7 @@ function CompareCell({
           <kbd className="compare-cell__key">{number}</kbd> {photo?.baseName}
           {decision && (
             <em className={`compare-badge is-${decision.kind}`}>
-              {decision.kind === "accept" ? "Accepted" : "Rejected"}
+              {decision.kind === "accept" ? t.review.compare.accepted : t.review.compare.rejected}
             </em>
           )}
         </span>
@@ -1106,17 +1118,17 @@ function CompareCell({
           onChange={setNewName}
           suggestions={nameSuggestions}
           onAccept={accept}
-          placeholder={`Rename… (${photo?.baseName ?? ""})`}
+          placeholder={t.review.compare.renamePlaceholder(photo?.baseName ?? "")}
           inputRef={renameRef}
         />
       </div>
 
       <div className="compare-cell__actions">
         <button className="fc-btn fc-btn--reject" onClick={reject}>
-          Reject
+          {t.common.reject}
         </button>
         <button className="fc-btn fc-btn--primary" onClick={accept}>
-          Accept
+          {t.common.accept}
         </button>
       </div>
     </div>
@@ -1125,6 +1137,7 @@ function CompareCell({
 
 /** The preview couldn't be generated (unreadable or odd JPG): say so, offer a retry. */
 function PreviewFailed({ photo }: { photo: Photo }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   async function retry() {
     if (!photo.hash || !photo.jpgPath) return;
@@ -1134,10 +1147,10 @@ function PreviewFailed({ photo }: { photo: Photo }) {
   }
   return (
     <div className="review-noimg">
-      Could not load the JPG preview.
+      {t.review.single.previewFailed}
       <br />
       <button className="fc-btn" onClick={retry} disabled={busy}>
-        {busy ? "Trying…" : "Try again"}
+        {busy ? t.review.single.retrying : t.review.single.retry}
       </button>
     </div>
   );

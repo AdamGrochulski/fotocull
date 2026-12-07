@@ -7,6 +7,8 @@ import { ReviewScreen } from "./components/ReviewScreen";
 import { VideoReviewScreen } from "./components/VideoReviewScreen";
 import { MediaTabs } from "./components/MediaTabs";
 import { SummaryScreen } from "./components/SummaryScreen";
+import { useEffect } from "react";
+import { useLang, useT } from "./i18n";
 import "./App.css";
 
 /** Review phase: photos only, or a Photos|Videos shell when clips are present. */
@@ -28,15 +30,13 @@ function ReviewRouter() {
  * offline, a drive pulled out). Decisions stay in memory meanwhile. */
 function SaveWarning() {
   const { sessionError, retrySave } = useAppState();
+  const ts = useT().screens.save;
   if (!sessionError) return null;
   return (
     <div className="save-warning" role="alert">
-      <span>
-        Can't save review progress in the destination folder. Your decisions are
-        kept and saved once it's reachable.
-      </span>
+      <span>{ts.failed}</span>
       <button className="fc-btn" onClick={() => void retrySave()} title={sessionError}>
-        Try again
+        {ts.tryAgain}
       </button>
     </div>
   );
@@ -50,10 +50,20 @@ function Router() {
   return <ScanScreen />;
 }
 
+/** Tell the webview the UI language (hyphenation, screen readers). */
+function LangSync() {
+  const lang = useLang();
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+  return null;
+}
+
 function App() {
   return (
     <SettingsProvider>
       <AppProvider>
+        <LangSync />
         <Router />
         <SaveWarning />
         <SettingsDialog />

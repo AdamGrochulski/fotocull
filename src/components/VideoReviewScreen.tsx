@@ -6,11 +6,12 @@ import { hintOnly, type Binding } from "../lib/keys";
 import { JobProgress } from "./JobProgress";
 import { KeyLegend, useKeymap } from "./KeyLegend";
 import { RenameField, releaseButtonFocus } from "./ReviewScreen";
+import { useT } from "../i18n";
 import type { Video } from "../types/video";
 import "./VideoReviewScreen.css";
 
 /** Video tab: a Tinder-style pass over standalone MP4 clips. Same accept/reject/
- * rename/skip-list model as photos, but the preview is an HTML5 <video> — no
+ * rename/skip-list model as photos, but the preview is an HTML5 <video>: no
  * zoom, peaking or EXIF (those are photo tools). */
 export function VideoReviewScreen() {
   const { videos, videoIndex } = useAppState();
@@ -22,6 +23,8 @@ export function VideoReviewScreen() {
 }
 
 function VideoCard({ clip }: { clip: Video }) {
+  const t = useT();
+  const k = t.grid.video.keys;
   const {
     videos,
     videoIndex,
@@ -65,21 +68,21 @@ function VideoCard({ clip }: { clip: Video }) {
   const renameRef = useRef<HTMLInputElement>(null);
   // Arrows are left to the focused <video> for scrubbing.
   const keymap: Binding[] = [
-    { keys: ["A"], run: accept, hint: { label: "accept" } },
-    { keys: ["X", "Delete"], run: reject, hint: { label: "reject", keys: ["X", "Delete"] } },
-    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("videos"), hint: { label: "undo", keys: ["U"] } },
-    { keys: ["["], run: videoPrev, repeat: true, hint: { label: "previous / skip", keys: ["[", "]"] } },
+    { keys: ["A"], run: accept, hint: { label: k.accept } },
+    { keys: ["X", "Delete"], run: reject, hint: { label: k.reject, keys: ["X", "Delete"] } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("videos"), hint: { label: k.undo, keys: ["U"] } },
+    { keys: ["["], run: videoPrev, repeat: true, hint: { label: k.prevSkip, keys: ["[", "]"] } },
     { keys: ["]"], run: () => goToVideo(videoIndex + 1), repeat: true },
     {
       keys: ["Space"],
       // A focused <video> handles Space itself; anywhere else Space would
       // press whatever button was clicked last.
       run: (e) => ((e.target as HTMLElement | null)?.tagName === "VIDEO" ? false : togglePlay()),
-      hint: { label: "play / pause" },
+      hint: { label: k.playPause },
     },
-    hintOnly("undo", ["Backspace", "Mod+Z"]),
-    { keys: ["0"], run: () => clearVideoAt(videoIndex), hint: { label: "clear", more: true } },
-    { keys: ["N"], run: () => renameRef.current?.focus(), hint: { label: "rename", more: true } },
+    hintOnly(k.undo, ["Backspace", "Mod+Z"]),
+    { keys: ["0"], run: () => clearVideoAt(videoIndex), hint: { label: k.clear, more: true } },
+    { keys: ["N"], run: () => renameRef.current?.focus(), hint: { label: k.rename, more: true } },
   ];
   useKeymap(keymap);
 
@@ -87,7 +90,7 @@ function VideoCard({ clip }: { clip: Video }) {
     <div className="review vreview">
       <header className="review-top">
         <button className="fc-btn" onClick={backToResult}>
-          ← Results
+          {t.grid.results}
         </button>
         <div className="review-counter">
           <span className="review-counter__now">{videoIndex + 1}</span>
@@ -99,25 +102,25 @@ function VideoCard({ clip }: { clip: Video }) {
             className="fc-btn"
             onClick={videoPrev}
             disabled={videoIndex === 0}
-            title="Previous without deciding ([)"
+            title={t.grid.video.prevTitle}
           >
-            ← Prev
+            {t.grid.video.prev}
           </button>
           <button
             className="fc-btn"
             onClick={() => goToVideo(videoIndex + 1)}
             disabled={videoIndex >= videos.length - 1}
-            title="Next without deciding (])"
+            title={t.grid.video.skipTitle}
           >
-            Skip →
+            {t.grid.video.skip}
           </button>
           <button
             className="fc-btn"
             onClick={() => undo("videos")}
             disabled={undoDepth.videos === 0}
-            title="Undo the last decision (U or Ctrl+Z)"
+            title={t.grid.undoTitle}
           >
-            Undo
+            {t.common.undo}
           </button>
         </span>
       </header>
@@ -151,17 +154,17 @@ function VideoCard({ clip }: { clip: Video }) {
           onChange={setNewName}
           suggestions={nameSuggestions}
           onAccept={accept}
-          placeholder={`Rename… (default: ${clip.baseName})`}
+          placeholder={t.grid.video.renamePlaceholder(clip.baseName)}
           inputRef={renameRef}
         />
       </div>
 
       <div className="review-actions">
         <button className="fc-btn fc-btn--reject review-btn" onClick={reject}>
-          Reject
+          {t.common.reject}
         </button>
         <button className="fc-btn fc-btn--primary review-btn" onClick={accept}>
-          Accept
+          {t.common.accept}
         </button>
       </div>
 
@@ -171,6 +174,9 @@ function VideoCard({ clip }: { clip: Video }) {
 }
 
 function VideoReviewComplete() {
+  const t = useT();
+  const k = t.grid.video.keys;
+  const tx = t.grid.video.done;
   const {
     videos,
     videoDecisions,
@@ -192,10 +198,10 @@ function VideoReviewComplete() {
     {
       keys: ["Enter"],
       run: () => (idle ? void finish() : false),
-      hint: idle ? { label: pendingCopies === 0 ? "finish" : "copy" } : undefined,
+      hint: idle ? { label: pendingCopies === 0 ? k.finish : k.copy } : undefined,
     },
-    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("videos"), hint: { label: "undo", keys: ["U"] } },
-    { keys: ["["], run: videoPrev, hint: { label: "last clip" } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("videos"), hint: { label: k.undo, keys: ["U"] } },
+    { keys: ["["], run: videoPrev, hint: { label: k.lastClip } },
   ];
   useKeymap(keymap);
 
@@ -206,33 +212,31 @@ function VideoReviewComplete() {
 
   return (
     <div className="review review--done">
-      <h2>Videos reviewed</h2>
-      <p className="review-done-sub">Reviewed all {videos.length} clip(s).</p>
+      <h2>{tx.title}</h2>
+      <p className="review-done-sub">{tx.sub(videos.length)}</p>
 
       <div className="scan-stats">
-        <Stat label="Accepted" value={accepted} />
-        <Stat label="Rejected" value={rejected} />
-        <Stat label="Renamed" value={renamed} />
-        <Stat label="Photos kept" value={photosAccepted} />
+        <Stat label={tx.accepted} value={accepted} />
+        <Stat label={tx.rejected} value={rejected} />
+        <Stat label={tx.renamed} value={renamed} />
+        <Stat label={tx.photosKept} value={photosAccepted} />
       </div>
 
       {copyStage !== "copying" && (
         <>
           <p className="review-note">
-            Accepted clips go to <code>video/</code> in <code>{destDir}</code> and
-            are recorded in the manifest. Copying also handles any accepted photos.
-            The source is never touched.
+            {tx.noteTo} <code>video/</code> {tx.noteIn} <code>{destDir}</code> {tx.noteRest}
           </p>
           <div className="review-done-actions">
             <button className="fc-btn" onClick={videoPrev}>
-              ← Back to last clip
+              {tx.back}
             </button>
             <button
               className="fc-btn fc-btn--primary"
               onClick={() => void finish()}
-              title={pendingCopies === 0 ? "Nothing left to copy: finish the session" : "Copy accepted"}
+              title={pendingCopies === 0 ? tx.finishTitle : tx.copyTitle}
             >
-              {pendingCopies === 0 ? "Finish →" : `Copy ${pendingCopies} accepted →`}
+              {pendingCopies === 0 ? tx.finish : tx.copy(pendingCopies)}
             </button>
           </div>
         </>
@@ -240,7 +244,7 @@ function VideoReviewComplete() {
 
       {copyStage === "copying" && (
         <JobProgress
-          label="Copying"
+          label={t.grid.copying}
           done={copyProgress?.done ?? 0}
           total={copyProgress?.total ?? pendingCopies}
           bytesDone={copyProgress?.bytesDone}
@@ -254,14 +258,14 @@ function VideoReviewComplete() {
       {copyStage === "done" && (
         <div className="review-done-actions">
           <p className="review-note">
-            Copied {(copyReport?.copied ?? 0) + (videoReport?.copied ?? 0)} item(s).
+            {tx.copied((copyReport?.copied ?? 0) + (videoReport?.copied ?? 0))}
           </p>
           <button
             className="fc-btn"
             onClick={() => void openDestFolder().catch((err) => console.error(err))}
             disabled={!destDir}
           >
-            Open folder
+            {tx.openFolder}
           </button>
         </div>
       )}

@@ -4,6 +4,7 @@ import type { DirStatus, FolderRole } from "../types/fs";
 import { UpdateBanner } from "./UpdateBanner";
 import { SettingsButton } from "./SettingsDialog";
 import { useSettings } from "../state/settings";
+import { useT } from "../i18n";
 import "./StartScreen.css";
 
 /**
@@ -12,6 +13,8 @@ import "./StartScreen.css";
  */
 export function StartScreen() {
   const { loading, canProceed, startScan, scanError } = useAppState();
+  const t = useT();
+  const ts = t.screens.start;
 
   return (
     <div className="start-screen">
@@ -20,9 +23,7 @@ export function StartScreen() {
       </div>
       <header className="start-screen__brand">
         <h1 className="start-screen__title">fotocull</h1>
-        <p className="start-screen__tagline">
-          Fast photo culling from your SD card — keep, reject, copy.
-        </p>
+        <p className="start-screen__tagline">{ts.tagline}</p>
       </header>
 
       <UpdateBanner />
@@ -32,19 +33,15 @@ export function StartScreen() {
         <FolderCard role="dest" />
       </section>
 
-      {scanError && <div className="start-screen__error">Scan error: {scanError}</div>}
+      {scanError && <div className="start-screen__error">{ts.scanError(scanError)}</div>}
 
       <button
         className="fc-btn fc-btn--primary start-screen__proceed"
         disabled={!canProceed || loading}
         onClick={startScan}
-        title={
-          canProceed
-            ? "Scan media"
-            : "First choose a valid source and destination folder"
-        }
+        title={canProceed ? ts.scan : ts.needFolders}
       >
-        Scan media →
+        {ts.scan} →
       </button>
     </div>
   );
@@ -54,13 +51,14 @@ function FolderCard({ role }: { role: FolderRole }) {
   const { sourceDir, destDir, sourceStatus, destStatus, selectFolder, chooseFolder } =
     useAppState();
   const { settings } = useSettings();
+  const ts = useT().screens.start;
 
   const isSource = role === "source";
   const dir = isSource ? sourceDir : destDir;
   const status = isSource ? sourceStatus : destStatus;
   const valid = isSource ? isSourceValid(status) : isDestValid(status);
-  const label = isSource ? "Source folder (SD card)" : "Destination folder";
-  const buttonLabel = dir ? "Change…" : "Choose…";
+  const label = isSource ? ts.source : ts.dest;
+  const buttonLabel = dir ? ts.change : ts.choose;
   const recent = (isSource ? settings.recentSources : settings.recentDests).filter(
     (p) => p !== dir,
   );
@@ -85,12 +83,12 @@ function FolderCard({ role }: { role: FolderRole }) {
           <ValidationMsg role={role} status={status} />
         </>
       ) : (
-        <div className="folder-card__empty">Not selected.</div>
+        <div className="folder-card__empty">{ts.notSelected}</div>
       )}
 
       {recent.length > 0 && (
         <div className="folder-card__recent">
-          <span className="folder-card__recent-label">Recent</span>
+          <span className="folder-card__recent-label">{ts.recent}</span>
           {recent.map((p) => (
             <button
               key={p}
@@ -114,20 +112,19 @@ function ValidationMsg({
   role: FolderRole;
   status: DirStatus | null;
 }) {
+  const ts = useT().screens.start;
   if (!status) return null;
 
   const valid = role === "source" ? isSourceValid(status) : isDestValid(status);
   if (valid) {
-    return <div className="folder-card__msg is-ok">✓ OK</div>;
+    return <div className="folder-card__msg is-ok">✓ {ts.ok}</div>;
   }
 
-  let reason = "Invalid folder.";
-  if (!status.exists) reason = "Path does not exist.";
-  else if (!status.isDir) reason = "Not a folder.";
-  else if (role === "source" && !status.readable)
-    reason = "No read permission.";
-  else if (role === "dest" && !status.writable)
-    reason = "No write permission.";
+  let reason = ts.invalid;
+  if (!status.exists) reason = ts.notFound;
+  else if (!status.isDir) reason = ts.notDir;
+  else if (role === "source" && !status.readable) reason = ts.noRead;
+  else if (role === "dest" && !status.writable) reason = ts.noWrite;
 
   return <div className="folder-card__msg is-err">✕ {reason}</div>;
 }

@@ -1,0 +1,48 @@
+import { useSettings } from "../state/settings";
+import type { Language } from "../lib/settingsStore";
+import * as common from "./sections/common";
+import * as screens from "./sections/screens";
+import * as review from "./sections/review";
+import * as grid from "./sections/grid";
+
+const en = {
+  common: common.en,
+  /** Start, scan, shoot report, summary, settings, update, save warning. */
+  screens: screens.en,
+  /** Single view, compare, the photo viewer, review complete. */
+  review: review.en,
+  /** Grid, videos, media tabs, job progress. */
+  grid: grid.en,
+};
+
+/** Every text of the UI. The Polish one must have all the English one has. */
+export type Dict = typeof en;
+
+const pl: Dict = {
+  common: common.pl,
+  screens: screens.pl,
+  review: review.pl,
+  grid: grid.pl,
+};
+
+export type Lang = "en" | "pl";
+
+export const dicts: Record<Lang, Dict> = { en, pl };
+
+/** The language to show: the setting, or the system's when it is "auto"
+ * (Polish for a Polish system, English otherwise). */
+export function resolveLang(setting: Language, system?: string): Lang {
+  if (setting !== "auto") return setting;
+  const sys = system ?? (typeof navigator === "undefined" ? "en" : navigator.language);
+  return /^pl\b/i.test(sys) ? "pl" : "en";
+}
+
+export function useLang(): Lang {
+  const { settings } = useSettings();
+  return resolveLang(settings.language);
+}
+
+/** The texts in the chosen language: `t.common.undo`, `t.common.photos(3)`. */
+export function useT(): Dict {
+  return dicts[useLang()];
+}

@@ -1,9 +1,11 @@
 import { useAppState } from "../state/appStore";
+import { useT } from "../i18n";
 import "./MediaTabs.css";
 
 /** Photos | Videos switch, shown at the top of the review phase when the source
  * holds video clips alongside photos. */
 export function MediaTabs() {
+  const t = useT();
   const { videos, decisions, videoDecisions, mediaTab, setMediaTab, reviewTotal, photoNumber } =
     useAppState();
 
@@ -12,7 +14,7 @@ export function MediaTabs() {
   const videosLeft = videos.filter((_, i) => !videoDecisions[i]).length;
 
   return (
-    <div className="media-tabs" role="tablist" aria-label="Media type">
+    <div className="media-tabs" role="tablist" aria-label={t.grid.tabs.label}>
       <button
         role="tab"
         aria-selected={mediaTab === "photos"}
@@ -21,9 +23,9 @@ export function MediaTabs() {
         disabled={reviewTotal === 0}
       >
         <span className="media-tab__icon" aria-hidden>🖼️</span>
-        Photos
+        {t.grid.tabs.photos}
         <span className="media-tab__count">{reviewTotal}</span>
-        {photosLeft > 0 && <span className="media-tab__left">{photosLeft} left</span>}
+        {photosLeft > 0 && <span className="media-tab__left">{t.grid.left(photosLeft)}</span>}
       </button>
       <button
         role="tab"
@@ -33,9 +35,9 @@ export function MediaTabs() {
         disabled={videos.length === 0}
       >
         <span className="media-tab__icon" aria-hidden>🎬</span>
-        Videos
+        {t.grid.tabs.videos}
         <span className="media-tab__count">{videos.length}</span>
-        {videosLeft > 0 && <span className="media-tab__left">{videosLeft} left</span>}
+        {videosLeft > 0 && <span className="media-tab__left">{t.grid.left(videosLeft)}</span>}
       </button>
     </div>
   );

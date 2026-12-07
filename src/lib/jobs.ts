@@ -39,13 +39,21 @@ export function etaSeconds(
   return ((total - done) * elapsed) / done / 1000;
 }
 
+/** The words of a time estimate, in the chosen language (`t.grid.job.eta`). */
+export interface EtaTexts {
+  fewSeconds: string;
+  seconds: (s: number) => string;
+  minutes: (min: number) => string;
+  hours: (h: number, min: number) => string;
+}
+
 /** "about 3 min left", rounded the way people say it. */
-export function etaLabel(seconds: number | undefined): string {
+export function etaLabel(seconds: number | undefined, texts: EtaTexts): string {
   if (seconds === undefined) return "";
-  if (seconds < 10) return "a few seconds left";
-  if (seconds < 60) return `about ${Math.round(seconds / 10) * 10} s left`;
+  if (seconds < 10) return texts.fewSeconds;
+  if (seconds < 60) return texts.seconds(Math.round(seconds / 10) * 10);
   const min = Math.round(seconds / 60);
-  if (min < 60) return `about ${min} min left`;
+  if (min < 60) return texts.minutes(min);
   const h = Math.floor(min / 60);
-  return `about ${h} h ${min % 60} min left`;
+  return texts.hours(h, min % 60);
 }

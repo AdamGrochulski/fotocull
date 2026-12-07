@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { etaLabel, etaSeconds } from "../lib/jobs";
+import { useT } from "../i18n";
 import "./JobProgress.css";
 
 interface JobProgressProps {
@@ -35,12 +36,13 @@ export function JobProgress({
   cancelling,
   compact,
 }: JobProgressProps) {
+  const t = useT();
   const startedAt = useRef(Date.now());
   // Re-render every second so the estimate moves between progress events.
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const byBytes = !!bytesTotal && bytesTotal > 0;
@@ -57,10 +59,10 @@ export function JobProgress({
           {label} {done} / {total}
         </span>
         <span className="job-pct">{pct}%</span>
-        {!compact && <span className="job-eta">{etaLabel(eta)}</span>}
+        {!compact && <span className="job-eta">{etaLabel(eta, t.grid.job.eta)}</span>}
         {onCancel && (
           <button className="fc-btn job-cancel" onClick={onCancel} disabled={cancelling}>
-            {cancelling ? "Stopping…" : "Cancel"}
+            {cancelling ? t.grid.job.stopping : t.common.cancel}
           </button>
         )}
       </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { findUpdate, installUpdate } from "../lib/updates";
+import { useT } from "../i18n";
 import "./UpdateBanner.css";
 
 /** Checked once per app run, so going back to the start screen doesn't re-ask. */
@@ -12,6 +13,7 @@ let found: Update | null = null;
  * app, so it's never offered in the middle of reviewing a card.
  */
 export function UpdateBanner() {
+  const tu = useT().screens.update;
   const [update, setUpdate] = useState<Update | null>(found);
   const [dismissed, setDismissed] = useState(false);
   const [progress, setProgress] = useState<number | null | undefined>(undefined);
@@ -44,26 +46,25 @@ export function UpdateBanner() {
     <div className="update-banner" role="status">
       <span className="update-banner__text">
         {error ? (
-          <>Update failed: {error}</>
+          <>{tu.failed(error)}</>
         ) : installing ? (
           <>
-            Installing fotocull {update.version}
+            {tu.installing(update.version)}
             {typeof progress === "number" && ` (${Math.round(progress * 100)}%)`}…
           </>
         ) : (
           <>
-            fotocull <strong>{update.version}</strong> is available (you have{" "}
-            {update.currentVersion}).
+            fotocull <strong>{update.version}</strong> {tu.available(update.currentVersion)}
           </>
         )}
       </span>
       {!installing && (
         <span className="update-banner__actions">
           <button className="fc-btn" onClick={() => setDismissed(true)}>
-            Later
+            {tu.later}
           </button>
           <button className="fc-btn fc-btn--primary" onClick={install}>
-            {error ? "Try again" : "Update and restart"}
+            {error ? tu.tryAgain : tu.install}
           </button>
         </span>
       )}

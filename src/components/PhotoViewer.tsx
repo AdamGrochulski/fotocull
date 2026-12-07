@@ -18,6 +18,7 @@ import {
   type OverlayKind,
   type Pixels,
 } from "../lib/analysis";
+import { useT } from "../i18n";
 import "./PhotoViewer.css";
 
 interface PhotoViewerProps {
@@ -122,6 +123,8 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
     },
     ref,
   ) {
+  const t = useT();
+  const tx = t.review.viewer;
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -272,7 +275,7 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
       const merged = { ...view.current, ...next };
       // Pan clamp, per axis: if the scaled image fits within the canvas on that
       // axis it locks centred; if it's larger you can pan its edges to the frame
-      // border, plus a small overscroll for comfort — never enough to lose it.
+      // border, plus a small overscroll for comfort, never enough to lose it.
       const canvas = canvasRef.current;
       const { w, h } = dims.current;
       if (canvas && w && h) {
@@ -630,7 +633,7 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
   return (
     <div className="pv" ref={containerRef}>
       {error ? (
-        <div className="pv-msg">Could not load JPG preview.</div>
+        <div className="pv-msg">{tx.loadFailed}</div>
       ) : !ready && showSpinner ? (
         <div className="pv-msg">
           <div className="scan-spinner" aria-hidden />
@@ -646,62 +649,62 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
         onPointerUp={onPointerUp}
         onPointerLeave={onPointerUp}
         onDoubleClick={onDoubleClick}
-        aria-label={`Inspect ${label}`}
+        aria-label={tx.inspect(label)}
       />
 
       {showHistogram && ready && !error && <HistogramPanel histogram={histogram} />}
 
       {ready && !error && (
         <div className="pv-toolbar" role="toolbar">
-          <button className="pv-tool" onClick={() => zoomCentered(1 / ZOOM_STEP)} title="Zoom out">
+          <button className="pv-tool" onClick={() => zoomCentered(1 / ZOOM_STEP)} title={tx.zoomOut}>
             −
           </button>
           <span className="pv-zoom">{zoomPct}%</span>
-          <button className="pv-tool" onClick={() => zoomCentered(ZOOM_STEP)} title="Zoom in">
+          <button className="pv-tool" onClick={() => zoomCentered(ZOOM_STEP)} title={tx.zoomIn}>
             +
           </button>
           <span className="pv-sep" />
-          <button className="pv-tool" onClick={() => fitToView(true)} title="Fit to view">
-            Fit
+          <button className="pv-tool" onClick={() => fitToView(true)} title={tx.fitTitle}>
+            {tx.fit}
           </button>
-          <button className="pv-tool" onClick={() => zoomCentered(1, true)} title="Actual pixels">
+          <button className="pv-tool" onClick={() => zoomCentered(1, true)} title={tx.actualTitle}>
             100%
           </button>
           <span className="pv-sep" />
           <button
             className={`pv-tool pv-peak ${peaking ? "is-on" : ""}`}
             onClick={togglePeaking}
-            title="Focus peaking: highlight sharp edges (P)"
+            title={tx.peakingTitle}
             aria-pressed={peaking}
           >
-            ◉ Peaking
+            ◉ {tx.peaking}
           </button>
           <button
             className={`pv-tool pv-clip ${clipping ? "is-on" : ""}`}
             onClick={toggleClipping}
-            title="Clipping: blown highlights in red, crushed shadows in blue (J)"
+            title={tx.clippingTitle}
             aria-pressed={clipping}
           >
-            Clip
+            {tx.clipping}
           </button>
           {onToggleHistogram && (
             <button
               className={`pv-tool pv-histbtn ${showHistogram ? "is-on" : ""}`}
               onClick={onToggleHistogram}
-              title="Histogram (H)"
+              title={tx.histogramTitle}
               aria-pressed={!!showHistogram}
             >
-              Hist
+              {tx.histogram}
             </button>
           )}
           {onToggleLock && (
             <button
               className={`pv-tool pv-lock ${lockView ? "is-on" : ""}`}
               onClick={onToggleLock}
-              title="Keep zoom and position when moving to the next photo (L)"
+              title={tx.lockTitle}
               aria-pressed={!!lockView}
             >
-              Lock
+              {tx.lock}
             </button>
           )}
         </div>
@@ -752,6 +755,8 @@ const HIST_H = 72;
 
 /** Luma as a grey area, R/G/B as lines; clipped ends marked at the sides. */
 function HistogramPanel({ histogram }: { histogram: Histogram | null }) {
+  const t = useT();
+  const tx = t.review.viewer;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -802,11 +807,11 @@ function HistogramPanel({ histogram }: { histogram: Histogram | null }) {
     for (let i = CLIP_HIGH; i < 256; i++) over += histogram.luma[i];
   }
   return (
-    <div className="pv-hist" aria-label="Histogram">
+    <div className="pv-hist" aria-label={tx.histogramLabel}>
       <canvas ref={canvasRef} style={{ width: HIST_W, height: HIST_H }} />
       <div className="pv-hist__clip">
-        <span className={pct(under) >= 1 ? "is-warn" : ""}>◀ {pct(under).toFixed(1)}%</span>
-        <span className={pct(over) >= 1 ? "is-warn" : ""}>{pct(over).toFixed(1)}% ▶</span>
+        <span className={pct(under) >= 1 ? "is-warn" : ""}>◀ {tx.percent(pct(under))}</span>
+        <span className={pct(over) >= 1 ? "is-warn" : ""}>{tx.percent(pct(over))} ▶</span>
       </div>
     </div>
   );
