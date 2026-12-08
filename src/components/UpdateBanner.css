@@ -5,9 +5,9 @@
   max-width: 720px;
   width: 100%;
   padding: var(--fc-s3) var(--fc-s4);
-  border: 1px solid var(--fc-green-dim);
+  border: 1px solid var(--fc-accent-dim);
   border-radius: var(--fc-r);
-  background: color-mix(in srgb, var(--fc-green) 8%, var(--fc-panel));
+  background: color-mix(in srgb, var(--fc-accent) 8%, var(--fc-panel));
   font-size: var(--fc-fs-sm);
   text-align: left;
 }
@@ -15,7 +15,7 @@
   color: var(--fc-text-muted);
 }
 .update-banner__text strong {
-  color: var(--fc-green);
+  color: var(--fc-accent);
   font-family: var(--fc-mono);
 }
 .update-banner__actions {

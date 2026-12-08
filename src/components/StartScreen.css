@@ -23,7 +23,7 @@
 }
 
 .start-screen__tagline {
-  margin: var(--fc-s2) 0 0;
+  margin: var(--fc-s4) 0 0;
   font-size: var(--fc-fs-md);
   color: var(--fc-text-muted);
 }
@@ -54,7 +54,7 @@
 }
 
 .folder-card.is-valid {
-  border-color: var(--fc-green-dim);
+  border-color: var(--fc-keep-dim);
 }
 
 .folder-card.is-invalid {
@@ -111,7 +111,7 @@
 }
 
 .folder-card__msg.is-ok {
-  color: var(--fc-green);
+  color: var(--fc-ok);
 }
 
 .folder-card__msg.is-err {
@@ -172,5 +172,5 @@
 
 .folder-card__recent-item:hover {
   color: var(--fc-text);
-  border-color: var(--fc-green-dim);
+  border-color: var(--fc-accent-dim);
 }

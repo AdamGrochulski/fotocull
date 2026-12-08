@@ -163,7 +163,7 @@ function VideoCard({ clip }: { clip: Video }) {
         <button className="fc-btn fc-btn--reject review-btn" onClick={reject}>
           {t.common.reject}
         </button>
-        <button className="fc-btn fc-btn--primary review-btn" onClick={accept}>
+        <button className="fc-btn fc-btn--keep review-btn" onClick={accept}>
           {t.common.accept}
         </button>
       </div>

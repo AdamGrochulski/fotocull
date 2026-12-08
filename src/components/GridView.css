@@ -34,7 +34,7 @@
   color: var(--fc-text-muted);
 }
 .grid-tally .is-accept {
-  color: var(--fc-green);
+  color: var(--fc-keep);
 }
 .grid-tally .is-reject {
   color: var(--fc-reject);
@@ -133,7 +133,7 @@
 }
 
 .grid-tile.is-accept .grid-tile__img {
-  border-color: var(--fc-green);
+  border-color: var(--fc-keep);
 }
 .grid-tile.is-reject .grid-tile__img {
   border-color: color-mix(in srgb, var(--fc-reject) 70%, transparent);
@@ -142,7 +142,7 @@
   opacity: 0.4;
 }
 .grid-tile.is-mixed .grid-tile__img {
-  border-color: var(--fc-green-dim);
+  border-color: var(--fc-keep-dim);
 }
 .grid-tile.is-selected .grid-tile__img {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--fc-text) 55%, transparent);
@@ -209,7 +209,7 @@
 }
 .grid-tile.is-accept .grid-tile__mark,
 .grid-tile.is-mixed .grid-tile__mark {
-  color: var(--fc-green);
+  color: var(--fc-keep);
 }
 .grid-tile.is-reject .grid-tile__mark {
   color: var(--fc-reject);
@@ -250,7 +250,7 @@
 .grid-tile__arw {
   font-family: var(--fc-mono);
   font-size: 0.68em;
-  color: var(--fc-green);
+  color: var(--fc-accent);
   letter-spacing: 0.04em;
 }
 

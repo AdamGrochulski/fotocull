@@ -30,9 +30,9 @@
   align-items: center;
   gap: var(--fc-s3);
   padding: var(--fc-s2) var(--fc-s3);
-  border: 1px solid var(--fc-green-dim);
+  border: 1px solid var(--fc-accent-dim);
   border-radius: var(--fc-r);
-  background: color-mix(in srgb, var(--fc-green) 8%, var(--fc-panel));
+  background: color-mix(in srgb, var(--fc-accent) 8%, var(--fc-panel));
 }
 .review-selectbar__hint {
   color: var(--fc-text-muted);
@@ -42,7 +42,7 @@
   margin-left: auto;
   font-family: var(--fc-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--fc-green);
+  color: var(--fc-accent);
 }
 
 .review-counter {
@@ -52,7 +52,7 @@
   color: var(--fc-text-muted);
 }
 .review-counter__now {
-  color: var(--fc-green);
+  color: var(--fc-accent);
   font-weight: 700;
 }
 .review-counter__sep {
@@ -69,7 +69,7 @@
 .review-progress > i {
   display: block;
   height: 100%;
-  background: var(--fc-green);
+  background: var(--fc-accent);
   transition: width var(--fc-t);
 }
 
@@ -131,7 +131,7 @@
   height: 100%;
 }
 .review-thumb.is-accept {
-  border-color: var(--fc-green);
+  border-color: var(--fc-keep);
 }
 .review-thumb.is-reject {
   border-color: var(--fc-reject);
@@ -145,8 +145,8 @@
   cursor: copy;
 }
 .review-thumb.is-picked {
-  border-color: var(--fc-green);
-  box-shadow: 0 0 0 2px var(--fc-green) inset;
+  border-color: var(--fc-accent);
+  box-shadow: 0 0 0 2px var(--fc-accent) inset;
 }
 .review-thumb__pick {
   position: absolute;
@@ -160,8 +160,8 @@
   font-size: 10px;
   line-height: 1;
   border-radius: 50%;
-  background: var(--fc-green);
-  color: var(--fc-green-ink);
+  background: var(--fc-accent);
+  color: var(--fc-accent-ink);
 }
 
 /* --- compare grid --- */
@@ -208,7 +208,7 @@
   background: var(--fc-panel);
 }
 .compare-cell.is-accept {
-  border-color: var(--fc-green);
+  border-color: var(--fc-keep);
 }
 .compare-cell.is-reject {
   border-color: var(--fc-reject);
@@ -255,8 +255,8 @@
   font-size: 0.85em;
 }
 .compare-badge.is-accept {
-  background: var(--fc-green-dim);
-  color: var(--fc-green);
+  background: var(--fc-keep);
+  color: var(--fc-keep-ink);
 }
 .compare-badge.is-reject {
   background: color-mix(in srgb, var(--fc-reject) 22%, transparent);
@@ -381,8 +381,8 @@
   color: var(--fc-text-faint);
 }
 .review-metric--good {
-  border-color: var(--fc-green-dim);
-  color: var(--fc-green);
+  border-color: var(--fc-keep-dim);
+  color: var(--fc-ok);
 }
 .review-metric--warn {
   border-color: color-mix(in srgb, var(--fc-reject) 55%, transparent);
@@ -442,7 +442,7 @@
 .review-toggle input {
   width: 16px;
   height: 16px;
-  accent-color: var(--fc-green);
+  accent-color: var(--fc-accent);
   cursor: pointer;
 }
 .review-toggle.is-disabled {
@@ -501,8 +501,8 @@
   cursor: pointer;
 }
 .review-suggest__item.is-active {
-  background: var(--fc-green-dim);
-  color: var(--fc-green-ink);
+  background: var(--fc-accent);
+  color: var(--fc-accent-ink);
 }
 
 .review-actions {
@@ -602,7 +602,7 @@
   max-width: 640px;
 }
 .review-report__ok {
-  color: var(--fc-green);
+  color: var(--fc-ok);
   font-weight: 600;
   margin: 0;
 }
@@ -624,15 +624,15 @@
   min-width: 14rem;
   text-align: center;
   font-family: var(--fc-mono);
-  color: var(--fc-green);
+  color: var(--fc-ok);
 }
 
 /* The frame the compare keys act on (1-4, Tab or a click). */
 .compare-cell.is-active {
-  box-shadow: 0 0 0 2px var(--fc-green-dim);
+  box-shadow: 0 0 0 2px var(--fc-accent-dim);
 }
 .compare-cell.is-active.is-accept {
-  box-shadow: 0 0 0 2px var(--fc-green);
+  box-shadow: 0 0 0 2px var(--fc-accent);
 }
 .compare-cell.is-active.is-reject {
   box-shadow: 0 0 0 2px var(--fc-reject);
@@ -646,24 +646,24 @@
   color: var(--fc-text-muted);
 }
 .compare-cell.is-active .compare-cell__key {
-  color: var(--fc-green-ink);
-  background: var(--fc-green);
-  border-color: var(--fc-green);
+  color: var(--fc-accent-ink);
+  background: var(--fc-accent);
+  border-color: var(--fc-accent);
 }
 
 /* Name / ARW brought over from the previous frame of a burst. */
 .review-carried {
   flex: none;
   padding: 2px var(--fc-s2);
-  border: 1px solid var(--fc-green-dim);
+  border: 1px solid var(--fc-accent-dim);
   border-radius: var(--fc-r-pill);
   background: transparent;
-  color: var(--fc-green);
+  color: var(--fc-accent);
   font: inherit;
   font-family: var(--fc-mono);
   font-size: var(--fc-fs-xs);
   cursor: pointer;
 }
 .review-carried:hover {
-  background: var(--fc-green-ink);
+  background: var(--fc-accent-ink);
 }

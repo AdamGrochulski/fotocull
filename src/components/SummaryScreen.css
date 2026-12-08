@@ -25,9 +25,9 @@
   display: grid;
   place-items: center;
   font-size: 1.6rem;
-  color: var(--fc-green-ink);
-  background: var(--fc-green);
-  box-shadow: var(--fc-glow-green);
+  color: var(--fc-keep-ink);
+  background: var(--fc-keep);
+  box-shadow: var(--fc-glow-keep);
   margin-bottom: var(--fc-s2);
 }
 
