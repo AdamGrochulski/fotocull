@@ -42,6 +42,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(jobs::Jobs::default())
         .manage(roots::Roots::default())
         .manage(session::Sessions::default())
@@ -54,6 +55,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             fs_ops::check_dir,
             fs_ops::open_dest_folder,
+            fs_ops::save_csv,
+            fs_ops::copy_text,
             scan::scan_source,
             manifest::renamed_targets,
             index::index_media,

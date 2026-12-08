@@ -250,3 +250,17 @@ ul.ev-notes {
   display: flex;
   gap: var(--fc-s2);
 }
+
+.ev-report {
+  max-height: 18rem;
+  margin: 0;
+  padding: var(--fc-s2) var(--fc-s3);
+  overflow: auto;
+  border-radius: var(--fc-r-sm);
+  background: var(--fc-ground-2);
+  color: var(--fc-text);
+  font-family: var(--fc-mono);
+  font-size: var(--fc-fs-xs);
+  white-space: pre-wrap;
+  user-select: text;
+}

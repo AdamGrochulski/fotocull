@@ -13,7 +13,9 @@ import {
   patternNumbers,
 } from "../lib/naming";
 import { cancelExport, clearExport, startExport, useExportJob } from "../state/exportJob";
-import { openDestFolder } from "../lib/fs";
+import { openDestFolder, saveCsv } from "../lib/fs";
+import { copyText } from "../lib/clipboard";
+import { buildReport, reportCsv, reportText } from "../lib/eventReport";
 import type { MediaMeta } from "../types/photo";
 import { JobProgress } from "./JobProgress";
 import { formatOffset, parseOffset } from "../lib/clock";
@@ -42,7 +44,7 @@ export function newCategoryId(prefix: string): string {
   return `${prefix}-${rand}`;
 }
 
-const TABS = ["categories", "agenda", "clocks", "export"] as const satisfies readonly EventSection[];
+const TABS = ["categories", "agenda", "clocks", "export", "report"] as const satisfies readonly EventSection[];
 
 /** The event window: categories, the agenda (and, later, clocks and export). */
 export function EventDialog() {
@@ -80,6 +82,7 @@ export function EventDialog() {
         {section === "agenda" && <Agenda />}
         {section === "clocks" && <Clocks />}
         {section === "export" && <Export />}
+        {section === "report" && <Report />}
         <div className="settings__actions">
           <button className="fc-btn" onClick={closeEventDialog}>
             {t.dialog.close}
@@ -519,47 +522,60 @@ function OffsetInput({
   );
 }
 
-/** The dry run that says what an export would change. */
-type Check = { kind: "reading" } | { kind: "checking" } | { kind: "idle"; dry?: ExportReport };
-
-/** Export the archive into `export/<category>/{web,full}/`: the settings, a
- * dry run whenever they change, then the job (it runs on when the window
- * closes; the grid header shows it). */
-function Export() {
-  const { destDir, photos, labels, categoryList, event, updateEvent } = useAppState();
-  const t = useT();
-  const tx = t.event.export;
-  const job = useExportJob();
+/** The destination's archive with EXIF, read when a tab opens (the backend
+ * keeps what it read, so the next tab is quick). */
+function useArchive() {
+  const { destDir, photos } = useAppState();
   const [archive, setArchive] = useState<ArchivePhoto[]>();
-  const [check, setCheck] = useState<Check>({ kind: "reading" });
   const [error, setError] = useState<string>();
-  const settings = exportSettings(event.info);
-  const { full, web, pattern, ascii } = settings;
-  const variants = useMemo(() => ({ full, web }), [full, web]);
-
   const scanMeta = useMemo(() => {
     const m = new Map<string, MediaMeta | null | undefined>();
     for (const p of photos) if (p.hash && p.meta) m.set(p.hash, p.meta);
     return m;
   }, [photos]);
-  const cats = useMemo(() => Object.fromEntries(categoryList.map((c) => [c.id, c])), [categoryList]);
-  const plan = useMemo(
-    () => archive && planExport(archive, scanMeta, labels, cats, event.clocks, event.info.date, { pattern, ascii }),
-    [archive, scanMeta, labels, cats, event.clocks, event.info.date, pattern, ascii],
-  );
-
   useEffect(() => {
     if (!destDir) return;
     let live = true;
     archiveMeta(destDir, [...scanMeta.keys()])
-      .then((a) => live && (setArchive(a), setCheck({ kind: "idle" })))
-      .catch((e) => live && (setError(String(e)), setCheck({ kind: "idle" })));
+      .then((a) => live && setArchive(a))
+      .catch((e) => live && setError(String(e)));
     return () => {
       live = false;
     };
-    // The archive is read once per opening; labels and clocks only re-plan.
+    // Read once per opening; labels and clocks only re-plan.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destDir]);
+  return { archive, scanMeta, error };
+}
+
+/** What the category folders get, from the archive and the labels. */
+function usePlan(archive: ArchivePhoto[] | undefined, scanMeta: ReadonlyMap<string, MediaMeta | null | undefined>) {
+  const { labels, categoryList, event } = useAppState();
+  const { pattern, ascii } = exportSettings(event.info);
+  const cats = useMemo(() => Object.fromEntries(categoryList.map((c) => [c.id, c])), [categoryList]);
+  return useMemo(
+    () => archive && planExport(archive, scanMeta, labels, cats, event.clocks, event.info.date, { pattern, ascii }),
+    [archive, scanMeta, labels, cats, event.clocks, event.info.date, pattern, ascii],
+  );
+}
+
+/** The dry run that says what an export would change. */
+type Check = { kind: "checking" } | { kind: "idle"; dry?: ExportReport };
+
+/** Export the archive into `export/<category>/{web,full}/`: the settings, a
+ * dry run whenever they change, then the job (it runs on when the window
+ * closes; the grid header shows it). */
+function Export() {
+  const { destDir, categoryList, event, updateEvent } = useAppState();
+  const t = useT();
+  const tx = t.event.export;
+  const job = useExportJob();
+  const { archive, scanMeta, error: readError } = useArchive();
+  const plan = usePlan(archive, scanMeta);
+  const [check, setCheck] = useState<Check>({ kind: "idle" });
+  const [error, setError] = useState<string | undefined>();
+  const { full, web, pattern, ascii } = exportSettings(event.info);
+  const variants = useMemo(() => ({ full, web }), [full, web]);
 
   // A dry run whenever what would be written changes (not while exporting).
   const running = job.kind === "running";
@@ -604,7 +620,7 @@ function Export() {
     await startExport(destDir, plan.items, variants);
   }
 
-  const busy = check.kind !== "idle" || running;
+  const busy = !plan || check.kind !== "idle" || running;
   const shown = categoryList.filter((c) => plan?.counts[c.id]);
   return (
     <section className="ev-section">
@@ -655,7 +671,7 @@ function Export() {
       <p className="ev-hint">{tx.retouchHint}</p>
       {!patternNumbers(pattern) && <p className="ev-notes is-warn">{tx.noNumber}</p>}
       {!full && !web && <p className="ev-notes is-warn">{tx.noVariant}</p>}
-      {check.kind === "reading" && <p className="ev-hint">{tx.reading}</p>}
+      {!archive && !readError && <p className="ev-hint">{tx.reading}</p>}
       {plan && plan.items.length === 0 && <p className="ev-hint">{tx.empty}</p>}
       {shown.length > 0 && (
         <ol className="ev-cats">
@@ -698,7 +714,7 @@ function Export() {
         check.kind === "idle" && check.dry && !running && <Outcome report={check.dry} dry />
       )}
       {job.kind === "failed" && <p className="ev-notes is-warn">{job.error}</p>}
-      {error && <p className="ev-notes is-warn">{error}</p>}
+      {(error ?? readError) && <p className="ev-notes is-warn">{error ?? readError}</p>}
       {job.kind === "running" && (
         <JobProgress
           key={job.jobId}
@@ -731,6 +747,63 @@ function Export() {
         >
           {tx.run}
         </button>
+      </div>
+    </section>
+  );
+}
+
+/** Numbers for the event's write-up, to copy as text or save as CSV. */
+function Report() {
+  const { categoryList, event } = useAppState();
+  const t = useT();
+  const tr = t.event.report;
+  const { archive, scanMeta, error } = useArchive();
+  const plan = usePlan(archive, scanMeta);
+  const [status, setStatus] = useState<{ text: string; warn?: boolean }>();
+  const words = useMemo(() => ({ ...tr, kinds: t.event.kinds }), [tr, t.event.kinds]);
+  const report = useMemo(
+    () => plan && archive && buildReport(plan, archive.length, categoryList, event.info.date),
+    [plan, archive, categoryList, event.info.date],
+  );
+  const text = report && reportText(report, words);
+
+  async function save() {
+    if (!report) return;
+    try {
+      const path = await saveCsv(tr.fileName(event.info.date), reportCsv(report, words));
+      if (path) setStatus({ text: tr.saved(path) });
+    } catch (e) {
+      setStatus({ text: String(e), warn: true });
+    }
+  }
+
+  return (
+    <section className="ev-section">
+      <p className="ev-hint">{tr.hint}</p>
+      {!archive && !error && <p className="ev-hint">{t.event.export.reading}</p>}
+      {text && <pre className="ev-report">{text}</pre>}
+      {status && <p className={`ev-notes ${status.warn ? "is-warn" : ""}`}>{status.text}</p>}
+      {error && <p className="ev-notes is-warn">{error}</p>}
+      <div className="ev-add">
+        <span />
+        <span className="ev-actions">
+          <button
+            className="fc-btn"
+            disabled={!text}
+            onClick={() =>
+              text &&
+              void copyText(text).then(
+                () => setStatus({ text: tr.copied }),
+                (e) => setStatus({ text: String(e), warn: true }),
+              )
+            }
+          >
+            {tr.copy}
+          </button>
+          <button className="fc-btn fc-btn--primary" disabled={!report} onClick={() => void save()}>
+            {tr.save}
+          </button>
+        </span>
       </div>
     </section>
   );
