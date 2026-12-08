@@ -51,6 +51,27 @@ export const en = {
     categories: "Categories",
     agenda: "Agenda",
     clocks: "Camera clocks",
+    export: "Category folders",
+  },
+  export: {
+    hint: "Copies every archived JPG with a category into export/<category>/full/ (a photo with two categories goes into both). It copies from the destination's archive, so the card isn't needed. Files deleted or edited there by hand are left alone.",
+    reading: "Reading the archive…",
+    empty: "No archived photo has a category yet.",
+    check: "Check",
+    run: "Lay out",
+    plan: (add: number, remove: number, kept: number) =>
+      `To copy: ${add}, to delete: ${remove}, already there: ${kept}.`,
+    notCopied: (n: number) =>
+      `${n} ${enPlural(n, "photo", "photos")} labelled by hand ${enPlural(n, "isn't", "aren't")} in the archive yet: left out.`,
+    rawOnly: (n: number) => `${n} labelled ${enPlural(n, "photo is", "photos are")} ARW only: left out.`,
+    missing: (n: number) =>
+      `${n} ${enPlural(n, "photo isn't", "photos aren't")} on this disk yet (copied on another computer, not synced): left out.`,
+    progress: "Copying",
+    done: (add: number, remove: number) => `Done: ${add} copied, ${remove} deleted.`,
+    changed: (n: number) => `${n} ${enPlural(n, "file was", "files were")} edited since and stayed in place.`,
+    cancelled: "Stopped. What was copied stays; lay out again to finish.",
+    errors: (n: number) => `${n} ${enPlural(n, "error", "errors")}:`,
+    open: "Open folder",
   },
   clock: {
     title: "Camera clock",
@@ -174,6 +195,28 @@ export const pl: Shape<typeof en> = {
     categories: "Kategorie",
     agenda: "Agenda",
     clocks: "Zegary aparatów",
+    export: "Foldery kategorii",
+  },
+  export: {
+    hint: "Kopiuje każdy zarchiwizowany JPG z kategorią do export/<kategoria>/full/ (zdjęcie z dwiema kategoriami trafia do obu). Źródłem jest archiwum w folderze docelowym, więc karta nie jest potrzebna. Pliki usunięte albo zmienione tam ręcznie zostają w spokoju.",
+    reading: "Czytam archiwum…",
+    empty: "Żadne zarchiwizowane zdjęcie nie ma jeszcze kategorii.",
+    check: "Sprawdź",
+    run: "Rozłóż",
+    plan: (add, remove, kept) => `Do skopiowania: ${add}, do usunięcia: ${remove}, już na miejscu: ${kept}.`,
+    notCopied: (n) =>
+      `${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")} z ręczną kategorią ${plPlural(n, "nie jest", "nie są", "nie jest")} jeszcze w archiwum: pominięte.`,
+    rawOnly: (n) =>
+      `${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")} z kategorią ${plPlural(n, "jest", "są", "jest")} tylko w ARW: pominięte.`,
+    missing: (n) =>
+      `${n} ${plPlural(n, "zdjęcia", "zdjęć", "zdjęć")} nie ma jeszcze na tym dysku (skopiowane na innym komputerze, niezsynchronizowane): pominięte.`,
+    progress: "Kopiuję",
+    done: (add, remove) => `Gotowe: skopiowano ${add}, usunięto ${remove}.`,
+    changed: (n) =>
+      `${n} ${plPlural(n, "plik zmieniony", "pliki zmienione", "plików zmienionych")} od tamtej pory ${plPlural(n, "został", "zostały", "zostało")} na miejscu.`,
+    cancelled: "Zatrzymano. Skopiowane pliki zostają, rozłóż jeszcze raz, żeby dokończyć.",
+    errors: (n) => `${n} ${plPlural(n, "błąd", "błędy", "błędów")}:`,
+    open: "Otwórz folder",
   },
   clock: {
     title: "Zegar aparatu",

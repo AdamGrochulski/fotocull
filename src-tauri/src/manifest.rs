@@ -168,6 +168,14 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// `/`-separated, lowercase. Absolute paths of older versions keep their last
 /// folders (`unique/jpg/Ania.JPG`), which is all that matters.
 pub fn target_key(stored: &str) -> String {
+    target_tail(stored).to_lowercase()
+}
+
+/// A stored target path relative to the destination, as written: the file and
+/// its `[unique/]jpg|raw|video` folders (`E:\\Photos\\jpg\\A.JPG` → `jpg/A.JPG`).
+/// Nothing else of the stored path is kept, so it can't point out of the
+/// destination (a file name `..` aside, which callers refuse).
+pub fn target_tail(stored: &str) -> String {
     let parts: Vec<&str> = stored.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
     let mut tail: Vec<&str> = Vec::new();
     if let Some((file, rest)) = parts.split_last() {
@@ -182,7 +190,7 @@ pub fn target_key(stored: &str) -> String {
         }
     }
     tail.reverse();
-    tail.join("/").to_lowercase()
+    tail.join("/")
 }
 
 /// The destination's manifests as one copy run uses them: every computer's
@@ -303,6 +311,8 @@ mod tests {
         assert_eq!(target_key(r"E:\Photos\unique\raw\Ania_1.ARW"), "unique/raw/ania_1.arw");
         assert_eq!(target_key("/mnt/d/Photos/jpg/DSC1.JPG"), "jpg/dsc1.jpg");
         assert_eq!(target_key("/srv/video/C0001.MP4"), "video/c0001.mp4");
+        assert_eq!(target_tail(r"E:\Photos\unique\jpg\Ania_1.JPG"), "unique/jpg/Ania_1.JPG");
+        assert_eq!(target_tail("../../etc/jpg/x.JPG"), "jpg/x.JPG");
     }
 
     #[test]

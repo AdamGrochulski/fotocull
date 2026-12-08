@@ -193,3 +193,12 @@ ul.ev-notes {
   width: 6.5rem;
   text-align: right;
 }
+
+.ev-export {
+  grid-template-columns: 1fr auto;
+}
+
+.ev-actions {
+  display: flex;
+  gap: var(--fc-s2);
+}

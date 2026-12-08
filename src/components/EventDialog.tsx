@@ -2,7 +2,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useAppState } from "../state/appStore";
 import { closeEventDialog, openEventDialog, useEventDialog, type EventSection } from "../state/eventDialog";
-import { addCategories, cameraKey, renumber, strip, type OrderedCategory } from "../lib/labels";
+import { addCategories, cameraKey, missingBuiltins, renumber, strip, type OrderedCategory } from "../lib/labels";
+import {
+  archiveMeta,
+  exportCategories,
+  onExportProgress,
+  planExport,
+  type ArchivePhoto,
+  type ExportProgress,
+  type ExportReport,
+} from "../lib/export";
+import { cancelJob, isCancelled, newJobId } from "../lib/jobs";
+import { openDestFolder } from "../lib/fs";
+import type { MediaMeta } from "../types/photo";
+import { JobProgress } from "./JobProgress";
 import { formatOffset, parseOffset } from "../lib/clock";
 import { commonDate, parseAgenda, planImport, type RowKind } from "../lib/agenda";
 import type { Category } from "../lib/event";
@@ -29,7 +42,7 @@ export function newCategoryId(prefix: string): string {
   return `${prefix}-${rand}`;
 }
 
-const TABS = ["categories", "agenda", "clocks"] as const satisfies readonly EventSection[];
+const TABS = ["categories", "agenda", "clocks", "export"] as const satisfies readonly EventSection[];
 
 /** The event window: categories, the agenda (and, later, clocks and export). */
 export function EventDialog() {
@@ -66,6 +79,7 @@ export function EventDialog() {
         {section === "categories" && <Categories />}
         {section === "agenda" && <Agenda />}
         {section === "clocks" && <Clocks />}
+        {section === "export" && <Export />}
         <div className="settings__actions">
           <button className="fc-btn" onClick={closeEventDialog}>
             {t.dialog.close}
@@ -481,5 +495,170 @@ function OffsetInput({
         }
       }}
     />
+  );
+}
+
+type ExportStep =
+  | { kind: "reading" }
+  | { kind: "idle"; dry?: ExportReport }
+  | { kind: "checking" }
+  | { kind: "running"; jobId: string; progress?: ExportProgress; cancelling?: boolean }
+  | { kind: "done"; report: ExportReport };
+
+/** Lay the archive out into `export/<category>/full/`: a dry run first, then
+ * the copy as a background job. */
+function Export() {
+  const { destDir, photos, labels, categoryList, event, updateEvent } = useAppState();
+  const t = useT();
+  const tx = t.event.export;
+  const [archive, setArchive] = useState<ArchivePhoto[]>();
+  const [step, setStep] = useState<ExportStep>({ kind: "reading" });
+  const [error, setError] = useState<string>();
+
+  const scanMeta = useMemo(() => {
+    const m = new Map<string, MediaMeta | null | undefined>();
+    for (const p of photos) if (p.hash && p.meta) m.set(p.hash, p.meta);
+    return m;
+  }, [photos]);
+  const cats = useMemo(() => Object.fromEntries(categoryList.map((c) => [c.id, c])), [categoryList]);
+  const plan = useMemo(
+    () => archive && planExport(archive, scanMeta, labels, cats, event.clocks, event.info.date),
+    [archive, scanMeta, labels, cats, event.clocks, event.info.date],
+  );
+
+  async function check(items = plan?.items) {
+    if (!destDir || !items) return;
+    setStep({ kind: "checking" });
+    try {
+      setStep({ kind: "idle", dry: await exportCategories(destDir, newJobId("export"), items, true) });
+    } catch (e) {
+      setError(String(e));
+      setStep({ kind: "idle" });
+    }
+  }
+
+  useEffect(() => {
+    if (!destDir) return;
+    let live = true;
+    archiveMeta(destDir, [...scanMeta.keys()])
+      .then((a) => live && (setArchive(a), setStep({ kind: "idle" })))
+      .catch((e) => live && (setError(String(e)), setStep({ kind: "idle" })));
+    return () => {
+      live = false;
+    };
+    // The archive is read once per opening; labels and clocks only re-plan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destDir]);
+
+  // The first check runs by itself once the archive is read.
+  const checked = useRef(false);
+  useEffect(() => {
+    if (plan && !checked.current && plan.items.length) {
+      checked.current = true;
+      void check(plan.items);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan]);
+
+  async function run() {
+    if (!destDir || !plan) return;
+    // Built-ins get their name saved, so every computer makes the same folder.
+    const builtins = missingBuiltins(event.categories, t.event.builtin);
+    if (Object.keys(builtins).length) updateEvent({ categories: builtins });
+    const jobId = newJobId("export");
+    setError(undefined);
+    setStep({ kind: "running", jobId });
+    const stop = await onExportProgress((p) => {
+      if (p.jobId === jobId) setStep((s) => (s.kind === "running" ? { ...s, progress: p } : s));
+    });
+    try {
+      setStep({ kind: "done", report: await exportCategories(destDir, jobId, plan.items, false) });
+    } catch (e) {
+      if (!isCancelled(e)) setError(String(e));
+      setStep({ kind: "idle" });
+    } finally {
+      stop();
+    }
+  }
+
+  const busy = step.kind === "reading" || step.kind === "checking" || step.kind === "running";
+  const shown = categoryList.filter((c) => plan?.counts[c.id]);
+  return (
+    <section className="ev-section">
+      <p className="ev-hint">{tx.hint}</p>
+      {step.kind === "reading" && <p className="ev-hint">{tx.reading}</p>}
+      {plan && plan.items.length === 0 && <p className="ev-hint">{tx.empty}</p>}
+      {shown.length > 0 && (
+        <ol className="ev-cats">
+          {shown.map((c) => (
+            <li key={c.id} className="ev-cat ev-export">
+              <span className="ev-mono">export/{c.name}/full</span>
+              <span className="ev-cat__count">{t.event.clocks.photos(plan!.counts[c.id])}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {plan && (plan.notCopied > 0 || plan.rawOnly > 0) && (
+        <ul className="ev-notes">
+          {plan.notCopied > 0 && <li>{tx.notCopied(plan.notCopied)}</li>}
+          {plan.rawOnly > 0 && <li>{tx.rawOnly(plan.rawOnly)}</li>}
+        </ul>
+      )}
+      {step.kind === "idle" && step.dry && <Outcome report={step.dry} dry />}
+      {step.kind === "done" && <Outcome report={step.report} />}
+      {error && <p className="ev-notes is-warn">{error}</p>}
+      {step.kind === "running" && (
+        <JobProgress
+          label={tx.progress}
+          done={step.progress?.done ?? 0}
+          total={step.progress?.total ?? 0}
+          bytesDone={step.progress?.bytesDone}
+          bytesTotal={step.progress?.bytesTotal}
+          current={step.progress?.current}
+          cancelling={step.cancelling}
+          onCancel={() => {
+            setStep((s) => (s.kind === "running" ? { ...s, cancelling: true } : s));
+            void cancelJob(step.jobId);
+          }}
+        />
+      )}
+      <div className="ev-add">
+        <button className="fc-btn" onClick={() => void openDestFolder().catch((e) => setError(String(e)))}>
+          {tx.open}
+        </button>
+        <span className="ev-actions">
+          <button className="fc-btn" onClick={() => void check()} disabled={busy || !plan?.items.length}>
+            {tx.check}
+          </button>
+          <button className="fc-btn fc-btn--primary" onClick={() => void run()} disabled={busy || !plan?.items.length}>
+            {tx.run}
+          </button>
+        </span>
+      </div>
+    </section>
+  );
+}
+
+function Outcome({ report, dry }: { report: ExportReport; dry?: boolean }) {
+  const tx = useT().event.export;
+  const warn = report.errors.length > 0;
+  return (
+    <div className={`ev-notes ${warn ? "is-warn" : ""}`}>
+      {dry ? tx.plan(report.added, report.removed, report.kept) : tx.done(report.added, report.removed)}
+      {report.missing > 0 && <> {tx.missing(report.missing)}</>}
+      {report.changed > 0 && <> {tx.changed(report.changed)}</>}
+      {report.cancelled && <> {tx.cancelled}</>}
+      {warn && (
+        <>
+          {" "}
+          {tx.errors(report.errors.length)}
+          <ul>
+            {report.errors.slice(0, 8).map((e, i) => (
+              <li key={i}>{e}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }

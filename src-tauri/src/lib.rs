@@ -1,6 +1,7 @@
 mod copy;
 mod event;
 mod exif;
+mod export;
 mod fs_ops;
 mod index;
 mod jobs;
@@ -61,6 +62,8 @@ pub fn run() {
             session::session_put,
             event::event_open,
             event::event_put,
+            export::archive_meta,
+            export::export_categories,
             jobs::cancel_job
         ])
         .run(tauri::generate_context!())

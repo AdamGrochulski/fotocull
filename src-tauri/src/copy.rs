@@ -106,7 +106,7 @@ pub struct CopyProgress {
 }
 
 /// Called with each chunk's size; an error (cancel) stops the copy.
-type OnChunk<'a> = &'a mut dyn FnMut(u64) -> Result<(), String>;
+pub(crate) type OnChunk<'a> = &'a mut dyn FnMut(u64) -> Result<(), String>;
 
 fn extension_of(path: &str) -> String {
     Path::new(path)
@@ -117,7 +117,7 @@ fn extension_of(path: &str) -> String {
 }
 
 /// A candidate file name: `base` + optional `_n` suffix + `.ext`.
-fn candidate_name(base: &str, n: usize, ext: &str) -> String {
+pub(crate) fn candidate_name(base: &str, n: usize, ext: &str) -> String {
     if n == 0 {
         format!("{base}.{ext}")
     } else {
@@ -146,7 +146,7 @@ fn is_free(names: &HashSet<String>, book: &Book, rel: &str, name: &str) -> bool 
 
 /// Suffix of an in-flight copy. A file only gets its real name once its bytes
 /// are on disk and verified, so an interrupted copy never looks finished.
-const PART_SUFFIX: &str = ".fotocull-part";
+pub(crate) const PART_SUFFIX: &str = ".fotocull-part";
 
 /// `<dst>.<machine>.fotocull-part`: the computer in the name lets each one
 /// clean up only its own leftovers in a shared folder.
@@ -161,7 +161,7 @@ fn part_path(dst: &Path, machine: &str) -> PathBuf {
 /// only then rename it into place. Returns the SHA-256 of the content.
 /// On any failure (or cancel, via `on_chunk`) the partial file is removed.
 /// Never touches `src`.
-fn copy_verified(src: &Path, dst: &Path, machine: &str, on_chunk: OnChunk) -> Result<String, String> {
+pub(crate) fn copy_verified(src: &Path, dst: &Path, machine: &str, on_chunk: OnChunk) -> Result<String, String> {
     use sha2::{Digest, Sha256};
 
     let tmp = part_path(dst, machine);
