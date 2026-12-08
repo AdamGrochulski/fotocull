@@ -63,16 +63,16 @@
 }
 .grid-category {
   max-width: 14rem;
-  padding: 4px 8px;
+  padding: 4px 22px 4px 8px;
   border: 1px solid var(--fc-line-hi);
   border-radius: var(--fc-r-pill);
-  background: transparent;
+  background-color: transparent;
   color: var(--fc-text-muted);
   font-family: var(--fc-sans);
   font-size: var(--fc-fs-xs);
 }
 .grid-category.is-active {
-  background: var(--fc-line-hi);
+  background-color: var(--fc-line-hi);
   color: var(--fc-text);
 }
 .grid-category option {

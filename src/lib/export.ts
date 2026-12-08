@@ -29,6 +29,8 @@ export interface ExportReport {
   changed: number;
   /** Photos whose JPG isn't in the archive on this disk. */
   missing: number;
+  /** Files no longer wanted that another computer put there. */
+  foreign: number;
   errors: string[];
   cancelled: boolean;
 }

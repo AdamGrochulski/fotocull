@@ -90,6 +90,9 @@ pub struct ExportReport {
     pub changed: usize,
     /// Photos not in the archive or whose JPG isn't on this disk.
     pub missing: usize,
+    /// Files no longer wanted that another computer put there: that computer
+    /// deletes them when it lays out next.
+    pub foreign: usize,
     pub errors: Vec<String>,
     pub cancelled: bool,
 }
@@ -285,6 +288,11 @@ fn run(
         .map(|(rel, _)| rel.clone())
         .collect();
     removals.sort();
+    report.foreign = foreign
+        .iter()
+        .filter(|(rel, w)| !wanted_set.contains(&(parent_rel(rel).to_lowercase(), w.photo.as_str())))
+        .filter(|(rel, _)| dest.join(rel).is_file())
+        .count();
 
     // Names in use per folder: on disk, in any registry, or planned now.
     let mut used: HashMap<String, HashSet<String>> = HashMap::new();
@@ -570,7 +578,7 @@ mod tests {
         let h = d.archive(&[("jpg/DSC1.JPG", "one"), ("jpg/DSC2.JPG", "two")]);
         d.run("a", &[(&h[0], &["Grupowe"]), (&h[1], &["Grupowe"])], false);
         let r = d.run("b", &[(&h[0], &["Grupowe"])], false);
-        assert_eq!((r.added, r.kept, r.removed), (0, 1, 0));
+        assert_eq!((r.added, r.kept, r.removed, r.foreign), (0, 1, 0, 1));
         assert!(d.has("export/Grupowe/full/DSC2.JPG"), "a's file stays for a to remove");
     }
 

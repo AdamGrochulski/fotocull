@@ -70,6 +70,8 @@ export const en = {
     done: (add: number, remove: number) => `Done: ${add} copied, ${remove} deleted.`,
     changed: (n: number) => `${n} ${enPlural(n, "file was", "files were")} edited since and stayed in place.`,
     cancelled: "Stopped. What was copied stays; lay out again to finish.",
+    foreign: (n: number) =>
+      `${n} ${enPlural(n, "file", "files")} no longer needed ${enPlural(n, "was", "were")} put there by another computer and ${enPlural(n, "goes", "go")} when that computer lays out again.`,
     errors: (n: number) => `${n} ${enPlural(n, "error", "errors")}:`,
     open: "Open folder",
   },
@@ -215,6 +217,8 @@ export const pl: Shape<typeof en> = {
     changed: (n) =>
       `${n} ${plPlural(n, "plik zmieniony", "pliki zmienione", "plików zmienionych")} od tamtej pory ${plPlural(n, "został", "zostały", "zostało")} na miejscu.`,
     cancelled: "Zatrzymano. Skopiowane pliki zostają, rozłóż jeszcze raz, żeby dokończyć.",
+    foreign: (n) =>
+      `${n} ${plPlural(n, "niepotrzebny już plik", "niepotrzebne już pliki", "niepotrzebnych już plików")} dodał inny komputer: ${plPlural(n, "zniknie", "znikną", "zniknie")}, gdy tam ktoś rozłoży jeszcze raz.`,
     errors: (n) => `${n} ${plPlural(n, "błąd", "błędy", "błędów")}:`,
     open: "Otwórz folder",
   },

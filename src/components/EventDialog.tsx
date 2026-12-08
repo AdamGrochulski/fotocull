@@ -164,11 +164,15 @@ function Categories() {
             <li key={c.id} className="ev-cat">
               <kbd className="ev-cat__key">{c.key ? `⇧${c.key}` : ""}</kbd>
               <NameInput value={c.name} title={td.nameTitle} onCommit={(name) => rename(c, name)} />
-              <span className="ev-cat__kind">
-                {t.kinds[c.kind]}
-                {c.kind === "lecture" && c.start ? ` ${c.start}-${c.end ?? "?"}` : ""}
+              <span className="ev-cat__meta">
+                {!builtin && (
+                  <span className="ev-cat__kind">
+                    {t.kinds[c.kind]}
+                    {c.kind === "lecture" && c.start ? ` ${c.start}-${c.end ?? "?"}` : ""}
+                  </span>
+                )}
+                <span className="ev-cat__count">{td.counts(n.auto, n.manual)}</span>
               </span>
-              <span className="ev-cat__count">{td.counts(n.auto, n.manual)}</span>
               <span className="ev-cat__tools">
                 <button className="fc-btn ev-icon" onClick={() => move(k, -1)} disabled={k === 0} title={td.moveUp}>
                   ↑
@@ -647,6 +651,7 @@ function Outcome({ report, dry }: { report: ExportReport; dry?: boolean }) {
       {dry ? tx.plan(report.added, report.removed, report.kept) : tx.done(report.added, report.removed)}
       {report.missing > 0 && <> {tx.missing(report.missing)}</>}
       {report.changed > 0 && <> {tx.changed(report.changed)}</>}
+      {report.foreign > 0 && <> {tx.foreign(report.foreign)}</>}
       {report.cancelled && <> {tx.cancelled}</>}
       {warn && (
         <>

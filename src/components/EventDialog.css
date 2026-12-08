@@ -40,7 +40,7 @@
 
 .ev-cat {
   display: grid;
-  grid-template-columns: 2.2rem minmax(8rem, 1fr) auto auto auto;
+  grid-template-columns: 2.2rem minmax(8rem, 1fr) 10.5rem auto;
   align-items: center;
   gap: var(--fc-s2);
   padding: 0.2rem 0.3rem;
@@ -66,6 +66,12 @@
   white-space: nowrap;
 }
 
+.ev-cat__meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
 .ev-cat__tools {
   display: inline-flex;
   gap: 2px;
@@ -82,9 +88,13 @@
   padding: 0.25rem 0.45rem;
   border: 1px solid var(--fc-line);
   border-radius: var(--fc-r-sm);
-  background: var(--fc-ground-2);
+  background-color: var(--fc-ground-2);
   color: var(--fc-text);
   font: inherit;
+}
+
+select.ev-input {
+  padding-right: 1.4rem;
 }
 
 .ev-input:focus {
@@ -148,7 +158,7 @@
 }
 
 .ev-table select {
-  padding: 0.1rem 0.3rem;
+  padding: 0.1rem 1.4rem 0.1rem 0.3rem;
 }
 
 .ev-mono {
