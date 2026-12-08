@@ -3,6 +3,7 @@ mod event;
 mod exif;
 mod export;
 mod fs_ops;
+mod imaging;
 mod index;
 mod jobs;
 mod machine;

@@ -1,17 +1,15 @@
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use fast_image_resize as fr;
-use image::{metadata::Orientation, DynamicImage, RgbImage};
+use image::RgbImage;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::exif::parse_meta;
+use crate::imaging::{self, FilterType};
 use crate::roots::Roots;
 
 /// Longest side of the review preview. Sharp on a 1440p screen at Fit, and a
@@ -129,25 +127,15 @@ pub fn ensure(dir: &Path, hash: &str, source: &str) -> Result<PreviewInfo, Strin
     }
 
     let bytes = std::fs::read(source).map_err(|e| format!("cannot read {source}: {e}"))?;
-    let (image, (width, height)) = decode_for_preview(&bytes)?;
-    let orientation = parse_meta(&bytes[..bytes.len().min(1024 * 1024)])
-        .and_then(|m| m.orientation)
-        .and_then(|o| Orientation::from_exif(o as u8))
-        .unwrap_or(Orientation::NoTransforms);
+    let decoded = imaging::decode(&bytes, Some(PREVIEW_SIDE))?;
+    let (width, height) = decoded.size;
+    let orientation = imaging::orientation(&bytes);
 
-    let mut preview = DynamicImage::ImageRgb8(fit(&image, PREVIEW_SIDE)?);
-    preview.apply_orientation(orientation);
-    let preview = preview.into_rgb8();
-    let thumb = fit(&preview, THUMB_SIDE)?;
+    let preview = imaging::upright(imaging::fit(&decoded.image, PREVIEW_SIDE, FilterType::Bilinear)?, orientation);
+    let thumb = imaging::fit(&preview, THUMB_SIDE, FilterType::Bilinear)?;
     let (over_pct, under_pct) = clipping(&preview);
 
-    let rotated = matches!(
-        orientation,
-        Orientation::Rotate90
-            | Orientation::Rotate270
-            | Orientation::Rotate90FlipH
-            | Orientation::Rotate270FlipH
-    );
+    let rotated = imaging::turns_sideways(orientation);
     let info = PreviewInfo {
         hash: hash.to_string(),
         thumb: thumb_path.to_string_lossy().to_string(),
@@ -161,92 +149,11 @@ pub fn ensure(dir: &Path, hash: &str, source: &str) -> Result<PreviewInfo, Strin
     if let Some(shard) = preview_path.parent() {
         std::fs::create_dir_all(shard).map_err(|e| format!("cannot create cache: {e}"))?;
     }
-    write_atomic(&preview_path, &encode(&preview, PREVIEW_QUALITY)?)?;
-    write_atomic(&thumb_path, &encode(&thumb, THUMB_QUALITY)?)?;
+    write_atomic(&preview_path, &imaging::encode(&preview, PREVIEW_QUALITY, &[])?)?;
+    write_atomic(&thumb_path, &imaging::encode(&thumb, THUMB_QUALITY, &[])?)?;
     let json = serde_json::to_vec(&info).map_err(|e| e.to_string())?;
     write_atomic(&info_path, &json)?;
     Ok(info)
-}
-
-/// Decode a JPEG at the smallest DCT scale that still covers the preview size
-/// (a 24 MP frame decodes at 1/2, about twice as fast as full size). Falls
-/// back to the general decoder for anything jpeg-decoder rejects. Returns the
-/// pixels and the original (stored, pre-orientation) size.
-fn decode_for_preview(bytes: &[u8]) -> Result<(RgbImage, (u32, u32)), String> {
-    let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
-    let scaled = decoder.read_info().ok().and_then(|_| {
-        let info = decoder.info()?;
-        let (w, h) = (info.width as u32, info.height as u32);
-        let long = w.max(h).max(1);
-        let want = |side: u32| ((side as u64 * PREVIEW_SIDE as u64).div_ceil(long as u64)) as u16;
-        let (sw, sh) = decoder.scale(want(w), want(h)).ok()?;
-        let pixels = decoder.decode().ok()?;
-        let rgb = to_rgb(pixels, decoder.info()?.pixel_format, sw as u32, sh as u32)?;
-        Some((rgb, (w, h)))
-    });
-    if let Some(done) = scaled {
-        return Ok(done);
-    }
-    let img = image::load_from_memory(bytes).map_err(|e| format!("cannot decode: {e}"))?;
-    let size = (img.width(), img.height());
-    Ok((img.into_rgb8(), size))
-}
-
-fn to_rgb(
-    pixels: Vec<u8>,
-    format: jpeg_decoder::PixelFormat,
-    w: u32,
-    h: u32,
-) -> Option<RgbImage> {
-    use jpeg_decoder::PixelFormat::*;
-    let rgb = match format {
-        RGB24 => pixels,
-        L8 => pixels.iter().flat_map(|&l| [l, l, l]).collect(),
-        L16 => pixels.chunks_exact(2).flat_map(|c| [c[0], c[0], c[0]]).collect(),
-        CMYK32 => pixels
-            .chunks_exact(4)
-            .flat_map(|c| {
-                let k = 255 - c[3] as u16;
-                let ch = |v: u8| ((255 - v as u16) * k / 255) as u8;
-                [ch(c[0]), ch(c[1]), ch(c[2])]
-            })
-            .collect(),
-    };
-    RgbImage::from_raw(w, h, rgb)
-}
-
-/// Downscale to fit within `side` x `side` (never upscales).
-fn fit(img: &RgbImage, side: u32) -> Result<RgbImage, String> {
-    let (w, h) = img.dimensions();
-    let long = w.max(h);
-    if long <= side {
-        return Ok(img.clone());
-    }
-    let nw = ((w as u64 * side as u64) / long as u64).max(1) as u32;
-    let nh = ((h as u64 * side as u64) / long as u64).max(1) as u32;
-    let mut dst = fr::images::Image::new(nw, nh, fr::PixelType::U8x3);
-    fr::Resizer::new()
-        .resize(
-            img,
-            &mut dst,
-            &fr::ResizeOptions::new()
-                .resize_alg(fr::ResizeAlg::Convolution(fr::FilterType::Bilinear)),
-        )
-        .map_err(|e| format!("cannot resize: {e}"))?;
-    RgbImage::from_raw(nw, nh, dst.into_vec()).ok_or_else(|| "resize failed".to_string())
-}
-
-fn encode(img: &RgbImage, quality: u8) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    jpeg_encoder::Encoder::new(&mut out, quality)
-        .encode(
-            img.as_raw(),
-            img.width() as u16,
-            img.height() as u16,
-            jpeg_encoder::ColorType::Rgb,
-        )
-        .map_err(|e| format!("cannot encode preview: {e}"))?;
-    Ok(out)
 }
 
 /// Clipped highlight / shadow share from luma, the same signal the exposure
@@ -405,14 +312,6 @@ pub fn warm_previews(app: AppHandle, items: Vec<PreviewRequest>) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn fit_keeps_aspect_and_never_upscales() {
-        let img = RgbImage::new(6000, 4000);
-        assert_eq!(fit(&img, 2560).unwrap().dimensions(), (2560, 1706));
-        let small = RgbImage::new(300, 200);
-        assert_eq!(fit(&small, 2560).unwrap().dimensions(), (300, 200));
-    }
 
     #[test]
     fn clipping_counts_extremes() {
