@@ -26,7 +26,8 @@ import type { Photo } from "../types/photo";
 import "./GridView.css";
 
 /** "all" leaves out photos copied this session and those from earlier
- * sessions; "copied", "rejectedEarlier" and "noRaw" show only them. */
+ * sessions (copied ones stay in when a category is picked, so their labels
+ * can be changed); "copied", "rejectedEarlier" and "noRaw" show only them. */
 type Filter = "all" | "undecided" | "accepted" | "rejected" | "copied" | "rejectedEarlier" | "noRaw";
 
 /** Copied wins over an earlier status (a RAW just added), which wins over copying. */
@@ -161,7 +162,7 @@ export function GridView() {
       if (category === "none") return list.length === 0;
       return list.some((l) => l.id === category.id);
     };
-    return buildItems(groups, decisions, statuses, filter, stack, expanded, inCategory);
+    return buildItems(groups, decisions, statuses, filter, stack, expanded, inCategory, category !== "any");
   }, [groups, decisions, statuses, filter, stack, expanded, category, photoLabels]);
   const position = useMemo(() => {
     const m = new Map<number, number>();
@@ -586,11 +587,12 @@ function stackLabels(stack: number[], photoLabels: Label[][]): Label[] {
   return [...out.values()];
 }
 
-function passes(d: Decision | undefined, status: Status | undefined, filter: Filter): boolean {
+function passes(d: Decision | undefined, status: Status | undefined, filter: Filter, copiedToo: boolean): boolean {
   if (filter === "copied") return status === "copied";
   if (filter === "rejectedEarlier") return status === "rejected";
   if (filter === "noRaw") return status === "noRaw";
-  if (status === "copied" || status === "rejected" || status === "noRaw") return false;
+  if (status === "copied" || status === "noRaw") return filter === "all" && copiedToo;
+  if (status === "rejected") return false;
   if (filter === "all") return true;
   if (filter === "undecided") return !d;
   if (filter === "accepted") return d?.kind === "accept";
@@ -605,10 +607,11 @@ function buildItems(
   stack: boolean,
   expanded: Set<number>,
   inCategory: (i: number) => boolean,
+  copiedToo: boolean,
 ): Item[] {
   const items: Item[] = [];
   for (const g of groups) {
-    const members = g.filter((i) => passes(decisions[i], statuses[i], filter) && inCategory(i));
+    const members = g.filter((i) => passes(decisions[i], statuses[i], filter, copiedToo) && inCategory(i));
     if (members.length === 0) continue;
     const burst = g.length > 1;
     if (stack && members.length > 1 && !expanded.has(g[0])) {
