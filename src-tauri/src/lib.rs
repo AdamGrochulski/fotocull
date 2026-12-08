@@ -1,4 +1,5 @@
 mod copy;
+mod event;
 mod exif;
 mod fs_ops;
 mod index;
@@ -10,6 +11,7 @@ mod preview;
 mod roots;
 mod scan;
 mod session;
+mod shard;
 
 use tauri::Manager;
 
@@ -38,6 +40,7 @@ pub fn run() {
         .manage(jobs::Jobs::default())
         .manage(roots::Roots::default())
         .manage(session::Sessions::default())
+        .manage(event::Events::default())
         .setup(|app| {
             machine::init(app.handle());
             preview::init(app.handle());
@@ -56,6 +59,8 @@ pub fn run() {
             copy::copy_media,
             session::session_open,
             session::session_put,
+            event::event_open,
+            event::event_put,
             jobs::cancel_job
         ])
         .run(tauri::generate_context!())

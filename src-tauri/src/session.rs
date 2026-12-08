@@ -7,11 +7,11 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::manifest::{shard_files, write_atomic};
+use crate::shard::{load_own, now_ms, read_json};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -113,17 +113,11 @@ pub struct LegacyRecord {
 }
 
 fn own_path(dest_dir: &str, machine: &str) -> PathBuf {
-    Path::new(dest_dir).join(".fotocull").join(format!("sessions-{machine}.json"))
+    crate::shard::own_path(dest_dir, "sessions", machine)
 }
 
 fn read_shard(path: &Path) -> Result<Shard, String> {
-    let data = std::fs::read_to_string(path)
-        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-    serde_json::from_str(&data).map_err(|e| format!("Corrupted {}: {e}", path.display()))
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    read_json(path)
 }
 
 /// Latest entry per hash across shards (ties go to the later shard), with
@@ -167,19 +161,7 @@ impl Open {
     /// Load this computer's file. A corrupted one is set aside (`.bad`) rather
     /// than blocking the destination; the other computers' files still count.
     fn load(dest_dir: &str, machine: &str, legacy: Option<LegacyRecord>) -> Result<Self, String> {
-        let path = own_path(dest_dir, machine);
-        let existing = if path.exists() {
-            match read_shard(&path) {
-                Ok(shard) => Some(shard),
-                Err(e) => {
-                    eprintln!("fotocull: {e}");
-                    let _ = std::fs::rename(&path, path.with_extension("json.bad"));
-                    None
-                }
-            }
-        } else {
-            None
-        };
+        let existing: Option<Shard> = load_own(&own_path(dest_dir, machine));
         let mut open = Open {
             dest_dir: dest_dir.to_string(),
             machine: machine.to_string(),
