@@ -1,6 +1,11 @@
 <div align="center">
   <img src="assets/logo.png" alt="fotocull" width="120" />
-  <h1>fotocull</h1>
+  <h1>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/brand/fotocull-logotyp-ciemne-tlo.svg" />
+      <img src="assets/brand/fotocull-logotyp-jasne-tlo.svg" alt="fotocull" width="300" />
+    </picture>
+  </h1>
   <p>Desktop app for going through photos from a camera card and keeping the good ones.</p>
   <p><a href="../../releases/latest">Download the latest release</a></p>
 </div>
