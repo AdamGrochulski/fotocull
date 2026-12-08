@@ -14,6 +14,7 @@ mod roots;
 mod scan;
 mod session;
 mod shard;
+mod web;
 
 use tauri::Manager;
 

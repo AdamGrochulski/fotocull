@@ -1298,7 +1298,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   function updateEvent(delta: Omit<EventDelta, "labels">) {
     const cur = eventRef.current;
     setEventStored({
-      info: patched(cur.info as Record<string, string>, delta.event) as EventInfo,
+      info: patched(cur.info as Record<string, unknown>, delta.event) as EventInfo,
       categories: patched(cur.categories, delta.categories),
       clocks: patched(cur.clocks, delta.clocks),
     });

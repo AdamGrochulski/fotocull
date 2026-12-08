@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { MediaMeta } from "../types/photo";
 import type { Category, Clock, LabelOverrides } from "./event";
-import { autoCategory, correctedMs, effectiveLabels, lectureSlots } from "./labels";
+import { autoCategory, correctedMs, effectiveLabels, formatLocal, lectureSlots } from "./labels";
+import { categoryFileName, fileStem, numberWidth, type ExportSettings } from "./naming";
 
 /** A photo in the destination's archive. */
 export interface ArchivePhoto {
@@ -15,21 +16,35 @@ export interface ArchivePhoto {
   meta?: MediaMeta | null;
 }
 
-/** A photo and the names of the categories it goes to. */
+/** A category folder and the photo's file name there (no extension). */
+export interface Place {
+  folder: string;
+  name: string;
+}
+
+/** A photo and where it goes. */
 export interface ExportItem {
   hash: string;
-  folders: string[];
+  places: Place[];
+}
+
+/** Which versions the category folders get. */
+export interface Variants {
+  full: boolean;
+  web: boolean;
 }
 
 export interface ExportReport {
   added: number;
+  /** Own files renamed because the numbering moved. */
+  renamed: number;
   removed: number;
   kept: number;
-  /** Own files whose label is gone but that were edited since: left there. */
+  /** Own files that should go but were edited since: left there. */
   changed: number;
   /** Photos whose JPG isn't in the archive on this disk. */
   missing: number;
-  /** Files no longer wanted that another computer put there. */
+  /** Another computer's files that no longer match: it updates them. */
   foreign: number;
   errors: string[];
   cancelled: boolean;
@@ -49,14 +64,15 @@ export async function archiveMeta(destDir: string, known: string[]): Promise<Arc
   return invoke<ArchivePhoto[]>("archive_meta", { destDir, known });
 }
 
-/** Make `export/<category>/full/` match the labels (or, dry, count what would change). */
+/** Make `export/<category>/{full,web}/` match (or, dry, count what would change). */
 export async function exportCategories(
   destDir: string,
   jobId: string,
   items: ExportItem[],
+  variants: Variants,
   dryRun: boolean,
 ): Promise<ExportReport> {
-  return invoke<ExportReport>("export_categories", { destDir, jobId, items, dryRun });
+  return invoke<ExportReport>("export_categories", { destDir, jobId, items, variants, dryRun });
 }
 
 export async function onExportProgress(cb: (p: ExportProgress) => void): Promise<UnlistenFn> {
@@ -67,15 +83,25 @@ export interface ExportPlan {
   items: ExportItem[];
   /** Photos per category id. */
   counts: Record<string, number>;
+  /** The first and last file name per category id. */
+  names: Record<string, [string, string]>;
   /** Labelled by hand but not in the archive: left out. */
   notCopied: number;
   /** In the archive as ARW only: nothing to put in a folder. */
   rawOnly: number;
 }
 
+/** The archive name without folder and extension: `jpg/DSC01234.JPG` -> `DSC01234`. */
+function archiveStem(rel: string): string {
+  const file = rel.split("/").pop() ?? rel;
+  const dot = file.lastIndexOf(".");
+  return dot > 0 ? file.slice(0, dot) : file;
+}
+
 /**
  * What goes where: every archived JPG with its labels (by hand, or by the
- * clock from its EXIF, the scan's when the scan has it). In order of time.
+ * clock from its EXIF, the scan's when the scan has it), in order of time,
+ * numbered per category in that order and named by the pattern.
  */
 export function planExport(
   archive: ArchivePhoto[],
@@ -84,10 +110,11 @@ export function planExport(
   cats: Record<string, Category>,
   clocks: Record<string, Clock>,
   date: string | undefined,
+  naming: Pick<ExportSettings, "pattern" | "ascii">,
 ): ExportPlan {
   const slots = lectureSlots(cats, date);
   const inArchive = new Set(archive.map((p) => p.hash));
-  const rows: { item: ExportItem; ms?: number }[] = [];
+  const rows: { hash: string; ids: string[]; ms?: number; orig: string }[] = [];
   const counts: Record<string, number> = {};
   let rawOnly = 0;
   for (const p of archive) {
@@ -100,13 +127,24 @@ export function planExport(
       continue;
     }
     for (const id of ids) counts[id] = (counts[id] ?? 0) + 1;
-    rows.push({ item: { hash: p.hash, folders: ids.map((id) => cats[id].name) }, ms });
+    rows.push({ hash: p.hash, ids, ms, orig: archiveStem(p.jpg) });
   }
-  rows.sort((a, b) =>
-    a.ms === b.ms ? a.item.hash.localeCompare(b.item.hash) : (a.ms ?? Infinity) - (b.ms ?? Infinity),
-  );
+  rows.sort((a, b) => (a.ms === b.ms ? a.hash.localeCompare(b.hash) : (a.ms ?? Infinity) - (b.ms ?? Infinity)));
+  const next: Record<string, number> = {};
+  const names: Record<string, [string, string]> = {};
+  const items = rows.map(({ hash, ids, ms, orig }): ExportItem => ({
+    hash,
+    places: ids.map((id) => {
+      const nr = (next[id] = (next[id] ?? 0) + 1);
+      const day = ms === undefined ? date : formatLocal(ms).date;
+      const parts = { name: categoryFileName(cats[id]), nr, width: numberWidth(counts[id]), date: day, orig };
+      const name = fileStem(naming.pattern, parts, naming.ascii);
+      names[id] = [names[id]?.[0] ?? name, name];
+      return { folder: cats[id].name, name };
+    }),
+  }));
   const notCopied = Object.entries(labels).filter(
     ([hash, l]) => !inArchive.has(hash) && Object.entries(l).some(([id, on]) => on && cats[id]),
   ).length;
-  return { items: rows.map((r) => r.item), counts, notCopied, rawOnly };
+  return { items, counts, names, notCopied, rawOnly };
 }

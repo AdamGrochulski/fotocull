@@ -1,13 +1,16 @@
-//! Category folders: `export/<category>/full/` holds a copy of every archived
-//! JPG with that label (a photo with two labels is in both). The archive
-//! (`jpg/`, `unique/jpg/`) is the source, so this works without the card and
-//! takes in photos other computers copied.
+//! Category folders. `export/<category>/full/` holds every labelled photo as
+//! it is (the archive JPG) and `export/<category>/web/` a smaller version to
+//! send (see `web.rs`), both under the name the caller gives
+//! (`Kowalski_001.jpg`). A photo with two labels is in both categories. The
+//! archive (`jpg/`, `unique/jpg/`) is the source, so this works without the
+//! card and takes in photos other computers copied.
 //!
 //! What each computer wrote is in its own `.fotocull/export-<machine>.json`
-//! (path, photo, content hash), read together with the others'. A run makes
-//! the folders match the labels: it copies what's missing (temp file + hash
-//! check, like the archive copy) and deletes only its own files that are
-//! unchanged since it wrote them. Other files in those folders are left alone.
+//! (path, photo, content hash, what it was made from), read together with
+//! the others'. A run makes the folders match: it renames its files whose
+//! number changed, writes what's missing (temp file + hash check, like the
+//! archive copy) and deletes only its own files that are unchanged since it
+//! wrote them. Other files in those folders are left alone.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -15,22 +18,25 @@ use std::sync::Mutex;
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::copy::{candidate_name, copy_verified, OnChunk, PART_SUFFIX};
+use crate::copy::{candidate_name, copy_verified, part_path, write_verified, OnChunk, PART_SUFFIX};
 use crate::exif::{parse_meta, MediaMeta};
 use crate::jobs::{CancelToken, Jobs, Throttle, PROGRESS_EVERY};
-use crate::manifest::{hash_file, load_manifest, shard_files, target_stem, target_tail, write_atomic};
+use crate::manifest::{hash_file, load_manifest, shard_files, target_tail, write_atomic};
 use crate::names::sanitize_name;
 use crate::roots::Roots;
 use crate::shard::{load_own, own_path, read_json};
+use crate::web;
 
 const EXPORT_DIR: &str = "export";
-const FULL_DIR: &str = "full";
-const REGISTRY_VERSION: u32 = 1;
+/// Every exported file is a JPEG under this extension.
+const EXT: &str = "jpg";
+const REGISTRY_VERSION: u32 = 2;
 /// Enough of a JPG to hold its EXIF.
 const META_HEAD: usize = 256 * 1024;
-/// The registry is saved after this many copies (and at the end), so a crash
+/// The registry is saved after this many files (and at the end), so a crash
 /// loses little; files it missed are taken back in by content next time.
 const SAVE_EVERY: usize = 25;
 
@@ -56,42 +62,104 @@ struct Written {
     photo: String,
     /// SHA-256 of the file as written.
     sha: String,
+    /// SHA-256 of what it was made from, when that isn't the archive JPG.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    src: Option<String>,
+    /// How it was made (`Variant::recipe`); empty for a plain copy.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    recipe: String,
+}
+
+impl Written {
+    fn source(&self) -> &str {
+        self.src.as_deref().unwrap_or(&self.photo)
+    }
 }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
 struct Registry {
     #[serde(default)]
     version: u32,
-    /// Path relative to the destination (`export/Jan Kowalski/full/DSC1.JPG`).
+    /// Path relative to the destination (`export/Jan Kowalski/web/Kowalski_001.jpg`).
     #[serde(default)]
     files: HashMap<String, Written>,
     #[serde(flatten)]
     other: serde_json::Map<String, serde_json::Value>,
 }
 
-/// A photo and the categories (names) it is labelled with.
+/// A version of a photo in a category: its own sub-folder.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Variant {
+    Full,
+    Web,
+}
+
+impl Variant {
+    fn dir(self) -> &'static str {
+        match self {
+            Variant::Full => "full",
+            Variant::Web => "web",
+        }
+    }
+
+    /// How a file of this variant is made: a change makes every such file again.
+    fn recipe(self) -> &'static str {
+        match self {
+            Variant::Full => "",
+            Variant::Web => web::RECIPE,
+        }
+    }
+}
+
+/// Which versions to make.
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct Variants {
+    pub full: bool,
+    pub web: bool,
+}
+
+impl Variants {
+    fn list(self) -> Vec<Variant> {
+        [(self.full, Variant::Full), (self.web, Variant::Web)]
+            .into_iter()
+            .filter_map(|(on, v)| on.then_some(v))
+            .collect()
+    }
+}
+
+/// A category folder (its name) and the photo's file name there, without
+/// the extension.
 #[derive(Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
+pub struct Place {
+    pub folder: String,
+    pub name: String,
+}
+
+/// A photo and where it goes.
+#[derive(Deserialize, Clone, Debug)]
 pub struct ExportItem {
     pub hash: String,
-    pub folders: Vec<String>,
+    pub places: Vec<Place>,
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportReport {
-    /// Files copied (or, in a dry run, to copy).
+    /// Files written (or, in a dry run, to write).
     pub added: usize,
-    /// Own files deleted because their label is gone.
+    /// Own files renamed because the numbering moved.
+    pub renamed: usize,
+    /// Own files deleted: label gone, or replaced by a newer version.
     pub removed: usize,
     /// Files already in place.
     pub kept: usize,
-    /// Own files whose label is gone but that were changed since: left there.
+    /// Own files that should go but were changed since: left there.
     pub changed: usize,
     /// Photos not in the archive or whose JPG isn't on this disk.
     pub missing: usize,
-    /// Files no longer wanted that another computer put there: that computer
-    /// deletes them when it lays out next.
+    /// Files another computer put there that no longer match (label gone,
+    /// other number, older version): that computer updates them when it
+    /// exports next.
     pub foreign: usize,
     pub errors: Vec<String>,
     pub cancelled: bool,
@@ -173,7 +241,7 @@ pub async fn archive_meta(app: AppHandle, dest_dir: String, known: Vec<String>) 
         .map_err(|e| format!("Archive read aborted: {e}"))?
 }
 
-/// Make `export/<category>/full/` match the labels. A dry run only counts.
+/// Make the category folders match `items`. A dry run only counts.
 /// `cancel_job(job_id)` stops it; what was done so far is recorded.
 #[tauri::command]
 pub async fn export_categories(
@@ -181,6 +249,7 @@ pub async fn export_categories(
     dest_dir: String,
     job_id: String,
     items: Vec<ExportItem>,
+    variants: Variants,
     dry_run: bool,
 ) -> Result<ExportReport, String> {
     app.state::<Roots>().set_dest(&dest_dir);
@@ -189,7 +258,8 @@ pub async fn export_categories(
     let id = job_id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let mut throttle = Throttle::new(PROGRESS_EVERY);
-        run(&dest_dir, crate::machine::id(), &items, dry_run, &token, |p| {
+        let opts = Opts { variants, dry_run, threads: workers() };
+        run(&dest_dir, crate::machine::id(), &items, &opts, &token, |p| {
             if p.done == p.total || throttle.ready() {
                 let _ = handle.emit("export://progress", ExportProgress { job_id: id.clone(), ..p });
             }
@@ -201,15 +271,20 @@ pub async fn export_categories(
     result?
 }
 
+/// Threads for making web versions: all cores but one, so the app stays smooth.
+fn workers() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)).max(1)
+}
+
 /// A path relative to the destination, `/`-separated (the registry's key).
 fn rel_of(dest: &Path, file: &Path) -> String {
     let rel = file.strip_prefix(dest).unwrap_or(file);
     rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
 }
 
-/// The folder of a category, relative to the destination.
-fn folder_rel(name: &str) -> String {
-    format!("{EXPORT_DIR}/{name}/{FULL_DIR}")
+/// A version's folder in a category, relative to the destination.
+fn folder_rel(name: &str, variant: Variant) -> String {
+    format!("{EXPORT_DIR}/{name}/{}", variant.dir())
 }
 
 /// A registry path that stays inside `export/`.
@@ -223,26 +298,356 @@ fn parent_rel(rel: &str) -> &str {
     rel.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
-struct Copy {
+fn file_name(rel: &str) -> &str {
+    rel.rsplit_once('/').map_or(rel, |(_, name)| name)
+}
+
+fn sha_of(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// A name is taken by a file, a registry entry (a file that hasn't synced
+/// here yet) or another computer's copy in flight. Case-insensitive.
+fn taken(names: &HashSet<String>, lc: &str) -> bool {
+    let in_flight = format!("{lc}.");
+    names.contains(lc) || names.iter().any(|n| n.starts_with(&in_flight) && n.ends_with(PART_SUFFIX))
+}
+
+/// One file that should be there.
+struct Slot {
+    folder: String,
     photo: String,
+    /// The file name the caller asked for, without extension.
+    stem: String,
+    variant: Variant,
     src: PathBuf,
-    rel: String,
+    src_sha: String,
     size: u64,
+}
+
+impl Slot {
+    /// `w` was made the way this slot's file is made now.
+    fn made_by(&self, w: &Written) -> bool {
+        w.source() == self.src_sha && w.recipe == self.variant.recipe()
+    }
+
+    fn written(&self, sha: String) -> Written {
+        Written {
+            photo: self.photo.clone(),
+            sha,
+            src: (self.src_sha != self.photo).then(|| self.src_sha.clone()),
+            recipe: self.variant.recipe().to_string(),
+        }
+    }
+
+    /// The content hash of `file` if it holds just what this slot needs.
+    fn held_by(&self, file: &Path) -> Option<String> {
+        if !file.is_file() {
+            return None;
+        }
+        let sha = hash_file(&file.to_string_lossy()).ok()?;
+        let want = match self.variant {
+            Variant::Full => self.src_sha.clone(),
+            Variant::Web => sha_of(&web::render(&std::fs::read(&self.src).ok()?).ok()?),
+        };
+        (sha == want).then_some(sha)
+    }
+}
+
+pub(crate) struct Opts {
+    pub variants: Variants,
+    pub dry_run: bool,
+    pub threads: usize,
+}
+
+/// What a run changes, worked out before anything is touched.
+#[derive(Default)]
+struct Plan {
+    slots: Vec<Slot>,
+    /// Own files to delete (checked unchanged).
+    removals: Vec<String>,
+    /// Own files that should go but were edited: forgotten, left there.
+    edited: Vec<String>,
+    /// Own files to give another name: (from, to).
+    renames: Vec<(String, String)>,
+    /// Files to write: (slot, path).
+    writes: Vec<(usize, String)>,
+    /// Unregistered files that already hold what a slot needs.
+    adopted: Vec<(String, Written)>,
+}
+
+/// What is there already.
+struct Known {
+    manifest: crate::manifest::Manifest,
+    own: Registry,
+    /// Every other computer's files.
+    foreign: HashMap<String, Written>,
+}
+
+fn plan(
+    dest: &Path,
+    items: &[ExportItem],
+    variants: Variants,
+    known: &Known,
+    own_part: &str,
+    token: &CancelToken,
+) -> Result<(Plan, ExportReport), String> {
+    let Known { manifest, own, foreign } = known;
+    let mut plan = Plan::default();
+    let mut report = ExportReport::default();
+
+    // What should be there, in the order given.
+    let mut slot_of: HashMap<(String, String), usize> = HashMap::new();
+    let mut missing: HashSet<&str> = HashSet::new();
+    for item in items {
+        token.check()?;
+        let places: Vec<(String, String)> = item
+            .places
+            .iter()
+            .filter_map(|p| Some((sanitize_name(&p.folder)?, sanitize_name(&p.name)?)))
+            .collect();
+        if places.is_empty() {
+            continue;
+        }
+        let stored = manifest.entries.get(&item.hash).and_then(|e| e.target_jpg_path.as_deref());
+        let Some(src) = stored.and_then(|p| archive_file(dest, p)).filter(|f| f.is_file()) else {
+            missing.insert(&item.hash);
+            continue;
+        };
+        let size = std::fs::metadata(&src).map(|m| m.len()).unwrap_or(0);
+        for (category, stem) in places {
+            for variant in variants.list() {
+                let folder = folder_rel(&category, variant);
+                let key = (folder.to_lowercase(), item.hash.clone());
+                if slot_of.contains_key(&key) {
+                    continue;
+                }
+                slot_of.insert(key, plan.slots.len());
+                plan.slots.push(Slot {
+                    folder,
+                    photo: item.hash.clone(),
+                    stem: stem.clone(),
+                    variant,
+                    src: src.clone(),
+                    src_sha: item.hash.clone(),
+                    size,
+                });
+            }
+        }
+    }
+    report.missing = missing.len();
+    let slots = &plan.slots;
+
+    // Own files: each fills its slot if made the way it's made now, otherwise
+    // it goes (unless edited since).
+    let mut claim: Vec<Option<String>> = vec![None; slots.len()];
+    let mut rels: Vec<&String> = own.files.keys().collect();
+    rels.sort();
+    for rel in rels {
+        let w = &own.files[rel];
+        match slot_of.get(&(parent_rel(rel).to_lowercase(), w.photo.clone())) {
+            Some(&i) if claim[i].is_none() && slots[i].made_by(w) => claim[i] = Some(rel.clone()),
+            _ => {
+                token.check()?;
+                match hash_file(&dest.join(rel).to_string_lossy()) {
+                    Ok(sha) if sha == w.sha => plan.removals.push(rel.clone()),
+                    Ok(_) => plan.edited.push(rel.clone()),
+                    Err(e) => report.errors.push(e),
+                }
+            }
+        }
+    }
+    report.changed = plan.edited.len();
+
+    // Another computer's file fills a slot as it is; one that no longer
+    // matches is counted, for that computer to update.
+    let mut by_foreign = vec![false; slots.len()];
+    for (rel, w) in foreign {
+        let current = match slot_of.get(&(parent_rel(rel).to_lowercase(), w.photo.clone())) {
+            Some(&i) if claim[i].is_none() => {
+                by_foreign[i] = true;
+                slots[i].made_by(w) && file_name(rel).eq_ignore_ascii_case(&candidate_name(&slots[i].stem, 0, EXT))
+            }
+            // A duplicate of an own file: that computer keeps its own too.
+            Some(_) => true,
+            None => false,
+        };
+        if !current && dest.join(rel).is_file() {
+            report.foreign += 1;
+        }
+    }
+
+    // Names in use per folder. Own files that go or get a name below free
+    // theirs; this computer's leftover temp files don't count.
+    let registered: HashSet<String> = own.files.keys().chain(foreign.keys()).map(|r| r.to_lowercase()).collect();
+    let mut used: HashMap<String, HashSet<String>> = HashMap::new();
+    for slot in slots {
+        used.entry(slot.folder.to_lowercase()).or_insert_with(|| {
+            std::fs::read_dir(dest.join(&slot.folder))
+                .map(|d| {
+                    d.flatten()
+                        .map(|e| e.file_name().to_string_lossy().to_lowercase())
+                        .filter(|n| !n.ends_with(own_part))
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+    }
+    for rel in &registered {
+        if let Some(names) = used.get_mut(parent_rel(rel)) {
+            names.insert(file_name(rel).to_string());
+        }
+    }
+    for rel in plan.removals.iter().chain(claim.iter().flatten()) {
+        if let Some(names) = used.get_mut(&parent_rel(rel).to_lowercase()) {
+            names.remove(&file_name(rel).to_lowercase());
+        }
+    }
+
+    // A name for every slot, in order: the one asked for, or `_1`, `_2`, ...
+    // when another file has it.
+    for (i, slot) in slots.iter().enumerate() {
+        if by_foreign[i] {
+            report.kept += 1;
+            continue;
+        }
+        let names = used.entry(slot.folder.to_lowercase()).or_default();
+        let mut n = 0;
+        let (rel, adopt) = loop {
+            let name = candidate_name(&slot.stem, n, EXT);
+            let rel = format!("{}/{name}", slot.folder);
+            if !taken(names, &name.to_lowercase()) {
+                break (rel, None);
+            }
+            // A file nobody registered that holds just this: one a crash
+            // kept out of the registry, or a copy made by hand.
+            if claim[i].is_none() && !registered.contains(&rel.to_lowercase()) {
+                if let Some(sha) = slot.held_by(&dest.join(&rel)) {
+                    break (rel, Some(sha));
+                }
+            }
+            n += 1;
+        };
+        names.insert(file_name(&rel).to_lowercase());
+        match (&claim[i], adopt) {
+            (Some(from), _) if *from == rel => report.kept += 1,
+            (Some(from), _) => plan.renames.push((from.clone(), rel)),
+            (None, Some(sha)) => {
+                report.kept += 1;
+                plan.adopted.push((rel, slot.written(sha)));
+            }
+            (None, None) => plan.writes.push((i, rel)),
+        }
+    }
+    Ok((plan, report))
+}
+
+/// Rename own files, `(from, to)`. A target may be the current name of
+/// another file in the list (the numbers moved), even in a cycle (two photos
+/// swapped): those wait, and a cycle goes through a temporary name.
+fn rename_all(
+    dest: &Path,
+    machine: &str,
+    mut pending: Vec<(String, String)>,
+    own: &mut Registry,
+    errors: &mut Vec<String>,
+) -> usize {
+    let mut done = 0;
+    let mut descending = true;
+    while !pending.is_empty() {
+        // Shifted up, the last file moves first; shifted down, the first.
+        pending.sort_by(|a, b| if descending { b.1.cmp(&a.1) } else { a.1.cmp(&b.1) });
+        descending = !descending;
+        let before = pending.len();
+        pending.retain(|(from, to)| {
+            let dst = dest.join(to);
+            if dst.exists() {
+                return true;
+            }
+            match std::fs::rename(dest.join(from), &dst) {
+                Ok(()) => {
+                    if let Some(w) = own.files.remove(from) {
+                        own.files.insert(to.clone(), w);
+                    }
+                    done += 1;
+                }
+                Err(e) => errors.push(format!("cannot rename {from}: {e}")),
+            }
+            false
+        });
+        if pending.len() < before {
+            continue;
+        }
+        // Stuck. A target held by a file that isn't moving stays held.
+        let moving: HashSet<String> = pending.iter().map(|(from, _)| from.to_lowercase()).collect();
+        pending.retain(|(from, to)| {
+            let waits = moving.contains(&to.to_lowercase());
+            if !waits {
+                errors.push(format!("cannot rename {from}: {to} exists"));
+            }
+            waits
+        });
+        // The rest is a cycle: one file steps aside.
+        if let Some((from, to)) = pending.first_mut() {
+            let aside = part_path(&dest.join(&*to), machine);
+            match std::fs::rename(dest.join(&*from), &aside) {
+                Ok(()) => {
+                    let aside = rel_of(dest, &aside);
+                    if let Some(w) = own.files.remove(&*from) {
+                        own.files.insert(aside.clone(), w);
+                    }
+                    *from = aside;
+                }
+                Err(e) => {
+                    errors.push(format!("cannot rename {from}: {e}"));
+                    pending.remove(0);
+                }
+            }
+        }
+    }
+    done
+}
+
+/// Delete this computer's temp files left in the category folders by an
+/// interrupted run. What they were is made again.
+fn remove_own_parts(dest: &Path, own_part: &str) {
+    for category in std::fs::read_dir(dest.join(EXPORT_DIR)).into_iter().flatten().flatten() {
+        for variant in [Variant::Full, Variant::Web] {
+            for entry in std::fs::read_dir(category.path().join(variant.dir())).into_iter().flatten().flatten() {
+                if entry.file_name().to_string_lossy().to_lowercase().ends_with(own_part) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+}
+
+/// Shared by the threads writing files.
+struct Writing<F> {
+    own: Registry,
+    report: ExportReport,
+    done: usize,
+    bytes_done: u64,
+    since_save: usize,
+    on_progress: F,
 }
 
 fn run(
     dest_dir: &str,
     machine: &str,
     items: &[ExportItem],
-    dry_run: bool,
+    opts: &Opts,
     token: &CancelToken,
-    mut on_progress: impl FnMut(ExportProgress),
+    on_progress: impl FnMut(ExportProgress) + Send,
 ) -> Result<ExportReport, String> {
     let dest = Path::new(dest_dir);
+    let own_part = format!(".{machine}{PART_SUFFIX}").to_lowercase();
+    if !opts.dry_run {
+        remove_own_parts(dest, &own_part);
+    }
     let manifest = load_manifest(dest_dir)?;
     let own_file = own_path(dest_dir, "export", machine);
     let mut own: Registry = load_own(&own_file).unwrap_or_default();
-    // Every other computer's files.
     let mut foreign: HashMap<String, Written> = HashMap::new();
     for path in shard_files(dest_dir, "export-") {
         if path == own_file {
@@ -252,119 +657,17 @@ fn run(
             foreign.extend(reg.files.into_iter().filter(|(rel, _)| safe_rel(rel)));
         }
     }
-    let mut report = ExportReport::default();
-
     // Own files gone from the disk (deleted by hand) are forgotten, and made
-    // again below if they're still wanted.
+    // again if they're still wanted.
     own.files.retain(|rel, _| safe_rel(rel) && dest.join(rel).is_file());
 
-    // What should be there: (folder, photo), in the order given.
-    let mut wanted: Vec<(String, &ExportItem)> = Vec::new();
-    let mut wanted_set: HashSet<(String, &str)> = HashSet::new();
-    for item in items {
-        let mut seen = HashSet::new();
-        for name in &item.folders {
-            let Some(name) = sanitize_name(name) else { continue };
-            let folder = folder_rel(&name);
-            if seen.insert(folder.to_lowercase()) {
-                wanted_set.insert((folder.to_lowercase(), item.hash.as_str()));
-                wanted.push((folder, item));
-            }
-        }
-    }
-
-    // What is there, by any computer: (folder, photo).
-    let placed = |files: &HashMap<String, Written>| -> HashSet<(String, String)> {
-        files.iter().map(|(rel, w)| (parent_rel(rel).to_lowercase(), w.photo.clone())).collect()
-    };
-    let mut have = placed(&own.files);
-    have.extend(placed(&foreign));
-
-    // Own files no longer wanted.
-    let mut removals: Vec<String> = own
-        .files
-        .iter()
-        .filter(|(rel, w)| !wanted_set.contains(&(parent_rel(rel).to_lowercase(), w.photo.as_str())))
-        .map(|(rel, _)| rel.clone())
-        .collect();
-    removals.sort();
-    report.foreign = foreign
-        .iter()
-        .filter(|(rel, w)| !wanted_set.contains(&(parent_rel(rel).to_lowercase(), w.photo.as_str())))
-        .filter(|(rel, _)| dest.join(rel).is_file())
-        .count();
-
-    // Names in use per folder: on disk, in any registry, or planned now.
-    let mut used: HashMap<String, HashSet<String>> = HashMap::new();
-    let names_in = |folder: &str, used: &mut HashMap<String, HashSet<String>>| {
-        let key = folder.to_lowercase();
-        if !used.contains_key(&key) {
-            let mut names: HashSet<String> = std::fs::read_dir(dest.join(folder))
-                .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()).collect())
-                .unwrap_or_default();
-            for rel in own.files.keys().chain(foreign.keys()) {
-                if parent_rel(rel).eq_ignore_ascii_case(folder) {
-                    names.insert(rel.rsplit('/').next().unwrap_or(rel).to_lowercase());
-                }
-            }
-            used.insert(key.clone(), names);
-        }
-        key
-    };
-
-    let mut missing: HashSet<&str> = HashSet::new();
-    let mut copies: Vec<Copy> = Vec::new();
-    let mut adopted: Vec<(String, Written)> = Vec::new();
-    for (folder, item) in &wanted {
-        token.check()?;
-        if have.contains(&(folder.to_lowercase(), item.hash.clone())) {
-            report.kept += 1;
-            continue;
-        }
-        let entry = manifest.entries.get(&item.hash);
-        let stored = entry.and_then(|e| e.target_jpg_path.as_deref());
-        let Some(src) = stored.and_then(|p| archive_file(dest, p)).filter(|f| f.is_file()) else {
-            missing.insert(&item.hash);
-            continue;
-        };
-        let stem = target_stem(stored.unwrap_or_default()).to_string();
-        let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("JPG").to_string();
-        let key = names_in(folder, &mut used);
-        let mut n = 0;
-        let name = loop {
-            let name = candidate_name(&stem, n, &ext);
-            let lc = name.to_lowercase();
-            let taken = used[&key].contains(&lc)
-                || used[&key].iter().any(|u| u.starts_with(&format!("{lc}.")) && u.ends_with(PART_SUFFIX));
-            if !taken {
-                break name;
-            }
-            // A file of ours a crash kept out of the registry, or one put
-            // there by hand: the same photo is taken in as it is.
-            let rel = format!("{folder}/{name}");
-            let registered = own.files.contains_key(&rel) || foreign.contains_key(&rel);
-            let file = dest.join(&rel);
-            if !registered && file.is_file() && hash_file(&file.to_string_lossy()).ok().as_deref() == Some(&item.hash) {
-                break name;
-            }
-            n += 1;
-        };
-        let rel = format!("{folder}/{name}");
-        used.get_mut(&key).map(|s| s.insert(name.to_lowercase()));
-        have.insert((folder.to_lowercase(), item.hash.clone()));
-        if dest.join(&rel).is_file() {
-            adopted.push((rel, Written { photo: item.hash.clone(), sha: item.hash.clone() }));
-            report.kept += 1;
-        } else {
-            let size = std::fs::metadata(&src).map(|m| m.len()).unwrap_or(0);
-            copies.push(Copy { photo: item.hash.clone(), src, rel, size });
-        }
-    }
-
-    report.missing = missing.len();
-    if dry_run {
-        report.added = copies.len();
-        report.removed = removals.len();
+    let known = Known { manifest, own, foreign };
+    let (plan, mut report) = plan(dest, items, opts.variants, &known, &own_part, token)?;
+    let mut own = known.own;
+    if opts.dry_run {
+        report.added = plan.writes.len();
+        report.renamed = plan.renames.len();
+        report.removed = plan.removals.len();
         return Ok(report);
     }
 
@@ -373,47 +676,57 @@ fn run(
         let json = serde_json::to_string_pretty(own).map_err(|e| format!("Cannot serialize export registry: {e}"))?;
         write_atomic(&own_file, json.as_bytes())
     };
-    own.files.extend(adopted);
+    for rel in &plan.edited {
+        own.files.remove(rel);
+    }
+    own.files.extend(plan.adopted);
 
-    // Deletions first: a renamed category frees its old folder.
-    let mut touched: HashSet<PathBuf> = HashSet::new();
-    for rel in removals {
+    // Deletions and renames first: they free the names new files take.
+    let mut emptied: HashSet<PathBuf> = HashSet::new();
+    for rel in &plan.removals {
         if token.is_cancelled() {
             break;
         }
-        let file = dest.join(&rel);
-        let Some(w) = own.files.get(&rel) else { continue };
-        match hash_file(&file.to_string_lossy()) {
-            Ok(sha) if sha == w.sha => match std::fs::remove_file(&file) {
-                Ok(()) => {
-                    report.removed += 1;
-                    own.files.remove(&rel);
-                    if let Some(dir) = file.parent() {
-                        touched.insert(dir.to_path_buf());
-                    }
-                }
-                Err(e) => report.errors.push(format!("cannot delete {rel}: {e}")),
-            },
-            // Edited since: no longer ours to delete.
-            Ok(_) => {
-                report.changed += 1;
-                own.files.remove(&rel);
+        let file = dest.join(rel);
+        match std::fs::remove_file(&file) {
+            Ok(()) => {
+                report.removed += 1;
+                own.files.remove(rel);
+                emptied.extend(file.parent().map(Path::to_path_buf));
             }
-            Err(e) => report.errors.push(e),
+            Err(e) => report.errors.push(format!("cannot delete {rel}: {e}")),
         }
     }
-    // Folders left empty (`full/`, then the category's).
-    for dir in touched {
+    // Folders left empty (`web/`, then the category's).
+    for dir in emptied {
         if std::fs::remove_dir(&dir).is_ok() {
             if let Some(up) = dir.parent() {
                 let _ = std::fs::remove_dir(up);
             }
         }
     }
+    if token.is_cancelled() {
+        report.cancelled = true;
+        save(&mut own)?;
+        return Ok(report);
+    }
+    report.renamed = rename_all(dest, machine, plan.renames, &mut own, &mut report.errors);
+    save(&mut own)?;
 
-    let total = copies.len();
-    let bytes_total: u64 = copies.iter().map(|c| c.size).sum();
-    let mut bytes_done = 0u64;
+    // Writes, a photo at a time (its web version is made once for all its
+    // categories), on several threads.
+    let slots = &plan.slots;
+    let mut groups: Vec<Vec<(usize, String)>> = Vec::new();
+    let mut group_of: HashMap<&str, usize> = HashMap::new();
+    for (i, rel) in plan.writes {
+        let g = *group_of.entry(slots[i].photo.as_str()).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[g].push((i, rel));
+    }
+    let total: usize = groups.iter().map(Vec::len).sum();
+    let bytes_total: u64 = groups.iter().flatten().map(|(i, _)| slots[*i].size).sum();
     let progress = |done: usize, bytes_done: u64, current: &str| ExportProgress {
         job_id: String::new(),
         done,
@@ -422,45 +735,88 @@ fn run(
         bytes_total,
         current: current.to_string(),
     };
-    on_progress(progress(0, 0, ""));
-    let mut since_save = 0;
-    for (i, c) in copies.iter().enumerate() {
-        if token.is_cancelled() {
-            report.cancelled = true;
-            break;
-        }
-        let dst = dest.join(&c.rel);
-        if let Some(dir) = dst.parent() {
-            if let Err(e) = std::fs::create_dir_all(dir) {
-                report.errors.push(format!("cannot create {}: {e}", rel_of(dest, dir)));
-                continue;
-            }
-        }
-        let mut on_chunk = |n: u64| {
-            token.check()?;
-            bytes_done += n;
-            on_progress(progress(i, bytes_done, &c.rel));
-            Ok(())
-        };
-        let chunk: OnChunk = &mut on_chunk;
-        match copy_verified(&c.src, &dst, machine, chunk) {
-            Ok(sha) => {
-                report.added += 1;
-                own.files.insert(c.rel.clone(), Written { photo: c.photo.clone(), sha });
-                since_save += 1;
-                if since_save >= SAVE_EVERY {
-                    save(&mut own)?;
-                    since_save = 0;
-                }
-            }
-            Err(_) if token.is_cancelled() => {
-                report.cancelled = true;
-                break;
-            }
-            Err(e) => report.errors.push(e),
-        }
-        on_progress(progress(i + 1, bytes_done, &c.rel));
+    let state = Mutex::new(Writing { own, report, done: 0, bytes_done: 0, since_save: 0, on_progress });
+    let lock = || state.lock().unwrap_or_else(|e| e.into_inner());
+    {
+        let mut s = lock();
+        (s.on_progress)(progress(0, 0, ""));
     }
+    let moved = |n: u64, rel: &str| {
+        let mut s = lock();
+        s.bytes_done += n;
+        let p = progress(s.done, s.bytes_done, rel);
+        (s.on_progress)(p);
+    };
+    let write_photo = |group: &Vec<(usize, String)>| {
+        let mut rendered: Option<Result<Vec<u8>, String>> = None;
+        for (i, rel) in group {
+            if token.is_cancelled() {
+                return;
+            }
+            let slot = &slots[*i];
+            let dst = dest.join(rel);
+            let result = (|| -> Result<String, String> {
+                if let Some(dir) = dst.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", rel_of(dest, dir)))?;
+                }
+                if dst.exists() {
+                    return Err(format!("{rel} already exists"));
+                }
+                match slot.variant {
+                    Variant::Full => {
+                        let mut on_chunk = |n: u64| {
+                            token.check()?;
+                            moved(n, rel);
+                            Ok(())
+                        };
+                        let chunk: OnChunk = &mut on_chunk;
+                        copy_verified(&slot.src, &dst, machine, chunk)
+                    }
+                    Variant::Web => {
+                        let bytes = rendered
+                            .get_or_insert_with(|| {
+                                let src = std::fs::read(&slot.src)
+                                    .map_err(|e| format!("cannot read {}: {e}", slot.src.display()))?;
+                                web::render(&src).map_err(|e| format!("{}: {e}", slot.src.display()))
+                            })
+                            .as_ref()
+                            .map_err(Clone::clone)?;
+                        token.check()?;
+                        let sha = write_verified(bytes, &dst, machine)?;
+                        moved(slot.size, rel);
+                        Ok(sha)
+                    }
+                }
+            })();
+            let mut s = lock();
+            match result {
+                Ok(sha) => {
+                    s.report.added += 1;
+                    s.own.files.insert(rel.clone(), slot.written(sha));
+                    s.since_save += 1;
+                    if s.since_save >= SAVE_EVERY {
+                        s.since_save = 0;
+                        if let Err(e) = save(&mut s.own) {
+                            s.report.errors.push(e);
+                        }
+                    }
+                }
+                Err(_) if token.is_cancelled() => return,
+                Err(e) => s.report.errors.push(e),
+            }
+            s.done += 1;
+            let p = progress(s.done, s.bytes_done, rel);
+            (s.on_progress)(p);
+        }
+    };
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(opts.threads.max(1))
+        .build()
+        .map_err(|e| format!("cannot start export threads: {e}"))?
+        .install(|| groups.par_iter().for_each(write_photo));
+
+    let Writing { mut own, mut report, .. } = state.into_inner().unwrap_or_else(|e| e.into_inner());
+    report.cancelled = token.is_cancelled();
     save(&mut own)?;
     Ok(report)
 }
@@ -468,6 +824,15 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FULL: Variants = Variants { full: true, web: false };
+    const BOTH: Variants = Variants { full: true, web: true };
+
+    /// A small JPEG, different for every `seed`.
+    fn jpeg(seed: u8) -> Vec<u8> {
+        let img = image::RgbImage::from_pixel(64, 48, image::Rgb([seed, 255 - seed, seed / 2]));
+        crate::imaging::encode(&img, 90, &[]).unwrap()
+    }
 
     struct Dest {
         dir: PathBuf,
@@ -486,7 +851,7 @@ mod tests {
         }
 
         /// Archive photos as `(stored target path, contents)`; returns their hashes.
-        fn archive(&self, photos: &[(&str, &str)]) -> Vec<String> {
+        fn archive(&self, photos: &[(&str, &[u8])]) -> Vec<String> {
             let mut entries = Vec::new();
             let mut hashes = Vec::new();
             for (target, body) in photos {
@@ -504,16 +869,34 @@ mod tests {
             hashes
         }
 
-        fn run(&self, machine: &str, items: &[(&str, &[&str])], dry: bool) -> ExportReport {
+        fn go(&self, machine: &str, items: &[(&str, &[(&str, &str)])], variants: Variants, dry_run: bool) -> ExportReport {
             let items: Vec<ExportItem> = items
                 .iter()
-                .map(|(h, f)| ExportItem { hash: h.to_string(), folders: f.iter().map(|s| s.to_string()).collect() })
+                .map(|(h, places)| ExportItem {
+                    hash: h.to_string(),
+                    places: places.iter().map(|(f, n)| Place { folder: f.to_string(), name: n.to_string() }).collect(),
+                })
                 .collect();
-            run(&self.s(), machine, &items, dry, &CancelToken::default(), |_| {}).unwrap()
+            let opts = Opts { variants, dry_run, threads: 2 };
+            run(&self.s(), machine, &items, &opts, &CancelToken::default(), |_| {}).unwrap()
         }
 
         fn has(&self, rel: &str) -> bool {
             self.dir.join(rel).is_file()
+        }
+
+        fn read(&self, rel: &str) -> Vec<u8> {
+            std::fs::read(self.dir.join(rel)).unwrap()
+        }
+
+        fn names(&self, folder: &str) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(self.dir.join(folder))
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .collect();
+            names.sort();
+            names
         }
     }
 
@@ -524,95 +907,186 @@ mod tests {
     }
 
     #[test]
-    fn photo_with_two_labels_goes_to_both_and_a_rerun_does_nothing() {
+    fn both_versions_under_the_given_names_and_a_rerun_does_nothing() {
         let d = Dest::new("both");
-        let h = d.archive(&[("jpg/DSC1.JPG", "one"), ("unique/jpg/Ania.JPG", "two")]);
-        let r = d.run("m", &[(&h[0], &["Jan Kowalski", "Partnerzy"]), (&h[1], &["Partnerzy"])], false);
-        assert_eq!((r.added, r.kept, r.removed, r.missing), (3, 0, 0, 0));
-        assert!(d.has("export/Jan Kowalski/full/DSC1.JPG"));
-        assert!(d.has("export/Partnerzy/full/DSC1.JPG"));
-        assert!(d.has("export/Partnerzy/full/Ania.JPG"));
-        let again = d.run("m", &[(&h[0], &["Jan Kowalski", "Partnerzy"]), (&h[1], &["Partnerzy"])], false);
-        assert_eq!((again.added, again.kept, again.removed), (0, 3, 0));
+        let (one, two) = (jpeg(10), jpeg(200));
+        let h = d.archive(&[("jpg/DSC1.JPG", &one), ("unique/jpg/Ania.JPG", &two)]);
+        let items: &[(&str, &[(&str, &str)])] = &[
+            (&h[0], &[("Jan Kowalski", "Kowalski_001"), ("Partnerzy", "Partnerzy_001")]),
+            (&h[1], &[("Partnerzy", "Partnerzy_002")]),
+        ];
+        let r = d.go("m", items, BOTH, false);
+        assert_eq!((r.added, r.kept, r.removed, r.missing, r.errors.len()), (6, 0, 0, 0, 0), "{r:?}");
+        assert_eq!(d.read("export/Jan Kowalski/full/Kowalski_001.jpg"), one);
+        assert_eq!(d.read("export/Partnerzy/full/Partnerzy_002.jpg"), two);
+        let web = image::load_from_memory(&d.read("export/Partnerzy/web/Partnerzy_001.jpg")).unwrap();
+        assert_eq!((web.width(), web.height()), (64, 48));
+        let again = d.go("m", items, BOTH, false);
+        assert_eq!((again.added, again.renamed, again.kept, again.removed), (0, 0, 6, 0));
     }
 
     #[test]
     fn dry_run_writes_nothing() {
         let d = Dest::new("dry");
-        let h = d.archive(&[("jpg/DSC1.JPG", "one")]);
-        let r = d.run("m", &[(&h[0], &["Grupowe"])], true);
+        let h = d.archive(&[("jpg/DSC1.JPG", b"one")]);
+        let r = d.go("m", &[(&h[0], &[("Grupowe", "Grupowe_001")])], FULL, true);
         assert_eq!(r.added, 1);
         assert!(!d.dir.join("export").exists());
         assert!(!d.dir.join(".fotocull/export-m.json").exists());
     }
 
     #[test]
+    fn new_numbers_only_rename_files() {
+        let d = Dest::new("shift");
+        let photos: Vec<Vec<u8>> = (0..4).map(|i| jpeg(i * 50)).collect();
+        let h = d.archive(&[("jpg/A.JPG", &photos[0]), ("jpg/B.JPG", &photos[1]), ("jpg/C.JPG", &photos[2]), ("jpg/D.JPG", &photos[3])]);
+        d.go("m", &[(&h[0], &[("G", "G_001")]), (&h[1], &[("G", "G_002")]), (&h[2], &[("G", "G_003")])], BOTH, false);
+        let web_c = d.read("export/G/web/G_003.jpg");
+        // D was taken earlier than the rest: everything moves up one.
+        let r = d.go(
+            "m",
+            &[(&h[3], &[("G", "G_001")]), (&h[0], &[("G", "G_002")]), (&h[1], &[("G", "G_003")]), (&h[2], &[("G", "G_004")])],
+            BOTH,
+            false,
+        );
+        assert_eq!((r.added, r.renamed, r.removed, r.errors.len()), (2, 6, 0, 0), "{r:?}");
+        assert_eq!(d.read("export/G/full/G_001.jpg"), photos[3]);
+        assert_eq!(d.read("export/G/full/G_004.jpg"), photos[2]);
+        assert_eq!(d.read("export/G/web/G_004.jpg"), web_c, "moved, not made again");
+        assert_eq!(d.names("export/G/web"), ["G_001.jpg", "G_002.jpg", "G_003.jpg", "G_004.jpg"]);
+    }
+
+    #[test]
+    fn swapped_numbers_go_through_a_temporary_name() {
+        let d = Dest::new("swap");
+        let h = d.archive(&[("jpg/A.JPG", b"a"), ("jpg/B.JPG", b"b"), ("jpg/C.JPG", b"c")]);
+        d.go("m", &[(&h[0], &[("G", "G_1")]), (&h[1], &[("G", "G_2")]), (&h[2], &[("G", "G_3")])], FULL, false);
+        let r = d.go("m", &[(&h[0], &[("G", "G_3")]), (&h[1], &[("G", "G_1")]), (&h[2], &[("G", "G_2")])], FULL, false);
+        assert_eq!((r.added, r.renamed, r.errors.len()), (0, 3, 0), "{r:?}");
+        assert_eq!(d.read("export/G/full/G_1.jpg"), b"b");
+        assert_eq!(d.read("export/G/full/G_2.jpg"), b"c");
+        assert_eq!(d.read("export/G/full/G_3.jpg"), b"a");
+        assert_eq!(d.names("export/G/full").len(), 3);
+        let again = d.go("m", &[(&h[0], &[("G", "G_3")]), (&h[1], &[("G", "G_1")]), (&h[2], &[("G", "G_2")])], FULL, false);
+        assert_eq!((again.renamed, again.kept), (0, 3));
+    }
+
+    #[test]
+    fn files_from_the_first_version_get_the_new_names() {
+        let d = Dest::new("legacy");
+        let h = d.archive(&[("jpg/DSC1.JPG", b"one")]);
+        std::fs::create_dir_all(d.dir.join("export/G/full")).unwrap();
+        std::fs::write(d.dir.join("export/G/full/DSC1.JPG"), "one").unwrap();
+        let reg = format!(r#"{{"version":1,"files":{{"export/G/full/DSC1.JPG":{{"photo":"{0}","sha":"{0}"}}}}}}"#, h[0]);
+        std::fs::write(d.dir.join(".fotocull/export-m.json"), reg).unwrap();
+        let r = d.go("m", &[(&h[0], &[("G", "G_001")])], FULL, false);
+        assert_eq!((r.added, r.renamed), (0, 1));
+        assert_eq!(d.names("export/G/full"), ["G_001.jpg"]);
+    }
+
+    #[test]
+    fn turning_web_off_removes_web_files_and_their_folder() {
+        let d = Dest::new("weboff");
+        let h = d.archive(&[("jpg/DSC1.JPG", &jpeg(1))]);
+        d.go("m", &[(&h[0], &[("G", "G_001")])], BOTH, false);
+        let r = d.go("m", &[(&h[0], &[("G", "G_001")])], FULL, false);
+        assert_eq!((r.removed, r.kept), (1, 1));
+        assert!(!d.dir.join("export/G/web").exists());
+        assert!(d.has("export/G/full/G_001.jpg"));
+    }
+
+    #[test]
+    fn a_new_recipe_makes_the_web_version_again() {
+        let d = Dest::new("recipe");
+        let h = d.archive(&[("jpg/DSC1.JPG", &jpeg(1))]);
+        d.go("m", &[(&h[0], &[("G", "G_001")])], BOTH, false);
+        let path = d.dir.join(".fotocull/export-m.json");
+        let reg = std::fs::read_to_string(&path).unwrap().replace(web::RECIPE, "web-old");
+        std::fs::write(&path, reg).unwrap();
+        let r = d.go("m", &[(&h[0], &[("G", "G_001")])], BOTH, false);
+        assert_eq!((r.removed, r.added, r.kept), (1, 1, 1), "{r:?}");
+        assert_eq!(d.names("export/G/web"), ["G_001.jpg"]);
+    }
+
+    #[test]
     fn removed_label_deletes_own_file_only() {
         let d = Dest::new("remove");
-        let h = d.archive(&[("jpg/DSC1.JPG", "one"), ("jpg/DSC2.JPG", "two")]);
-        d.run("m", &[(&h[0], &["Grupowe"]), (&h[1], &["Grupowe"])], false);
+        let h = d.archive(&[("jpg/DSC1.JPG", b"one"), ("jpg/DSC2.JPG", b"two")]);
+        d.go("m", &[(&h[0], &[("Grupowe", "G_1")]), (&h[1], &[("Grupowe", "G_2")])], FULL, false);
         // Someone's own file in the folder, and one of ours edited since.
         std::fs::write(d.dir.join("export/Grupowe/full/notes.txt"), "mine").unwrap();
-        std::fs::write(d.dir.join("export/Grupowe/full/DSC2.JPG"), "retouched").unwrap();
-        let r = d.run("m", &[], false);
+        std::fs::write(d.dir.join("export/Grupowe/full/G_2.jpg"), "retouched").unwrap();
+        let r = d.go("m", &[], FULL, false);
         assert_eq!((r.removed, r.changed), (1, 1));
-        assert!(!d.has("export/Grupowe/full/DSC1.JPG"));
-        assert!(d.has("export/Grupowe/full/DSC2.JPG"));
+        assert!(!d.has("export/Grupowe/full/G_1.jpg"));
+        assert!(d.has("export/Grupowe/full/G_2.jpg"));
         assert!(d.has("export/Grupowe/full/notes.txt"));
     }
 
     #[test]
     fn renamed_category_moves_files_and_drops_the_empty_folder() {
         let d = Dest::new("rename");
-        let h = d.archive(&[("jpg/DSC1.JPG", "one")]);
-        d.run("m", &[(&h[0], &["Kowalski"])], false);
-        let r = d.run("m", &[(&h[0], &["Jan Kowalski"])], false);
+        let h = d.archive(&[("jpg/DSC1.JPG", b"one")]);
+        d.go("m", &[(&h[0], &[("Kowalski", "Kowalski_001")])], FULL, false);
+        let r = d.go("m", &[(&h[0], &[("Jan Kowalski", "Kowalski_001")])], FULL, false);
         assert_eq!((r.added, r.removed), (1, 1));
-        assert!(d.has("export/Jan Kowalski/full/DSC1.JPG"));
+        assert!(d.has("export/Jan Kowalski/full/Kowalski_001.jpg"));
         assert!(!d.dir.join("export/Kowalski").exists());
     }
 
     #[test]
-    fn other_computers_files_are_neither_copied_again_nor_deleted() {
+    fn other_computers_files_are_neither_made_again_nor_deleted() {
         let d = Dest::new("foreign");
-        let h = d.archive(&[("jpg/DSC1.JPG", "one"), ("jpg/DSC2.JPG", "two")]);
-        d.run("a", &[(&h[0], &["Grupowe"]), (&h[1], &["Grupowe"])], false);
-        let r = d.run("b", &[(&h[0], &["Grupowe"])], false);
+        let h = d.archive(&[("jpg/DSC1.JPG", b"one"), ("jpg/DSC2.JPG", b"two")]);
+        d.go("a", &[(&h[0], &[("G", "G_1")]), (&h[1], &[("G", "G_2")])], FULL, false);
+        let r = d.go("b", &[(&h[0], &[("G", "G_1")])], FULL, false);
         assert_eq!((r.added, r.kept, r.removed, r.foreign), (0, 1, 0, 1));
-        assert!(d.has("export/Grupowe/full/DSC2.JPG"), "a's file stays for a to remove");
+        assert!(d.has("export/G/full/G_2.jpg"), "a's file stays for a to remove");
+        // b numbers differently: a's file stays, counted as out of date.
+        let r = d.go("b", &[(&h[0], &[("G", "G_9")])], FULL, false);
+        assert_eq!((r.added, r.kept, r.foreign), (0, 1, 2));
     }
 
     #[test]
     fn name_clash_gets_a_suffix_and_an_identical_file_is_taken_in() {
         let d = Dest::new("clash");
-        let h = d.archive(&[("jpg/DSC1.JPG", "card one"), ("unique/jpg/DSC1.JPG", "card two")]);
-        // A copy made by hand before: same content, not in any registry.
-        std::fs::create_dir_all(d.dir.join("export/Grupowe/full")).unwrap();
-        std::fs::write(d.dir.join("export/Grupowe/full/DSC1.JPG"), "card one").unwrap();
-        let r = d.run("m", &[(&h[0], &["Grupowe"]), (&h[1], &["Grupowe"])], false);
-        assert_eq!((r.added, r.kept), (1, 1));
-        assert_eq!(std::fs::read_to_string(d.dir.join("export/Grupowe/full/DSC1_1.JPG")).unwrap(), "card two");
-        let again = d.run("m", &[(&h[0], &["Grupowe"]), (&h[1], &["Grupowe"])], false);
-        assert_eq!((again.added, again.kept), (0, 2));
+        let web_one = jpeg(7);
+        let h = d.archive(&[("jpg/DSC1.JPG", b"card one"), ("unique/jpg/DSC1.JPG", b"card two"), ("jpg/W.JPG", &web_one)]);
+        // Copies made before, in no registry: one the same, one not.
+        std::fs::create_dir_all(d.dir.join("export/G/full")).unwrap();
+        std::fs::write(d.dir.join("export/G/full/G_1.jpg"), "card one").unwrap();
+        std::fs::write(d.dir.join("export/G/full/G_2.jpg"), "something else").unwrap();
+        std::fs::create_dir_all(d.dir.join("export/W/web")).unwrap();
+        std::fs::write(d.dir.join("export/W/web/W_1.jpg"), web::render(&web_one).unwrap()).unwrap();
+        let items: &[(&str, &[(&str, &str)])] = &[(&h[0], &[("G", "G_1")]), (&h[1], &[("G", "G_2")]), (&h[2], &[("W", "W_1")])];
+        let r = d.go("m", items, Variants { full: true, web: false }, false);
+        assert_eq!((r.added, r.kept), (2, 1), "{r:?}");
+        assert_eq!(d.read("export/G/full/G_2_1.jpg"), b"card two");
+        let r = d.go("m", &[(&h[2], &[("W", "W_1")])], Variants { full: false, web: true }, false);
+        assert_eq!((r.added, r.kept), (0, 1), "same web version taken in");
     }
 
     #[test]
     fn photos_missing_from_the_archive_are_counted() {
         let d = Dest::new("missing");
-        let h = d.archive(&[("jpg/DSC1.JPG", "one")]);
+        let h = d.archive(&[("jpg/DSC1.JPG", b"one")]);
         std::fs::remove_file(d.dir.join("jpg/DSC1.JPG")).unwrap();
-        let r = d.run("m", &[(&h[0], &["Grupowe"]), ("not-copied", &["Grupowe"])], false);
+        let r = d.go("m", &[(&h[0], &[("G", "G_1")]), ("not-copied", &[("G", "G_2")])], FULL, false);
         assert_eq!((r.added, r.missing), (0, 2));
     }
 
     #[test]
     fn cancel_leaves_no_part_files_and_keeps_what_was_done() {
         let d = Dest::new("cancel");
-        let h = d.archive(&[("jpg/A.JPG", "a"), ("jpg/B.JPG", "b"), ("jpg/C.JPG", "c")]);
-        let items: Vec<ExportItem> =
-            h.iter().map(|h| ExportItem { hash: h.clone(), folders: vec!["Grupowe".into()] }).collect();
+        let h = d.archive(&[("jpg/A.JPG", b"a"), ("jpg/B.JPG", b"b"), ("jpg/C.JPG", b"c")]);
+        let items: Vec<ExportItem> = h
+            .iter()
+            .enumerate()
+            .map(|(i, h)| ExportItem { hash: h.clone(), places: vec![Place { folder: "G".into(), name: format!("G_{i}") }] })
+            .collect();
         let token = CancelToken::default();
-        let r = run(&d.s(), "m", &items, false, &token, |p| {
+        let opts = Opts { variants: FULL, dry_run: false, threads: 1 };
+        let r = run(&d.s(), "m", &items, &opts, &token, |p| {
             if p.done == 1 {
                 token.cancel();
             }
@@ -620,14 +1094,21 @@ mod tests {
         .unwrap();
         assert!(r.cancelled);
         assert_eq!(r.added, 1);
-        let names: Vec<String> = std::fs::read_dir(d.dir.join("export/Grupowe/full"))
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().to_string())
-            .collect();
-        assert_eq!(names.len(), 1, "{names:?}");
+        assert_eq!(d.names("export/G/full").len(), 1);
         let reg: Registry = read_json(&d.dir.join(".fotocull/export-m.json")).unwrap();
         assert_eq!(reg.files.len(), 1);
+    }
+
+    #[test]
+    fn leftover_temp_files_are_cleared_and_do_not_take_names() {
+        let d = Dest::new("parts");
+        let h = d.archive(&[("jpg/A.JPG", b"a")]);
+        std::fs::create_dir_all(d.dir.join("export/G/full")).unwrap();
+        std::fs::write(d.dir.join("export/G/full/G_1.jpg.m.fotocull-part"), "half").unwrap();
+        std::fs::write(d.dir.join("export/G/full/G_9.jpg.other.fotocull-part"), "theirs").unwrap();
+        let r = d.go("m", &[(&h[0], &[("G", "G_1")])], FULL, false);
+        assert_eq!(r.added, 1);
+        assert_eq!(d.names("export/G/full"), ["G_1.jpg", "G_9.jpg.other.fotocull-part"]);
     }
 
     #[test]
@@ -644,7 +1125,7 @@ mod tests {
         assert_eq!(archive_file(&d.dir, "../../etc/jpg/passwd"), Some(d.dir.join("jpg/passwd")));
         assert_eq!(archive_file(&d.dir, "jpg/.."), None);
         assert_eq!(archive_file(&d.dir, ""), None);
-        let h = d.archive(&[("jpg/DSC1.JPG", "one")]);
+        let h = d.archive(&[("jpg/DSC1.JPG", b"one")]);
         let list = archive_photos(&d.s(), &HashSet::new()).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!((list[0].hash.as_str(), list[0].jpg.as_deref(), list[0].present), (h[0].as_str(), Some("jpg/DSC1.JPG"), true));
