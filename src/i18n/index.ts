@@ -4,6 +4,7 @@ import * as common from "./sections/common";
 import * as screens from "./sections/screens";
 import * as review from "./sections/review";
 import * as grid from "./sections/grid";
+import * as event from "./sections/event";
 
 const en = {
   common: common.en,
@@ -13,6 +14,8 @@ const en = {
   review: review.en,
   /** Grid, videos, media tabs, job progress. */
   grid: grid.en,
+  /** Categories, labels, agenda, clocks, the event window. */
+  event: event.en,
 };
 
 /** Every text of the UI. The Polish one must have all the English one has. */
@@ -23,6 +26,7 @@ const pl: Dict = {
   screens: screens.pl,
   review: review.pl,
   grid: grid.pl,
+  event: event.pl,
 };
 
 export type Lang = "en" | "pl";

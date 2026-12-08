@@ -11,6 +11,8 @@ export interface MediaMeta {
   focalLength?: string | null;
   lens?: string | null;
   model?: string | null;
+  /** Camera body serial number, when the EXIF has one. */
+  serial?: string | null;
   /** Numeric values for the exposure report. */
   exposureS?: number | null;
   isoValue?: number | null;

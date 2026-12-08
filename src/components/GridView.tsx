@@ -9,10 +9,14 @@ import { useBursts } from "../state/useBursts";
 import { namePreview, type Attrs } from "../state/decisions";
 import { sanitizeName } from "../lib/names";
 import { RenameField } from "./ReviewScreen";
-import { hintOnly, type Binding } from "../lib/keys";
+import { digitOf, DIGITS, hintOnly, SHIFT_DIGITS, type Binding } from "../lib/keys";
 import { KeyLegend, useKeymap } from "./KeyLegend";
 import { JobProgress } from "./JobProgress";
 import { SettingsButton } from "./SettingsDialog";
+import { EventButton } from "./EventDialog";
+import { CategoryPicker, LabelBadges } from "./Labels";
+import { openEventDialog } from "../state/eventDialog";
+import type { Label, OrderedCategory } from "../lib/labels";
 import { useSettings } from "../state/settings";
 import { assetUrl, requestPreviews, usePreview } from "../lib/previews";
 import { VERY_SLOW_SHUTTER_S, shutterLabel } from "../lib/report";
@@ -47,8 +51,11 @@ const CAPTION = 24;
 /** Rows rendered above and below the viewport. */
 const OVERSCAN = 2;
 
-/** The filter survives the review screen remounting, not a restart. */
-const prefs: { filter: Filter } = { filter: "all" };
+/** Photos of one category, without any, or all ("any"). */
+type CategoryFilter = "any" | "none" | { id: string };
+
+/** The filters survive the review screen remounting, not a restart. */
+const prefs: { filter: Filter; category: CategoryFilter } = { filter: "all", category: "any" };
 
 /**
  * Grid of every photo, for an overview and bulk decisions. Bursts (frames shot
@@ -85,9 +92,32 @@ export function GridView() {
     renameMany,
     nameSuggestions,
     draftFor,
+    photoLabels,
+    categoryList,
+    toggleLabelKey,
+    resetLabels,
   } = useAppState();
+  const te = t.event;
 
   const [filter, setFilter] = useState<Filter>(prefs.filter);
+  const [category, setCategory] = useState<CategoryFilter>(prefs.category);
+  prefs.category = category;
+  /** The list of every category (K) is open for the selection. */
+  const [picker, setPicker] = useState(false);
+  const categoryById = useMemo(() => new Map(categoryList.map((c) => [c.id, c])), [categoryList]);
+  // A deleted category's filter falls back to any.
+  useEffect(() => {
+    if (typeof category === "object" && !categoryById.has(category.id)) setCategory("any");
+  }, [category, categoryById]);
+  const categoryCounts = useMemo(() => {
+    const out = new Map<string, number>();
+    let none = 0;
+    for (const list of photoLabels) {
+      if (!list.length) none++;
+      for (const l of list) out.set(l.id, (out.get(l.id) ?? 0) + 1);
+    }
+    return { byId: out, none };
+  }, [photoLabels]);
   const { settings, updateView } = useSettings();
   const stack = settings.view.gridStack;
   const setStack = (on: boolean) => updateView({ gridStack: on });
@@ -124,10 +154,15 @@ export function GridView() {
       setFilter("all");
     }
   }, [filter, counts]);
-  const items = useMemo(
-    () => buildItems(groups, decisions, statuses, filter, stack, expanded),
-    [groups, decisions, statuses, filter, stack, expanded],
-  );
+  const items = useMemo(() => {
+    const inCategory = (i: number) => {
+      const list = photoLabels[i] ?? [];
+      if (category === "any") return true;
+      if (category === "none") return list.length === 0;
+      return list.some((l) => l.id === category.id);
+    };
+    return buildItems(groups, decisions, statuses, filter, stack, expanded, inCategory);
+  }, [groups, decisions, statuses, filter, stack, expanded, category, photoLabels]);
   const position = useMemo(() => {
     const m = new Map<number, number>();
     items.forEach((it, pos) => m.set(it.index, pos));
@@ -289,6 +324,14 @@ export function GridView() {
     },
     { keys: ["R"], run: () => toggleArwMany(targets()), hint: { label: filter === "noRaw" ? tg.keys.addRaw : "ARW" } },
     { keys: ["N"], run: () => (selCount ? setNaming(true) : false), hint: { label: tg.keys.name } },
+    {
+      keys: [...DIGITS, ...SHIFT_DIGITS],
+      run: (e) => toggleLabelKey(targets(), digitOf(e) ?? 0),
+      hint: { label: te.keys.categories, keys: ["1-9"] },
+    },
+    { keys: ["Shift+0"], run: () => resetLabels(targets()), hint: { label: te.keys.resetAuto, more: true } },
+    { keys: ["K"], run: () => (selCount ? setPicker(true) : false), hint: { label: te.keys.pick, more: true } },
+    { keys: ["E"], run: () => openEventDialog(), hint: { label: te.keys.event, more: true } },
     { keys: ["U", "Backspace", "Mod+Z"], run: undoHere, hint: { label: tg.keys.undo, keys: ["U"] } },
     {
       keys: ["C"],
@@ -373,6 +416,28 @@ export function GridView() {
           {chip("rejectedEarlier")}
           {chip("noRaw")}
         </div>
+        <select
+          className={`grid-category ${category === "any" ? "" : "is-active"}`}
+          aria-label={te.filter.label}
+          title={te.filter.label}
+          value={typeof category === "object" ? category.id : category}
+          onChange={(e) => {
+            const v = e.currentTarget.value;
+            setCategory(v === "any" || v === "none" ? v : { id: v });
+            e.currentTarget.blur();
+          }}
+        >
+          <option value="any">{te.filter.any}</option>
+          <option value="none">
+            {te.filter.none} ({categoryCounts.none})
+          </option>
+          {categoryList.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.key ? `${c.key}. ` : ""}
+              {c.name} ({categoryCounts.byId.get(c.id) ?? 0})
+            </option>
+          ))}
+        </select>
         {filter === "rejectedEarlier" && (
           <button className="fc-btn" onClick={() => restorePhotos(targets(), null)} disabled={selCount === 0}>
             {tg.top.restore(selCount)}
@@ -391,6 +456,7 @@ export function GridView() {
           <span>{tg.top.stack}</span>
         </label>
         <span className="grid-top__right">
+          <EventButton />
           <SettingsButton />
           <button
             className="fc-btn"
@@ -435,6 +501,8 @@ export function GridView() {
         </span>
       </header>
 
+      {picker && selCount > 0 && <CategoryPicker indices={targets()} onClose={() => setPicker(false)} />}
+
       {naming && selCount > 0 && (
         <NameBar
           count={selCount}
@@ -475,6 +543,8 @@ export function GridView() {
                   decision={decisions[it.index]}
                   attrs={shownAttrs(it.index)}
                   status={statuses[it.index]}
+                  labels={it.stack ? stackLabels(it.stack, photoLabels) : (photoLabels[it.index] ?? [])}
+                  categories={categoryById}
                   stackDecisions={it.stack?.map((i) => decisions[i])}
                   focused={it.index === focus}
                   selected={selected.has(it.index)}
@@ -503,6 +573,19 @@ export function GridView() {
   );
 }
 
+/** A collapsed burst's labels: every one any frame has (by time only when
+ * every frame that has it got it by time). */
+function stackLabels(stack: number[], photoLabels: Label[][]): Label[] {
+  const out = new Map<string, Label>();
+  for (const i of stack) {
+    for (const l of photoLabels[i] ?? []) {
+      const have = out.get(l.id);
+      out.set(l.id, { id: l.id, auto: have ? have.auto && l.auto : l.auto });
+    }
+  }
+  return [...out.values()];
+}
+
 function passes(d: Decision | undefined, status: Status | undefined, filter: Filter): boolean {
   if (filter === "copied") return status === "copied";
   if (filter === "rejectedEarlier") return status === "rejected";
@@ -521,10 +604,11 @@ function buildItems(
   filter: Filter,
   stack: boolean,
   expanded: Set<number>,
+  inCategory: (i: number) => boolean,
 ): Item[] {
   const items: Item[] = [];
   for (const g of groups) {
-    const members = g.filter((i) => passes(decisions[i], statuses[i], filter));
+    const members = g.filter((i) => passes(decisions[i], statuses[i], filter) && inCategory(i));
     if (members.length === 0) continue;
     const burst = g.length > 1;
     if (stack && members.length > 1 && !expanded.has(g[0])) {
@@ -545,6 +629,8 @@ interface TileProps {
   /** New name / ARW choice of a kept photo, or given before deciding. */
   attrs?: Attrs;
   status?: Status;
+  labels: Label[];
+  categories: Map<string, OrderedCategory>;
   stackDecisions?: (Decision | undefined)[];
   focused: boolean;
   selected: boolean;
@@ -564,6 +650,8 @@ function GridTile({
   decision,
   attrs,
   status,
+  labels,
+  categories,
   stackDecisions,
   focused,
   selected,
@@ -622,6 +710,7 @@ function GridTile({
           </button>
         )}
         {!item.stack && item.inBurst && <span className="grid-tile__burst" title={tt.inBurstTitle} />}
+        <LabelBadges labels={labels} categories={categories} />
       </div>
       <div className="grid-tile__cap">
         {number > 0 && <span className="grid-tile__no">{number}</span>}

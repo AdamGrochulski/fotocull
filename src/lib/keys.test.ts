@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { combo, keyLabel, runKeymap, type Binding } from "./keys";
+import { combo, digitOf, keyLabel, runKeymap, type Binding } from "./keys";
 
 function press(key: string, extra: Partial<KeyboardEvent> = {}) {
   let prevented = false;
@@ -28,6 +28,23 @@ describe("combo", () => {
     expect(combo(press("z", { metaKey: true }).e)).toBe("Mod+Z");
     expect(combo(press("ArrowRight", { shiftKey: true }).e)).toBe("ArrowRight");
     expect(combo(press("+").e)).toBe("+");
+  });
+
+  it("names Shift with a top-row digit by the key's place, on any layout", () => {
+    expect(combo(press("!", { shiftKey: true, code: "Digit1" }).e)).toBe("Shift+1");
+    expect(combo(press("1", { shiftKey: true, code: "Digit1" }).e)).toBe("Shift+1");
+    expect(combo(press("=", { shiftKey: true, code: "Digit0" }).e)).toBe("Shift+0");
+    expect(combo(press("1", { code: "Digit1" }).e)).toBe("1");
+    expect(combo(press("+", { shiftKey: true, code: "Equal" }).e)).toBe("+");
+    expect(combo(press("?", { shiftKey: true, code: "Slash" }).e)).toBe("?");
+  });
+});
+
+describe("digitOf", () => {
+  it("reads the digit from the key's place or from what it typed", () => {
+    expect(digitOf(press("!", { code: "Digit1" }).e)).toBe(1);
+    expect(digitOf(press("7").e)).toBe(7);
+    expect(digitOf(press("a", { code: "KeyA" }).e)).toBeUndefined();
   });
 });
 

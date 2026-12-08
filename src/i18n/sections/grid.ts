@@ -25,7 +25,7 @@ export const en = {
       noRaw: "No RAW",
     },
     titles: {
-      copied: "Photos copied in this session (hidden from the other views)",
+      copied: "Photos copied in this session or earlier (hidden from the other views)",
       rejectedEarlier:
         "Rejected in an earlier session or on another computer. Select and Restore (0), or keep (A)",
       noRaw: "Copied earlier without the ARW that is on the card. Select and Add RAW (R), then Copy",
@@ -167,7 +167,7 @@ export const pl: Shape<typeof en> = {
       noRaw: "Bez RAW",
     },
     titles: {
-      copied: "Zdjęcia skopiowane w tej sesji (nie pokazują się w innych widokach)",
+      copied: "Zdjęcia skopiowane w tej sesji lub wcześniej (nie pokazują się w innych widokach)",
       rejectedEarlier:
         "Odrzucone we wcześniejszej sesji albo na innym komputerze. Zaznacz i przywróć (0) albo zaakceptuj (A)",
       noRaw: "Skopiowane wcześniej bez pliku ARW, który jest na karcie. Zaznacz, dodaj RAW (R) i skopiuj",

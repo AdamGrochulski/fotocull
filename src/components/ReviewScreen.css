@@ -320,6 +320,12 @@
 .review-info .review-meta__right {
   flex: 0 0 auto;
 }
+.review-info .labels {
+  flex: 0 1 auto;
+}
+.compare-cell__labels {
+  min-height: 1.5em;
+}
 
 /* ARW toggle, rename and the two verdict buttons on one row. */
 .review-bar {
