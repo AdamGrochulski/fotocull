@@ -32,6 +32,7 @@ import { JobProgress } from "./JobProgress";
 import { SettingsButton } from "./SettingsDialog";
 import { EventButton } from "./EventDialog";
 import { CategoryPicker, LabelChips } from "./Labels";
+import { CaptureTime, ClockFix } from "./ClockFix";
 import { openEventDialog } from "../state/eventDialog";
 import { useT } from "../i18n";
 import type { MediaMeta, Photo } from "../types/photo";
@@ -140,6 +141,8 @@ function ReviewCard({ photo }: { photo: Photo }) {
   const te = t.event;
   /** The list of every category (K) is open. */
   const [picker, setPicker] = useState(false);
+  /** The camera clock correction (T) is open. */
+  const [clockFix, setClockFix] = useState(false);
   const selecting = reviewMode === "select";
   // Copied (or being copied) this session: shown, but its decision is final.
   const copyStatus = photo.hash ? copyState[photo.hash] : undefined;
@@ -273,6 +276,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
     { keys: ["Shift+0"], run: () => resetLabels([reviewIndex]), hint: { label: te.keys.resetAuto, more: true } },
     { keys: ["K"], run: () => setPicker(true), hint: { label: te.keys.pick, more: true } },
     { keys: ["E"], run: () => openEventDialog(), hint: { label: te.keys.event, more: true } },
+    { keys: ["T"], run: () => setClockFix(true), hint: { label: te.clock.key, more: true } },
     hintOnly(lbl.accept, ["Space"]),
     hintOnly(lbl.undo, ["Backspace", "Mod+Z"]),
     hintOnly(lbl.previousNext, ["[", "]"]),
@@ -427,6 +431,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
 
       <div className="review-info">
         <span className="review-name">{photo.baseName}</span>
+        <CaptureTime photo={photo} onFix={() => setClockFix(true)} />
         <ExifReadout exif={photo.meta} />
         <LabelChips index={reviewIndex} onAdd={() => setPicker(true)} />
         <span className="review-meta__right">
@@ -528,6 +533,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
 
       <KeyLegend bindings={keymap} />
       {picker && <CategoryPicker indices={[reviewIndex]} onClose={() => setPicker(false)} />}
+      {clockFix && <ClockFix photo={photo} onClose={() => setClockFix(false)} />}
     </div>
   );
 }

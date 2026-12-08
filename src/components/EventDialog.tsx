@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useAppState } from "../state/appStore";
 import { closeEventDialog, openEventDialog, useEventDialog, type EventSection } from "../state/eventDialog";
-import { addCategories, renumber, strip, type OrderedCategory } from "../lib/labels";
+import { addCategories, cameraKey, renumber, strip, type OrderedCategory } from "../lib/labels";
+import { formatOffset, parseOffset } from "../lib/clock";
 import { commonDate, parseAgenda, planImport, type RowKind } from "../lib/agenda";
 import type { Category } from "../lib/event";
 import { useT } from "../i18n";
@@ -28,7 +29,7 @@ export function newCategoryId(prefix: string): string {
   return `${prefix}-${rand}`;
 }
 
-const TABS = ["categories", "agenda"] as const satisfies readonly EventSection[];
+const TABS = ["categories", "agenda", "clocks"] as const satisfies readonly EventSection[];
 
 /** The event window: categories, the agenda (and, later, clocks and export). */
 export function EventDialog() {
@@ -64,6 +65,7 @@ export function EventDialog() {
         </nav>
         {section === "categories" && <Categories />}
         {section === "agenda" && <Agenda />}
+        {section === "clocks" && <Clocks />}
         <div className="settings__actions">
           <button className="fc-btn" onClick={closeEventDialog}>
             {t.dialog.close}
@@ -386,5 +388,98 @@ function Agenda() {
         </button>
       </div>
     </section>
+  );
+}
+
+/** Every camera in the photos (and any with an offset saved), with its offset. */
+function Clocks() {
+  const { event, photos, updateEvent } = useAppState();
+  const t = useT().event;
+  const cameras = useMemo(() => {
+    const out = new Map<string, { model?: string; serial?: string; count: number }>();
+    for (const p of photos) {
+      if (!p.meta?.capturedAt) continue;
+      const key = cameraKey(p.meta);
+      const c = out.get(key) ?? { model: p.meta.model ?? undefined, serial: p.meta.serial ?? undefined, count: 0 };
+      c.count++;
+      out.set(key, c);
+    }
+    for (const [key, clock] of Object.entries(event.clocks)) {
+      if (!out.has(key)) out.set(key, { model: clock.model, serial: clock.serial, count: 0 });
+    }
+    return [...out.entries()].sort((a, b) => b[1].count - a[1].count);
+  }, [photos, event.clocks]);
+
+  function set(key: string, info: { model?: string; serial?: string }, text: string) {
+    const v = text.trim() ? parseOffset(text) : 0;
+    if (v === undefined) return false;
+    const clock = v === 0 ? null : { offsetSec: v, ...(info.model ? { model: info.model } : {}), ...(info.serial ? { serial: info.serial } : {}) };
+    updateEvent({ clocks: { [key]: clock } });
+    return true;
+  }
+
+  return (
+    <section className="ev-section">
+      <p className="ev-hint">{t.clocks.hint}</p>
+      {cameras.length === 0 ? (
+        <p className="ev-hint">{t.clocks.none}</p>
+      ) : (
+        <ol className="ev-cats">
+          {cameras.map(([key, c]) => {
+            const offset = event.clocks[key]?.offsetSec ?? 0;
+            return (
+              <li key={key} className="ev-cat ev-clock">
+                <span>
+                  {c.model?.trim() || t.clock.unknown}
+                  {c.serial && <span className="ev-cat__kind"> {t.clock.serial(c.serial)}</span>}
+                </span>
+                <span className="ev-cat__count">{t.clocks.photos(c.count)}</span>
+                <OffsetInput
+                  value={offset === 0 ? "" : formatOffset(offset)}
+                  placeholder={t.clocks.placeholder}
+                  title={t.clocks.offsetTitle}
+                  onCommit={(text) => set(key, c, text)}
+                />
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** An offset edited in place, saved on Enter or when leaving the field;
+ * something that isn't one goes back to the saved value. */
+function OffsetInput({
+  value,
+  placeholder,
+  title,
+  onCommit,
+}: {
+  value: string;
+  placeholder: string;
+  title: string;
+  onCommit: (v: string) => boolean;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      className="ev-input ev-mono ev-offset"
+      value={draft}
+      placeholder={placeholder}
+      title={title}
+      onChange={(e) => setDraft(e.currentTarget.value)}
+      onBlur={() => {
+        if (draft !== value && !onCommit(draft)) setDraft(value);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+    />
   );
 }

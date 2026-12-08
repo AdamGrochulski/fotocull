@@ -184,3 +184,12 @@ ul.ev-notes {
 .ev-add {
   justify-content: space-between;
 }
+
+.ev-clock {
+  grid-template-columns: minmax(10rem, 1fr) auto 6.5rem;
+}
+
+.ev-offset {
+  width: 6.5rem;
+  text-align: right;
+}

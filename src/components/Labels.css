@@ -183,3 +183,63 @@
   color: var(--fc-text-faint);
   font-size: var(--fc-fs-sm);
 }
+
+/* When the photo was taken (after the camera's offset); click corrects it. */
+.capture-time {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fc-text-muted);
+  font-family: var(--fc-mono);
+  font-size: var(--fc-fs-xs);
+  cursor: pointer;
+}
+
+.capture-time:hover {
+  color: var(--fc-text);
+}
+
+.capture-time__raw {
+  color: var(--fc-text-faint);
+}
+
+/* T: one camera's clock offset. */
+.clockfix {
+  gap: var(--fc-s2);
+  font-size: var(--fc-fs-sm);
+}
+
+.clockfix__camera {
+  font-weight: 600;
+}
+
+.clockfix__serial {
+  color: var(--fc-text-muted);
+  font-weight: 400;
+}
+
+.clockfix__row {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  align-items: center;
+  gap: var(--fc-s2);
+  color: var(--fc-text-muted);
+}
+
+.clockfix__mono {
+  color: var(--fc-text);
+  font-family: var(--fc-mono);
+}
+
+.clockfix__note {
+  margin: 0;
+  color: var(--fc-text-faint);
+  font-size: var(--fc-fs-xs);
+}
+
+.clockfix__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--fc-s2);
+}

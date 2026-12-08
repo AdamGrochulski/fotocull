@@ -20,6 +20,10 @@ pub struct MediaMeta {
     pub focal_length: Option<String>,
     pub lens: Option<String>,
     pub model: Option<String>,
+    /// The camera body's serial number, when the EXIF has one: each camera
+    /// gets its own clock offset.
+    #[serde(default)]
+    pub serial: Option<String>,
     /// Numeric values for the exposure report.
     pub exposure_s: Option<f64>,
     pub iso_value: Option<u32>,
@@ -86,6 +90,7 @@ fn meta_from(exif: &Exif) -> MediaMeta {
         focal_length: display(Tag::FocalLength),
         lens: ascii(Tag::LensModel),
         model: ascii(Tag::Model),
+        serial: ascii(Tag::BodySerialNumber),
         exposure_s: rational(Tag::ExposureTime),
         iso_value,
         f_number: rational(Tag::FNumber),
