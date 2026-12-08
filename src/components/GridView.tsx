@@ -17,6 +17,7 @@ import { EventButton } from "./EventDialog";
 import { CategoryPicker, LabelBadges } from "./Labels";
 import { openEventDialog } from "../state/eventDialog";
 import { useExportJob } from "../state/exportJob";
+import { openInEditor } from "../lib/editor";
 import type { Label, OrderedCategory } from "../lib/labels";
 import { useSettings } from "../state/settings";
 import { assetUrl, requestPreviews, usePreview } from "../lib/previews";
@@ -335,6 +336,7 @@ export function GridView() {
     { keys: ["Shift+0"], run: () => resetLabels(targets()), hint: { label: te.keys.resetAuto, more: true } },
     { keys: ["K"], run: () => (selCount ? setPicker(true) : false), hint: { label: te.keys.pick, more: true } },
     { keys: ["E"], run: () => openEventDialog(), hint: { label: te.keys.event, more: true } },
+    { keys: ["O"], run: () => void openInEditor(targets().map((i) => photos[i]?.hash), t.review.editor), hint: { label: t.review.editor.key, more: true } },
     { keys: ["U", "Backspace", "Mod+Z"], run: undoHere, hint: { label: tg.keys.undo, keys: ["U"] } },
     {
       keys: ["C"],
@@ -479,6 +481,13 @@ export function GridView() {
           </button>
           <button className="fc-btn" onClick={() => showSingle(focus)} title={tg.top.singleTitle}>
             {tg.top.single}
+          </button>
+          <button
+            className="fc-btn"
+            onClick={() => void openInEditor(targets().map((i) => photos[i]?.hash), t.review.editor)}
+            title={t.review.editor.buttonTitle}
+          >
+            {t.review.editor.button}
           </button>
           {exportJob.kind === "running" && (
             <button className="grid-export-job" onClick={() => openEventDialog("export")} title={t.event.export.progress}>

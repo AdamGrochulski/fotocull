@@ -136,6 +136,15 @@ export const en = {
     /** A share of pixels: "2.5%". */
     percent: (n: number) => pct(n),
   },
+  /** Opening copied photos in an external editor (O). */
+  editor: {
+    key: "open in editor",
+    button: "Editor",
+    buttonTitle: "Open the selected photos in the photo editor: the ARW when it was copied, otherwise the JPG (O)",
+    confirm: (n: number) => `Open ${n} photos in the editor?`,
+    notCopied: (n: number, opened: number) =>
+      `${n} ${enPlural(n, "photo isn't", "photos aren't")} in the destination yet${opened ? `, ${opened} opened` : ""}. Only copied photos open in the editor.`,
+  },
 };
 
 export const pl: Shape<typeof en> = {
@@ -268,6 +277,14 @@ export const pl: Shape<typeof en> = {
     lock: "Blokuj",
     lockTitle: "Zachowaj powiększenie i położenie przy przejściu do następnego zdjęcia (L)",
     percent: (n) => plPct(n),
+  },
+  editor: {
+    key: "otwórz w edytorze",
+    button: "Edytor",
+    buttonTitle: "Otwórz zaznaczone zdjęcia w edytorze: ARW, jeśli było kopiowane, inaczej JPG (O)",
+    confirm: (n) => `Otworzyć ${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")} w edytorze?`,
+    notCopied: (n, opened) =>
+      `${n} ${plPlural(n, "zdjęcia", "zdjęć", "zdjęć")} nie ma jeszcze w folderze docelowym${opened ? `, otwarto ${opened}` : ""}. W edytorze otwierają się tylko skopiowane zdjęcia.`,
   },
 };
 

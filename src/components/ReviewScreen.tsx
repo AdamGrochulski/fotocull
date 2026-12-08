@@ -29,6 +29,7 @@ import { previewFrames, thumbFrames } from "../lib/frames";
 import { PhotoViewer, type PhotoViewerHandle } from "./PhotoViewer";
 import { GridView } from "./GridView";
 import { JobProgress } from "./JobProgress";
+import { openInEditor } from "../lib/editor";
 import { SettingsButton } from "./SettingsDialog";
 import { EventButton } from "./EventDialog";
 import { CategoryPicker, LabelChips } from "./Labels";
@@ -277,6 +278,11 @@ function ReviewCard({ photo }: { photo: Photo }) {
     { keys: ["K"], run: () => setPicker(true), hint: { label: te.keys.pick, more: true } },
     { keys: ["E"], run: () => openEventDialog(), hint: { label: te.keys.event, more: true } },
     { keys: ["T"], run: () => setClockFix(true), hint: { label: te.clock.key, more: true } },
+    {
+      keys: ["O"],
+      run: () => void openInEditor([photos[reviewIndex]?.hash], t.review.editor),
+      hint: { label: t.review.editor.key, more: true },
+    },
     hintOnly(lbl.accept, ["Space"]),
     hintOnly(lbl.undo, ["Backspace", "Mod+Z"]),
     hintOnly(lbl.previousNext, ["[", "]"]),
@@ -921,7 +927,8 @@ function ExifReadout({ exif }: { exif?: MediaMeta | null }) {
  * peaking) with its own ARW toggle, rename and accept/reject. Decisions apply to
  * that specific frame and don't advance the main review. */
 function CompareView() {
-  const { compareSet, cancelCompare, finishCompare, undo, decideMany, toggleLabelKey, resetLabels } = useAppState();
+  const { photos, compareSet, cancelCompare, finishCompare, undo, decideMany, toggleLabelKey, resetLabels } =
+    useAppState();
   const t = useT();
   const te = t.event;
   const [picker, setPicker] = useState(false);
@@ -965,6 +972,11 @@ function CompareView() {
     { keys: ["0"], run: () => decideMany([indices[active]], null), hint: { label: lbl.clear, more: true } },
     { keys: ["Shift+0"], run: () => resetLabels([indices[active]]), hint: { label: te.keys.resetAuto, more: true } },
     { keys: ["K"], run: () => setPicker(true), hint: { label: te.keys.pick, more: true } },
+    {
+      keys: ["O"],
+      run: () => void openInEditor([photos[indices[active]]?.hash], t.review.editor),
+      hint: { label: t.review.editor.key, more: true },
+    },
     { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo, keys: ["U"], more: true } },
     { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: lbl.syncZoom, more: true } },
     { keys: ["P"], run: () => cell()?.viewer()?.togglePeaking(), hint: { label: lbl.peaking, more: true } },

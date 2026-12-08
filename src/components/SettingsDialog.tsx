@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAppState } from "../state/appStore";
 import { useSettings } from "../state/settings";
 import { cacheSize, clearCache } from "../lib/cache";
+import { editorProgram, pickEditor, resetEditor } from "../lib/editor";
 import { BURST_GAP_MAX, BURST_GAP_MIN, formatBytes, type Language } from "../lib/settingsStore";
 import { useT } from "../i18n";
 import "./SettingsDialog.css";
@@ -35,6 +36,9 @@ export function SettingsDialog() {
   const ref = useRef<HTMLDialogElement>(null);
   const [size, setSize] = useState<number | null>(null);
   const [clearing, setClearing] = useState(false);
+  // The editor program (null: the system's default; undefined: not read yet).
+  const [editor, setEditor] = useState<string | null>();
+  const [editorError, setEditorError] = useState<string>();
   // Clearing would pull previews out from under the review or the scan report.
   const canClear = phase === "setup" || phase === "summary";
 
@@ -46,6 +50,8 @@ export function SettingsDialog() {
     if (dialogOpen) {
       setSize(null);
       cacheSize().then(setSize, () => setSize(null));
+      setEditorError(undefined);
+      editorProgram().then(setEditor, (e) => setEditorError(String(e)));
     }
   }, [dialogOpen]);
 
@@ -176,6 +182,42 @@ export function SettingsDialog() {
               {clearing ? ts.clearing : ts.clear}
             </button>
           </div>
+        </fieldset>
+
+        <fieldset className="settings__group">
+          <legend>{ts.editor}</legend>
+          <div className="settings__choice settings__editor">
+            <span className="settings__path" title={editor ?? undefined}>
+              {editor ? ts.editorProgram(editor.split(/[\\/]/).pop() ?? editor) : ts.editorDefault}
+            </span>
+            <button
+              type="button"
+              className="fc-btn"
+              onClick={() =>
+                void pickEditor().then(
+                  (p) => p && setEditor(p),
+                  (e) => setEditorError(String(e)),
+                )
+              }
+            >
+              {ts.editorPick}
+            </button>
+            {editor && (
+              <button
+                type="button"
+                className="fc-btn"
+                onClick={() =>
+                  void resetEditor().then(
+                    () => setEditor(null),
+                    (e) => setEditorError(String(e)),
+                  )
+                }
+              >
+                {ts.editorReset}
+              </button>
+            )}
+          </div>
+          <p className="settings__hint">{editorError ?? ts.editorHint}</p>
         </fieldset>
 
         <div className="settings__actions">

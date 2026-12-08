@@ -169,6 +169,13 @@ export const en = {
     clearUnavailable: "Available on the start and summary screens",
     clearing: "Clearing…",
     clear: "Clear",
+    editor: "Photo editor",
+    editorDefault: "The system's default program for each file",
+    editorProgram: (path: string) => `Program: ${path}`,
+    editorPick: "Choose program…",
+    editorReset: "Use the default",
+    editorHint:
+      "O opens copied photos in it: the ARW when it was copied, otherwise the JPG. Affinity from the Microsoft Store has no program file to choose: keep the default and set Windows to open ARW files in Affinity.",
   },
   update: {
     failed: (err: string) => `Update failed: ${err}`,
@@ -359,6 +366,13 @@ export const pl: Shape<typeof en> = {
     clearUnavailable: "Dostępne na ekranie startowym i w podsumowaniu",
     clearing: "Czyszczę…",
     clear: "Wyczyść",
+    editor: "Edytor zdjęć",
+    editorDefault: "Domyślny program systemu dla każdego pliku",
+    editorProgram: (path) => `Program: ${path}`,
+    editorPick: "Wybierz program…",
+    editorReset: "Użyj domyślnego",
+    editorHint:
+      "O otwiera w nim skopiowane zdjęcia: ARW, jeśli było kopiowane, inaczej JPG. Affinity ze Sklepu Microsoft nie ma pliku programu do wskazania: zostaw domyślny i ustaw w Windows otwieranie plików ARW w Affinity.",
   },
   update: {
     failed: (err) => `Aktualizacja nie powiodła się: ${err}`,

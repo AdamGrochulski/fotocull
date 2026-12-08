@@ -190,7 +190,7 @@ static META: Mutex<Option<HashMap<String, Option<MediaMeta>>>> = Mutex::new(None
 
 /// A path stored in the manifest, as a file under the destination. `None` for
 /// one that would leave it.
-fn archive_file(dest: &Path, stored: &str) -> Option<PathBuf> {
+pub(crate) fn archive_file(dest: &Path, stored: &str) -> Option<PathBuf> {
     let tail = target_tail(stored);
     let rel = Path::new(&tail);
     let plain = rel.components().all(|c| matches!(c, Component::Normal(_)));

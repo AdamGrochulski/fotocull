@@ -1,5 +1,6 @@
 mod color;
 mod copy;
+mod editor;
 mod event;
 mod exif;
 mod export;
@@ -57,6 +58,10 @@ pub fn run() {
             fs_ops::open_dest_folder,
             fs_ops::save_csv,
             fs_ops::copy_text,
+            editor::editor_program,
+            editor::editor_pick,
+            editor::editor_reset,
+            editor::open_in_editor,
             scan::scan_source,
             manifest::renamed_targets,
             index::index_media,
