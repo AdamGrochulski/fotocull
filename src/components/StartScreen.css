@@ -11,10 +11,15 @@
 
 .start-screen__title {
   margin: 0;
-  font-size: var(--fc-fs-display);
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1;
+  line-height: 0;
+}
+
+/* The logotype (671 x 150), narrower in a small window. */
+.start-screen__logo {
+  display: block;
+  width: min(340px, 70vw);
+  height: auto;
+  margin: 0 auto;
 }
 
 .start-screen__tagline {
