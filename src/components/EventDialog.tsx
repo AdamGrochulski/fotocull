@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useAppState } from "../state/appStore";
-import { closeEventDialog, openEventDialog, useEventDialog } from "../state/eventDialog";
+import { closeEventDialog, openEventDialog, useEventDialog, type EventSection } from "../state/eventDialog";
 import { addCategories, renumber, strip, type OrderedCategory } from "../lib/labels";
+import { commonDate, parseAgenda, planImport, type RowKind } from "../lib/agenda";
+import type { Category } from "../lib/event";
 import { useT } from "../i18n";
 import "./SettingsDialog.css";
 import "./EventDialog.css";
@@ -26,7 +28,9 @@ export function newCategoryId(prefix: string): string {
   return `${prefix}-${rand}`;
 }
 
-/** The event window: categories (and, later, agenda, clocks and export). */
+const TABS = ["categories", "agenda"] as const satisfies readonly EventSection[];
+
+/** The event window: categories, the agenda (and, later, clocks and export). */
 export function EventDialog() {
   const section = useEventDialog();
   const { phase } = useAppState();
@@ -45,7 +49,21 @@ export function EventDialog() {
     <dialog ref={ref} className="settings event-dialog" onClose={closeEventDialog}>
       <div className="settings__body">
         <h2>{t.dialog.title}</h2>
-        {section && <Categories />}
+        <nav className="ev-tabs grid-filters" role="tablist">
+          {TABS.map((s) => (
+            <button
+              key={s}
+              role="tab"
+              aria-selected={section === s}
+              className={`grid-filter ${section === s ? "is-active" : ""}`}
+              onClick={() => openEventDialog(s)}
+            >
+              {t.tabs[s]}
+            </button>
+          ))}
+        </nav>
+        {section === "categories" && <Categories />}
+        {section === "agenda" && <Agenda />}
         <div className="settings__actions">
           <button className="fc-btn" onClick={closeEventDialog}>
             {t.dialog.close}
@@ -114,6 +132,14 @@ function Categories() {
     <section className="ev-section">
       <h3>{td.categories}</h3>
       <p className="ev-hint">{td.categoriesHint}</p>
+      {!categoryList.some((c) => c.kind === "lecture") && (
+        <p className="ev-hint">
+          <button className="fc-btn" onClick={() => openEventDialog("agenda")}>
+            {t.tabs.agenda} →
+          </button>{" "}
+          {td.noAgenda}
+        </p>
+      )}
       <ol className="ev-cats">
         {categoryList.map((c, k) => {
           const n = counts.get(c.id) ?? { auto: 0, manual: 0 };
@@ -197,5 +223,168 @@ function NameInput({ value, title, onCommit }: { value: string; title: string; o
         }
       }}
     />
+  );
+}
+
+/** Paste the agenda; lectures become categories, matched to the ones there
+ * are so their labels stay. Shows what was recognised before saving. */
+function Agenda() {
+  const { event, categoryList, photos, labels, updateEvent } = useAppState();
+  const t = useT().event;
+  const ta = t.agenda;
+  const [text, setText] = useState("");
+  const [swap, setSwap] = useState(false);
+  const storedDate = event.info.date ?? "";
+  const [date, setDate] = useState(() => storedDate || commonDate(photos.map((p) => p.meta?.capturedAt)) || "");
+  /** Kinds changed in the preview, per line (and its start, so edits above don't shift them). */
+  const [kinds, setKinds] = useState<Record<string, RowKind>>({});
+
+  const parsed = useMemo(() => parseAgenda(text, swap), [text, swap]);
+  const rowKey = (r: { line: number; start: string }) => `${r.line}:${r.start}`;
+  const rows = useMemo(
+    () => parsed.rows.map((r) => ({ ...r, kind: kinds[rowKey(r)] ?? r.kind })),
+    [parsed, kinds],
+  );
+  const plan = useMemo(() => planImport(rows, categoryList), [rows, categoryList]);
+  const lectures = rows.filter((r) => r.kind === "lecture");
+  const open = lectures.filter((r) => !r.end);
+  const removedLabels = useMemo(() => {
+    const ids = new Set(plan.remove.map((c) => c.id));
+    return Object.values(labels).filter((l) => Object.keys(l).some((id) => ids.has(id))).length;
+  }, [plan, labels]);
+  const status = (line: number) => {
+    const k = plan.keep.find((x) => x.line === line);
+    if (k) return k.changed ? ta.status.changed : ta.status.kept;
+    return plan.add.some((x) => x.line === line) ? ta.status.added : "";
+  };
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date);
+  const canSave = validDate && (lectures.length > 0 ? open.length === 0 : date !== storedDate);
+
+  function save() {
+    if (!canSave) return;
+    const delta: { event: { date: string }; categories?: Record<string, Category | null> } = { event: { date } };
+    if (lectures.length > 0) {
+      // Lectures in order of time, placed among the other categories.
+      const base = categoryList.filter((c) => c.kind !== "lecture");
+      const all = [
+        ...plan.keep.map((k) => ({ id: k.id, category: k.category })),
+        ...plan.add.map((a) => ({ id: newCategoryId("l"), category: a.category })),
+      ].sort((a, b) => (a.category.start ?? "").localeCompare(b.category.start ?? ""));
+      const categories: Record<string, Category | null> = addCategories(base, all);
+      for (const c of plan.remove) categories[c.id] = null;
+      delta.categories = categories;
+    }
+    updateEvent(delta);
+    setText("");
+    setKinds({});
+    openEventDialog("categories");
+  }
+
+  const lineOf = (n: number) => ta.line(n);
+  return (
+    <section className="ev-section">
+      <label className="ev-row" title={ta.dateTitle}>
+        <span className="ev-row__label">{ta.date}</span>
+        <input className="ev-input" type="date" value={date} onChange={(e) => setDate(e.currentTarget.value)} />
+      </label>
+      <h3>{ta.text}</h3>
+      <textarea
+        className="ev-input ev-agenda"
+        rows={8}
+        value={text}
+        placeholder={ta.placeholder}
+        spellCheck={false}
+        onChange={(e) => setText(e.currentTarget.value)}
+      />
+      <label className="settings__choice">
+        <input type="checkbox" checked={swap} onChange={(e) => setSwap(e.currentTarget.checked)} />
+        <span>{ta.swap}</span>
+      </label>
+
+      {rows.length > 0 && (
+        <>
+          <h3>{ta.preview}</h3>
+          <table className="ev-table">
+            <thead>
+              <tr>
+                <th>{ta.time}</th>
+                <th>{ta.name}</th>
+                <th>{ta.title}</th>
+                <th>{ta.as}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.line} className={r.kind === "lecture" ? "" : "is-muted"}>
+                  <td className="ev-mono" title={lineOf(r.line)}>
+                    {r.start}-{r.end ? (r.endGuessed ? <span title={ta.guessedEnd}>~{r.end}</span> : r.end) : "?"}
+                  </td>
+                  <td>{r.speaker ?? r.name}</td>
+                  <td>{r.title ?? ""}</td>
+                  <td>
+                    <select
+                      className="ev-input"
+                      value={r.kind}
+                      onChange={(e) => {
+                        const kind = e.currentTarget.value as RowKind;
+                        setKinds((k) => ({ ...k, [rowKey(r)]: kind }));
+                      }}
+                    >
+                      {(["lecture", "break", "skip"] as const).map((k) => (
+                        <option key={k} value={k}>
+                          {ta.kinds[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="ev-status">{r.kind === "lecture" ? status(r.line) : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {parsed.warnings.length > 0 && (
+        <ul className="ev-notes is-warn">
+          {parsed.warnings.map((w, i) => (
+            <li key={i}>
+              {w.kind === "overlap"
+                ? ta.overlap(w.line, w.other)
+                : w.kind === "noEnd"
+                  ? ta.noEnd(w.line)
+                  : ta.endBeforeStart(w.line)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {parsed.unparsed.length > 0 && (
+        <div className="ev-notes">
+          {ta.unparsed(parsed.unparsed.length)}
+          <ul>
+            {parsed.unparsed.slice(0, 8).map((u) => (
+              <li key={u.line}>
+                <span className="ev-mono">{lineOf(u.line)}</span> {u.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {lectures.length > 0 && plan.remove.length > 0 && (
+        <p className="ev-notes is-warn">
+          {ta.removed(plan.remove.map((c) => c.name).join(", "))}
+          {removedLabels > 0 && ` ${ta.removedLabels(removedLabels)}`}
+        </p>
+      )}
+
+      <p className="ev-hint">{ta.hint}</p>
+      <div className="ev-add">
+        <span />
+        <button className="fc-btn fc-btn--primary" onClick={save} disabled={!canSave}>
+          {lectures.length > 0 ? ta.save(lectures.length) : ta.saveDate}
+        </button>
+      </div>
+    </section>
   );
 }

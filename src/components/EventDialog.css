@@ -100,3 +100,87 @@
 .ev-add .ev-input {
   flex: 1;
 }
+
+.ev-tabs {
+  align-self: flex-start;
+}
+
+.ev-row {
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s3);
+  font-size: var(--fc-fs-sm);
+}
+
+.ev-row__label {
+  color: var(--fc-text-muted);
+}
+
+.ev-agenda {
+  width: 100%;
+  font-family: var(--fc-mono);
+  font-size: var(--fc-fs-sm);
+  resize: vertical;
+}
+
+.ev-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fc-fs-sm);
+}
+
+.ev-table th {
+  padding: 0.2rem 0.4rem;
+  color: var(--fc-text-faint);
+  font-size: var(--fc-fs-xs);
+  font-weight: 500;
+  text-align: left;
+}
+
+.ev-table td {
+  padding: 0.2rem 0.4rem;
+  border-top: 1px solid var(--fc-line);
+  vertical-align: middle;
+}
+
+.ev-table tr.is-muted td {
+  color: var(--fc-text-faint);
+}
+
+.ev-table select {
+  padding: 0.1rem 0.3rem;
+}
+
+.ev-mono {
+  font-family: var(--fc-mono);
+  font-size: var(--fc-fs-xs);
+  white-space: nowrap;
+}
+
+.ev-status {
+  color: var(--fc-text-faint);
+  font-size: var(--fc-fs-xs);
+}
+
+.ev-notes {
+  margin: 0;
+  padding: var(--fc-s2) var(--fc-s3);
+  border-radius: var(--fc-r-sm);
+  background: var(--fc-ground-2);
+  color: var(--fc-text-muted);
+  font-size: var(--fc-fs-xs);
+}
+
+.ev-notes ul,
+ul.ev-notes {
+  margin: var(--fc-s1) 0 0;
+  padding-left: 1.1rem;
+}
+
+.ev-notes.is-warn {
+  color: var(--fc-warn);
+}
+
+.ev-add {
+  justify-content: space-between;
+}
