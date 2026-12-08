@@ -21,7 +21,8 @@ export async function checkDir(path: string, role: FolderRole): Promise<DirStatu
   return invoke<DirStatus>("check_dir", { path, probeWrite: role === "dest" });
 }
 
-/** Open the destination folder of this session in the OS file manager. */
-export async function openDestFolder(): Promise<void> {
-  return invoke("open_dest_folder");
+/** Open the destination folder of this session (or its `export/` or
+ * `retouched/`) in the OS file manager. */
+export async function openDestFolder(sub?: "export" | "retouched"): Promise<void> {
+  return invoke("open_dest_folder", { sub });
 }

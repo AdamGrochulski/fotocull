@@ -652,6 +652,7 @@ function Export() {
         </label>
       </div>
       <p className="ev-hint">{tx.tokens}</p>
+      <p className="ev-hint">{tx.retouchHint}</p>
       {!patternNumbers(pattern) && <p className="ev-notes is-warn">{tx.noNumber}</p>}
       {!full && !web && <p className="ev-notes is-warn">{tx.noVariant}</p>}
       {check.kind === "reading" && <p className="ev-hint">{tx.reading}</p>}
@@ -712,9 +713,17 @@ function Export() {
         />
       )}
       <div className="ev-add">
-        <button className="fc-btn" onClick={() => void openDestFolder().catch((e) => setError(String(e)))}>
-          {tx.open}
-        </button>
+        <span className="ev-actions">
+          <button className="fc-btn" onClick={() => void openDestFolder("export").catch((e) => setError(String(e)))}>
+            {tx.open}
+          </button>
+          <button
+            className="fc-btn"
+            onClick={() => void openDestFolder("retouched").catch((e) => setError(String(e)))}
+          >
+            {tx.openRetouched}
+          </button>
+        </span>
         <button
           className="fc-btn fc-btn--primary"
           onClick={() => void run()}
@@ -739,6 +748,9 @@ function Outcome({ report, dry }: { report: ExportReport; dry?: boolean }) {
       {report.changed > 0 && <> {tx.changed(report.changed)}</>}
       {report.foreign > 0 && <> {tx.foreign(report.foreign)}</>}
       {report.cancelled && <> {tx.cancelled}</>}
+      {report.retouched > 0 && <> {tx.retouched(report.retouched)}</>}
+      <FileList title={tx.unmatched(report.unmatched.length)} files={report.unmatched} />
+      <FileList title={tx.older(report.older.length)} files={report.older} />
       {warn && (
         <>
           {" "}
@@ -751,5 +763,24 @@ function Outcome({ report, dry }: { report: ExportReport; dry?: boolean }) {
         </>
       )}
     </div>
+  );
+}
+
+/** Up to eight files of `retouched/` under a line saying what they are. */
+function FileList({ title, files }: { title: string; files: string[] }) {
+  if (!files.length) return null;
+  return (
+    <>
+      {" "}
+      {title}
+      <ul>
+        {files.slice(0, 8).map((f) => (
+          <li key={f} className="ev-mono">
+            {f}
+          </li>
+        ))}
+        {files.length > 8 && <li>…</li>}
+      </ul>
+    </>
   );
 }

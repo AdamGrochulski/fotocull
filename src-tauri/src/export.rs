@@ -1,6 +1,7 @@
 //! Category folders. `export/<category>/full/` holds every labelled photo as
-//! it is (the archive JPG) and `export/<category>/web/` a smaller version to
-//! send (see `web.rs`), both under the name the caller gives
+//! it is (the archive JPG, or its retouched version: `retouch.rs`) and
+//! `export/<category>/web/` a smaller version to send (`web.rs`), both under
+//! the name the caller gives
 //! (`Kowalski_001.jpg`). A photo with two labels is in both categories. The
 //! archive (`jpg/`, `unique/jpg/`) is the source, so this works without the
 //! card and takes in photos other computers copied.
@@ -24,8 +25,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::copy::{candidate_name, copy_verified, part_path, write_verified, OnChunk, PART_SUFFIX};
 use crate::exif::{parse_meta, MediaMeta};
 use crate::jobs::{CancelToken, Jobs, Throttle, PROGRESS_EVERY};
-use crate::manifest::{hash_file, load_manifest, shard_files, target_tail, write_atomic};
+use crate::manifest::{hash_file, load_manifest, shard_files, target_stem, target_tail, write_atomic};
 use crate::names::sanitize_name;
+use crate::retouch;
 use crate::roots::Roots;
 use crate::shard::{load_own, own_path, read_json};
 use crate::web;
@@ -161,6 +163,12 @@ pub struct ExportReport {
     /// other number, older version): that computer updates them when it
     /// exports next.
     pub foreign: usize,
+    /// Photos exported from their retouched version.
+    pub retouched: usize,
+    /// Files in `retouched/` no photo was found for.
+    pub unmatched: Vec<String>,
+    /// Files in `retouched/` left out for a newer version of the same photo.
+    pub older: Vec<String>,
     pub errors: Vec<String>,
     pub cancelled: bool,
 }
@@ -396,6 +404,15 @@ fn plan(
     let mut plan = Plan::default();
     let mut report = ExportReport::default();
 
+    let archive: Vec<(String, String)> = manifest
+        .entries
+        .iter()
+        .filter_map(|(hash, e)| Some((hash.clone(), target_stem(e.target_jpg_path.as_deref()?).to_string())))
+        .collect();
+    let retouched = retouch::find(dest, &archive, token)?;
+    report.unmatched = retouched.unmatched;
+    report.older = retouched.older;
+
     // What should be there, in the order given.
     let mut slot_of: HashMap<(String, String), usize> = HashMap::new();
     let mut missing: HashSet<&str> = HashSet::new();
@@ -410,9 +427,17 @@ fn plan(
             continue;
         }
         let stored = manifest.entries.get(&item.hash).and_then(|e| e.target_jpg_path.as_deref());
-        let Some(src) = stored.and_then(|p| archive_file(dest, p)).filter(|f| f.is_file()) else {
-            missing.insert(&item.hash);
-            continue;
+        let original = stored.and_then(|p| archive_file(dest, p)).filter(|f| f.is_file());
+        let (src, src_sha) = match (retouched.by_photo.get(&item.hash), original) {
+            (Some(r), _) => {
+                report.retouched += 1;
+                (r.path.clone(), r.sha.clone())
+            }
+            (None, Some(file)) => (file, item.hash.clone()),
+            (None, None) => {
+                missing.insert(&item.hash);
+                continue;
+            }
         };
         let size = std::fs::metadata(&src).map(|m| m.len()).unwrap_or(0);
         for (category, stem) in places {
@@ -429,7 +454,7 @@ fn plan(
                     stem: stem.clone(),
                     variant,
                     src: src.clone(),
-                    src_sha: item.hash.clone(),
+                    src_sha: src_sha.clone(),
                     size,
                 });
             }
@@ -1109,6 +1134,34 @@ mod tests {
         let r = d.go("m", &[(&h[0], &[("G", "G_1")])], FULL, false);
         assert_eq!(r.added, 1);
         assert_eq!(d.names("export/G/full"), ["G_1.jpg", "G_9.jpg.other.fotocull-part"]);
+    }
+
+    #[test]
+    fn a_retouched_version_replaces_the_original_until_it_goes() {
+        let d = Dest::new("retouch");
+        let (original, retouched, again) = (jpeg(10), jpeg(90), jpeg(170));
+        let h = d.archive(&[("jpg/DSC1.JPG", &original)]);
+        let items: &[(&str, &[(&str, &str)])] = &[(&h[0], &[("G", "G_001")])];
+        d.go("m", items, BOTH, false);
+        std::fs::create_dir_all(d.dir.join("retouched")).unwrap();
+        std::fs::write(d.dir.join("retouched/DSC1-final.jpg"), &retouched).unwrap();
+        std::fs::write(d.dir.join("retouched/Kowalski_001.jpg"), &retouched).unwrap();
+        let r = d.go("m", items, BOTH, false);
+        assert_eq!((r.retouched, r.removed, r.added), (1, 2, 2), "{r:?}");
+        assert_eq!(r.unmatched, ["Kowalski_001.jpg"]);
+        assert_eq!(d.read("export/G/full/G_001.jpg"), retouched);
+        let web = image::load_from_memory(&d.read("export/G/web/G_001.jpg")).unwrap().to_rgb8();
+        assert!(web.get_pixel(5, 5)[0] > 60, "made from the retouched version");
+        // Saved again from the editor: replaced once more.
+        std::fs::write(d.dir.join("retouched/DSC1-final.jpg"), &again).unwrap();
+        let r = d.go("m", items, FULL, false);
+        assert_eq!((r.removed, r.added), (2, 1), "{r:?}");
+        assert_eq!(d.read("export/G/full/G_001.jpg"), again);
+        // Gone from retouched/: back to the original.
+        std::fs::remove_dir_all(d.dir.join("retouched")).unwrap();
+        let r = d.go("m", items, FULL, false);
+        assert_eq!((r.retouched, r.removed, r.added), (0, 1, 1));
+        assert_eq!(d.read("export/G/full/G_001.jpg"), original);
     }
 
     #[test]

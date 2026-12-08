@@ -63,6 +63,12 @@ export const en = {
     noNumber: "Without {nr} or {orig} every photo of a category gets the same name, and the app adds _1, _2, ...",
     noVariant: "Pick at least one version.",
     nameTitle: "{name} for this category. Empty: back to the default",
+    retouchHint: "Retouched photos: save them as JPG in retouched/ in the destination, under the photo's name in the archive (DSC01234.jpg, or DSC01234-final.jpg). They take the original's place in web/ and full/.",
+    openRetouched: "Open retouched/",
+    retouched: (n: number) => `${n} ${enPlural(n, "photo goes", "photos go")} out in the retouched version.`,
+    unmatched: (n: number) =>
+      `${n} ${enPlural(n, "file", "files")} in retouched/ ${enPlural(n, "matches", "match")} no photo by name:`,
+    older: (n: number) => `Older retouched versions left out for a newer one: ${n}.`,
     reading: "Reading the archive…",
     empty: "No archived photo has a category yet.",
     run: "Export",
@@ -81,7 +87,7 @@ export const en = {
     foreign: (n: number) =>
       `${n} ${enPlural(n, "file", "files")} put there by another computer no longer ${enPlural(n, "matches", "match")} (category, number or version): that computer updates ${enPlural(n, "it", "them")} when it exports again.`,
     errors: (n: number) => `${n} ${enPlural(n, "error", "errors")}:`,
-    open: "Open folder",
+    open: "Open export/",
   },
   clock: {
     title: "Camera clock",
@@ -217,6 +223,12 @@ export const pl: Shape<typeof en> = {
     noNumber: "Bez {nr} albo {orig} wszystkie zdjęcia kategorii dostaną tę samą nazwę, a aplikacja dopisze _1, _2, ...",
     noVariant: "Zaznacz co najmniej jedną wersję.",
     nameTitle: "{name} dla tej kategorii. Puste: domyślna",
+    retouchHint: "Retusze: zapisz je jako JPG w folderze retouched/ w folderze docelowym, pod nazwą zdjęcia z archiwum (DSC01234.jpg albo DSC01234-final.jpg). Zastępują oryginał w web/ i full/.",
+    openRetouched: "Otwórz retouched/",
+    retouched: (n) => `${n} ${plPlural(n, "zdjęcie idzie", "zdjęcia idą", "zdjęć idzie")} w wersji po retuszu.`,
+    unmatched: (n) =>
+      `${n} ${plPlural(n, "plik", "pliki", "plików")} w retouched/ nie ${plPlural(n, "pasuje", "pasują", "pasuje")} po nazwie do żadnego zdjęcia:`,
+    older: (n) => `Starsze wersje retuszu pominięte, bo jest nowsza: ${n}.`,
     reading: "Czytam archiwum…",
     empty: "Żadne zarchiwizowane zdjęcie nie ma jeszcze kategorii.",
     run: "Eksportuj",
@@ -236,7 +248,7 @@ export const pl: Shape<typeof en> = {
     foreign: (n) =>
       `${n} ${plPlural(n, "plik", "pliki", "plików")} z innego komputera już nie ${plPlural(n, "pasuje", "pasują", "pasuje")} (kategoria, numer albo wersja): ${plPlural(n, "zaktualizuje się", "zaktualizują się", "zaktualizuje się")}, gdy tamten komputer wyeksportuje jeszcze raz.`,
     errors: (n) => `${n} ${plPlural(n, "błąd", "błędy", "błędów")}:`,
-    open: "Otwórz folder",
+    open: "Otwórz export/",
   },
   clock: {
     title: "Zegar aparatu",

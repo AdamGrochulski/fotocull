@@ -46,6 +46,12 @@ export interface ExportReport {
   missing: number;
   /** Another computer's files that no longer match: it updates them. */
   foreign: number;
+  /** Photos exported from their retouched version. */
+  retouched: number;
+  /** Files in `retouched/` no photo was found for. */
+  unmatched: string[];
+  /** Files in `retouched/` left out for a newer version of the same photo. */
+  older: string[];
   errors: string[];
   cancelled: boolean;
 }

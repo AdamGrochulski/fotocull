@@ -11,6 +11,7 @@ mod machine;
 mod manifest;
 mod names;
 mod preview;
+mod retouch;
 mod roots;
 mod scan;
 mod session;

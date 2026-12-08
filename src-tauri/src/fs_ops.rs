@@ -61,15 +61,27 @@ pub fn check_dir(path: String, probe_write: bool) -> DirStatus {
 }
 
 /// Open the destination folder (the one the last index or copy used) in the OS
-/// file manager. Takes no path: opening arbitrary paths would let the webview
+/// file manager, or one of its own folders: `export` (the destination itself
+/// until there is one) or `retouched` (made if missing, it's where retouched
+/// photos go). Takes no path: opening arbitrary paths would let the webview
 /// launch programs.
 #[tauri::command]
-pub fn open_dest_folder(app: AppHandle, roots: State<'_, Roots>) -> Result<(), String> {
+pub fn open_dest_folder(app: AppHandle, roots: State<'_, Roots>, sub: Option<String>) -> Result<(), String> {
     let dest = roots.dest().ok_or("No destination folder yet")?;
     if !dest.is_dir() {
         return Err(format!("Not a folder: {}", dest.display()));
     }
+    let folder = match sub.as_deref() {
+        None => dest,
+        Some("export") => Some(dest.join("export")).filter(|d| d.is_dir()).unwrap_or(dest),
+        Some(crate::retouch::RETOUCHED_DIR) => {
+            let dir = dest.join(crate::retouch::RETOUCHED_DIR);
+            std::fs::create_dir_all(&dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
+            dir
+        }
+        Some(other) => return Err(format!("Not a folder of the destination: {other}")),
+    };
     app.opener()
-        .open_path(dest.to_string_lossy(), None::<&str>)
+        .open_path(folder.to_string_lossy(), None::<&str>)
         .map_err(|e| format!("Cannot open folder: {e}"))
 }
