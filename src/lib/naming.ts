@@ -76,7 +76,7 @@ const FOLD: Record<string, string> = {
 export function toAscii(s: string): string {
   return s
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[łŁđĐøØßæÆœŒ]/g, (c) => FOLD[c]);
 }
 
