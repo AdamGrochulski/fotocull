@@ -1,3 +1,4 @@
+mod color;
 mod copy;
 mod event;
 mod exif;

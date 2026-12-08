@@ -15,6 +15,8 @@ pub struct Decoded {
     pub image: RgbImage,
     /// The stored size (before orientation), whatever scale it was decoded at.
     pub size: (u32, u32),
+    /// The embedded ICC colour profile, if any.
+    pub icc: Option<Vec<u8>>,
 }
 
 /// Decode a JPEG at the smallest DCT scale (1/8 to 1) that still covers
@@ -34,14 +36,14 @@ pub fn decode(bytes: &[u8], side: Option<u32>) -> Result<Decoded, String> {
         let pixels = decoder.decode().ok()?;
         let info = decoder.info()?;
         let rgb = to_rgb(pixels, info.pixel_format, info.width as u32, info.height as u32)?;
-        Some(Decoded { image: rgb, size: (w, h) })
+        Some(Decoded { image: rgb, size: (w, h), icc: decoder.icc_profile() })
     });
     if let Some(done) = scaled {
         return Ok(done);
     }
     let img = image::load_from_memory(bytes).map_err(|e| format!("cannot decode: {e}"))?;
     let size = (img.width(), img.height());
-    Ok(Decoded { image: img.into_rgb8(), size })
+    Ok(Decoded { image: img.into_rgb8(), size, icc: None })
 }
 
 fn to_rgb(pixels: Vec<u8>, format: jpeg_decoder::PixelFormat, w: u32, h: u32) -> Option<RgbImage> {

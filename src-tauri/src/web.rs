@@ -1,12 +1,13 @@
-//! The web version of a photo: long side 2048 px, upright pixels, JPEG 85,
-//! and only the EXIF a photo site needs (dates, camera, lens, exposure). No
-//! GPS, serial numbers, maker notes or thumbnail.
+//! The web version of a photo: long side 2048 px, sRGB, upright pixels,
+//! JPEG 85, and only the EXIF a photo site needs (dates, camera, lens,
+//! exposure). No GPS, serial numbers, maker notes or thumbnail.
 
 use std::io::Cursor;
 
 use exif::experimental::Writer;
-use exif::{Field, In, Tag};
+use exif::{Exif, Field, In, Tag};
 
+use crate::color;
 use crate::imaging::{self, FilterType};
 
 pub const SIDE: u32 = 2048;
@@ -47,17 +48,18 @@ const KEEP: &[Tag] = &[
 /// Make the web version of a JPEG.
 pub fn render(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let decoded = imaging::decode(bytes, Some(SIDE))?;
-    let small = imaging::fit(&decoded.image, SIDE, FilterType::Lanczos3)?;
+    let exif = exif::Reader::new().read_from_container(&mut Cursor::new(bytes)).ok();
+    let mut small = imaging::fit(&decoded.image, SIDE, FilterType::Lanczos3)?;
+    color::to_srgb(&mut small, &color::source_space(decoded.icc.as_deref(), exif.as_ref()))?;
     let upright = imaging::upright(small, imaging::orientation(bytes));
-    let exif = kept_exif(bytes);
-    let segments: Vec<(u8, &[u8])> = exif.iter().map(|e| (1u8, e.as_slice())).collect();
+    let kept = exif.as_ref().and_then(kept_exif);
+    let segments: Vec<(u8, &[u8])> = kept.iter().map(|e| (1u8, e.as_slice())).collect();
     imaging::encode(&upright, QUALITY, &segments)
 }
 
 /// The APP1 payload (`Exif\0\0` + TIFF) with the kept tags, if the original
 /// has any of them.
-fn kept_exif(bytes: &[u8]) -> Option<Vec<u8>> {
-    let exif = exif::Reader::new().read_from_container(&mut Cursor::new(bytes)).ok()?;
+fn kept_exif(exif: &Exif) -> Option<Vec<u8>> {
     let fields: Vec<&Field> = exif
         .fields()
         .filter(|f| f.ifd_num == In::PRIMARY && KEEP.contains(&f.tag))
@@ -126,6 +128,49 @@ pub(crate) mod tests {
         let has = |t: Tag| exif.get_field(t, In::PRIMARY).is_some();
         assert!(has(Tag::DateTimeOriginal) && has(Tag::Model));
         assert!(!has(Tag::Orientation) && !has(Tag::BodySerialNumber) && !has(Tag::GPSLatitudeRef));
+    }
+
+    /// A flat green JPEG with these EXIF fields and maybe an ICC profile.
+    fn green_jpeg(fields: &[Field], icc: Option<&[u8]>) -> Vec<u8> {
+        let mut segments: Vec<(u8, Vec<u8>)> = Vec::new();
+        if !fields.is_empty() {
+            let mut writer = Writer::new();
+            for f in fields {
+                writer.push_field(f);
+            }
+            let mut tiff = Cursor::new(Vec::new());
+            writer.write(&mut tiff, false).unwrap();
+            segments.push((1, [b"Exif\0\0".to_vec(), tiff.into_inner()].concat()));
+        }
+        if let Some(icc) = icc {
+            segments.push((2, [b"ICC_PROFILE\0\x01\x01".as_slice(), icc].concat()));
+        }
+        let refs: Vec<(u8, &[u8])> = segments.iter().map(|(n, d)| (*n, d.as_slice())).collect();
+        imaging::encode(&RgbImage::from_pixel(64, 48, image::Rgb([60, 160, 60])), 95, &refs).unwrap()
+    }
+
+    fn centre(jpeg: &[u8]) -> [i32; 3] {
+        let p = image::load_from_memory(jpeg).unwrap().to_rgb8().get_pixel(32, 24).0;
+        p.map(i32::from)
+    }
+
+    #[test]
+    fn wide_gamut_photos_are_converted_to_srgb() {
+        let plain = centre(&render(&green_jpeg(&[], None)).unwrap());
+        let adobe_exif = [
+            Field { tag: Tag::ColorSpace, ifd_num: In::PRIMARY, value: Value::Short(vec![0xFFFF]) },
+            Field { tag: Tag::InteroperabilityIndex, ifd_num: In::PRIMARY, value: Value::Ascii(vec![b"R03".to_vec()]) },
+        ];
+        let adobe_web = render(&green_jpeg(&adobe_exif, None)).unwrap();
+        let adobe = centre(&adobe_web);
+        let profile = crate::color::tests::icc_profile(crate::color::tests::ADOBE_D50, 2.2, "Adobe RGB (1998)");
+        let icc = centre(&render(&green_jpeg(&[], Some(&profile))).unwrap());
+        let spread = |c: [i32; 3]| c[1] - c[0];
+        assert!(spread(adobe) > spread(plain) + 20, "{adobe:?} vs {plain:?}");
+        assert!((0..3).all(|i| (icc[i] - adobe[i]).abs() <= 4), "{icc:?} vs {adobe:?}");
+        // Nothing in the web file says Adobe RGB any more.
+        let exif = exif::Reader::new().read_from_container(&mut Cursor::new(&adobe_web));
+        assert!(exif.map_or(true, |e| e.get_field(Tag::ColorSpace, In::PRIMARY).is_none()));
     }
 
     /// `FOTOCULL_SAMPLE=/path/DSC1.JPG cargo test web -- --ignored --nocapture`
