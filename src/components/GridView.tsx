@@ -21,7 +21,7 @@ import { faceCount, stopCountingFaces, useFaceJob } from "../state/faces";
 import { openInEditor } from "../lib/editor";
 import type { Label, OrderedCategory } from "../lib/labels";
 import { useSettings } from "../state/settings";
-import { assetUrl, requestPreviews, usePreview } from "../lib/previews";
+import { assetUrl, previewMissing, requestPreviews, usePreview } from "../lib/previews";
 import { VERY_SLOW_SHUTTER_S, shutterLabel } from "../lib/report";
 import { useT } from "../i18n";
 import type { Decision } from "../types/review";
@@ -779,7 +779,13 @@ function GridTile({
     >
       <div className="grid-tile__img" style={{ height: imageH }}>
         {preview ? (
-          <img src={assetUrl(preview.thumb)} alt={photo.baseName} draggable={false} decoding="async" />
+          <img
+            src={assetUrl(preview.thumb)}
+            alt={photo.baseName}
+            draggable={false}
+            decoding="async"
+            onError={() => previewMissing(photo.hash, photo.jpgPath)}
+          />
         ) : photo.jpgPath ? (
           <span className="grid-tile__ph" />
         ) : (
