@@ -19,9 +19,16 @@ export type IconName =
   | "up"
   | "down"
   | "shadows"
-  | "highlights";
+  | "highlights"
+  | "external";
 
 const shapes: Record<IconName, ReactNode> = {
+  external: (
+    <>
+      <path d="M13.5 4.5h6v6M19.5 4.5l-8.5 8.5" />
+      <path d="M17.5 14v4a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V8A1.5 1.5 0 0 1 6 6.5h4" />
+    </>
+  ),
   photo: (
     <>
       <rect x="3" y="4.5" width="18" height="15" rx="2.5" />

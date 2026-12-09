@@ -41,6 +41,15 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        // The window shows the app only: a link never takes it to a website.
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("stay-in-app")
+                .on_navigation(|_, url| {
+                    matches!(url.scheme(), "tauri" | "asset" | "about")
+                        || matches!(url.host_str(), Some("localhost" | "tauri.localhost" | "127.0.0.1"))
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
