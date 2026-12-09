@@ -1,5 +1,5 @@
 import { describeAdjust, isNoAdjust } from "../lib/adjust";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useAppState } from "../state/appStore";
 import { closeEventDialog, openEventDialog, useEventDialog, type EventSection } from "../state/eventDialog";
@@ -31,10 +31,10 @@ import { useSettings } from "../state/settings";
 import type { MediaMeta } from "../types/photo";
 import { JobProgress } from "./JobProgress";
 import { formatOffset, parseOffset } from "../lib/clock";
-import { commonDate, parseAgenda, planImport, type RowKind } from "../lib/agenda";
+import { agendaDates, commonDate, parseAgenda, planImport, type RowKind } from "../lib/agenda";
 import type { Category, EventInfo } from "../lib/event";
 import { agendaDay, agendaOn, isStockCategory, TEMPLATE_IDS } from "../lib/templates";
-import { useT } from "../i18n";
+import { useLang, useT } from "../i18n";
 import "./SettingsDialog.css";
 import { Icon } from "./Icon";
 import "./EventDialog.css";
@@ -207,7 +207,9 @@ function Categories() {
               <span className="ev-cat__meta" title={td.counts(n.auto, n.manual)}>
                 {!stock && (
                   <span className="ev-cat__kind">
-                    {c.kind === "lecture" && c.start ? `${c.start}-${c.end ?? "?"}` : t.kinds[c.kind]}
+                    {c.kind === "lecture" && c.start
+                      ? `${c.date ? `${Number(c.date.slice(8))}.${c.date.slice(5, 7)} ` : ""}${c.start}-${c.end ?? "?"}`
+                      : t.kinds[c.kind]}
                   </span>
                 )}
                 <span className="ev-cat__count">{t.report.photos(n.auto + n.manual)}</span>
@@ -301,6 +303,7 @@ function NameInput({
  * are so their labels stay. Shows what was recognised before saving. */
 function Agenda() {
   const { event, categoryList, photos, labels, updateEvent } = useAppState();
+  const lang = useLang();
   const t = useT().event;
   const ta = t.agenda;
   const [text, setText] = useState("");
@@ -325,10 +328,26 @@ function Agenda() {
     [parsed],
   );
   const rowKey = (r: { line: number; start: string }) => `${r.line}:${r.start}`;
-  const rows = useMemo(
-    () => parsed.rows.map((r) => ({ ...r, kind: kinds[rowKey(r)] ?? r.kind })),
-    [parsed, kinds],
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date);
+  // Items under different days: each lecture keeps its day.
+  const multiDay = new Set(parsed.rows.map((r) => r.day)).size > 1;
+  const dates = useMemo(
+    () => (multiDay && validDate ? agendaDates(parsed.days, date) : []),
+    [multiDay, validDate, parsed, date],
   );
+  const rows = useMemo(
+    () =>
+      parsed.rows.map((r) => ({
+        ...r,
+        kind: kinds[rowKey(r)] ?? r.kind,
+        date: r.day !== undefined ? dates[r.day] : undefined,
+      })),
+    [parsed, kinds, dates],
+  );
+  const dayName = (d: string) =>
+    new Intl.DateTimeFormat(lang, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(
+      new Date(`${d}T12:00:00Z`),
+    );
   const plan = useMemo(() => planImport(rows, categoryList), [rows, categoryList]);
   const lectures = rows.filter((r) => r.kind === "lecture");
   const open = lectures.filter((r) => !r.end);
@@ -341,7 +360,6 @@ function Agenda() {
     if (k) return k.changed ? ta.status.changed : ta.status.kept;
     return plan.add.some((x) => x.line === line) ? ta.status.added : "";
   };
-  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date);
   const canSave = validDate && (lectures.length > 0 ? open.length === 0 : date !== storedDate);
 
   function save() {
@@ -353,7 +371,9 @@ function Agenda() {
       const all = [
         ...plan.keep.map((k) => ({ id: k.id, category: k.category })),
         ...plan.add.map((a) => ({ id: newCategoryId("l"), category: a.category })),
-      ].sort((a, b) => (a.category.start ?? "").localeCompare(b.category.start ?? ""));
+      ].sort((a, b) =>
+        `${a.category.date ?? ""}${a.category.start ?? ""}`.localeCompare(`${b.category.date ?? ""}${b.category.start ?? ""}`),
+      );
       const categories: Record<string, Category | null> = addCategories(base, all);
       for (const c of plan.remove) categories[c.id] = null;
       delta.categories = categories;
@@ -395,8 +415,14 @@ function Agenda() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r.line} className={r.kind === "lecture" ? "" : "is-muted"}>
+              {rows.map((r, i) => (
+                <Fragment key={r.line}>
+                {r.date && r.date !== rows[i - 1]?.date && (
+                  <tr className="ev-day">
+                    <td colSpan={5}>{dayName(r.date)}</td>
+                  </tr>
+                )}
+                <tr className={r.kind === "lecture" ? "" : "is-muted"}>
                   <td className="ev-mono" title={lineOf(r.line)}>
                     {r.start}-{r.end ? (r.endGuessed ? <span title={ta.guessedEnd}>~{r.end}</span> : r.end) : "?"}
                   </td>
@@ -427,6 +453,7 @@ function Agenda() {
                     {r.kind === "lecture" ? status(r.line) : ""}
                   </td>
                 </tr>
+                </Fragment>
               ))}
             </tbody>
           </table>

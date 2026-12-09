@@ -341,6 +341,15 @@ ul.ev-notes {
   font-size: var(--fc-fs-xs);
   font-weight: 500;
 }
+.ev-table .ev-day td {
+  padding-top: 0.9em;
+  color: var(--fc-text-muted);
+  font-size: var(--fc-fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .ev-tag {
   padding: 0.1em 0.5em;
   border: 1px solid var(--fc-accent-dim);

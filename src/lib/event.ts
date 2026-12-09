@@ -15,6 +15,8 @@ export interface Category {
   title?: string;
   start?: string;
   end?: string;
+  /** Lectures of an agenda of several days: their day (`YYYY-MM-DD`). */
+  date?: string;
   /** Position in the list; the first nine get Shift+1-9. */
   order: number;
   /** `{name}` in export file names, when not the default (`naming.ts`). */

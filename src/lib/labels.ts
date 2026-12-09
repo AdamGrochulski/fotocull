@@ -81,12 +81,13 @@ export function newCategoryId(prefix: string): string {
 }
 
 /** Where a new category goes: an own one after the other own ones (before the
- * lectures), a lecture among the lectures by its start, breaks last. */
+ * lectures), a lecture among the lectures by its day and start, breaks last. */
 export function insertAt(list: OrderedCategory[], c: Category): number {
+  const when = (x: Category) => `${x.date ?? ""}${x.start ?? ""}`;
   const rank = (x: Category) => (x.kind === "breaks" ? 3 : x.kind === "lecture" ? 2 : 1);
   const after = (x: OrderedCategory) =>
     rank(x) > rank(c) ||
-    (rank(x) === rank(c) && c.kind === "lecture" && (x.start ?? "") > (c.start ?? ""));
+    (rank(x) === rank(c) && c.kind === "lecture" && when(x) > when(c));
   const i = list.findIndex(after);
   return i < 0 ? list.length : i;
 }
@@ -141,20 +142,24 @@ export interface Slot {
   id: string;
   startMs: number;
   endMs: number;
+  /** Midnight of the slot's day. */
+  dayMs: number;
 }
 
-/** The lectures' times on the event day. A slot that ends before it starts
- * runs past midnight. */
+/** The lectures' times: on their own day in an agenda of several days, else
+ * on the event day. A slot that ends before it starts runs past midnight. */
 export function lectureSlots(cats: Record<string, Category>, date: string | undefined): Slot[] {
   if (!date) return [];
   const slots: Slot[] = [];
   for (const [id, c] of Object.entries(cats)) {
     if (c.kind !== "lecture" || !c.start || !c.end) continue;
-    const startMs = parseLocal(`${date}T${c.start}`);
-    let endMs = parseLocal(`${date}T${c.end}`);
-    if (startMs === undefined || endMs === undefined) continue;
+    const day = c.date ?? date;
+    const dayMs = parseLocal(day);
+    const startMs = parseLocal(`${day}T${c.start}`);
+    let endMs = parseLocal(`${day}T${c.end}`);
+    if (startMs === undefined || endMs === undefined || dayMs === undefined) continue;
     if (endMs <= startMs) endMs += 24 * 3600 * 1000;
-    slots.push({ id, startMs, endMs });
+    slots.push({ id, startMs, endMs, dayMs });
   }
   return slots;
 }
@@ -163,7 +168,7 @@ const DAY_MS = 24 * 3600 * 1000;
 
 /** The category the clock gives a photo taken at `ms`: the lecture whose slot
  * holds it (of overlapping ones, the one that started last), else breaks on
- * the event day. Nothing without lectures, on other days, or without a time. */
+ * the event's days. Nothing without lectures, on other days, or without a time. */
 export function autoCategory(ms: number | undefined, slots: Slot[], date: string | undefined): string | undefined {
   if (ms === undefined || slots.length === 0) return undefined;
   let best: Slot | undefined;
@@ -171,8 +176,10 @@ export function autoCategory(ms: number | undefined, slots: Slot[], date: string
     if (s.startMs <= ms && ms < s.endMs && (!best || s.startMs > best.startMs)) best = s;
   }
   if (best) return best.id;
+  const days = slots.map((s) => s.dayMs);
   const day = parseLocal(date);
-  return day !== undefined && ms >= day && ms < day + DAY_MS ? "breaks" : undefined;
+  if (day !== undefined) days.push(day);
+  return days.some((d) => ms >= d && ms < d + DAY_MS) ? "breaks" : undefined;
 }
 
 export interface Label {
