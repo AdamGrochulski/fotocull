@@ -77,6 +77,40 @@ suggests what to change in the camera next time.
 Video clips from the same card get their own tab with the same accept, reject
 and rename flow.
 
+## Events
+
+For a conference or a club meeting, the photos can also be sorted into
+categories: one per talk, plus partners, group photos and breaks. Open the
+event window with `E`.
+
+- Paste the agenda as text (`10:00-10:45 Jan Kowalski - Title`, one talk per
+  line) and every talk becomes a category. Photos land in a talk by the time
+  they were taken; if a camera's clock was off, fix it once on any of its
+  photos with `T` and the rest follow.
+- `Shift+1`-`9` puts a photo in a category or takes it out (plain `1`-`9` in
+  the grid), `K` lists all of them. A photo can be in several. What you set by
+  hand wins over the time.
+- Faces are counted on the previews in the background. A photo with more faces
+  than the threshold in the settings (8 by default) is offered as a group
+  photo: `Y` takes it, `Shift+Y` turns it down, `B` shows the faces found. The
+  largest count also gives a rough head count for the report; it only works
+  for shots taken from the stage side, since from the back of the room you see
+  the backs of heads.
+- `D` opens a quick correction for the JPG: exposure, white balance, contrast
+  and straightening, for a whole category or for one photo. You see it live,
+  and `\` switches between before and after. The original files stay as they
+  are; the correction is applied only when exporting. ARW files are never
+  processed.
+- *Export* writes every archived photo with a category to
+  `export/<category>/`: `web/` (2048 px, sRGB, no GPS) to send around and
+  `full/` in full size, named `Kowalski_001.jpg` and so on in the order they
+  were taken. It works from the destination's archive, so the card isn't
+  needed, and running it again only redoes what changed. Retouched versions
+  saved in `retouched/` under the archive name take the original's place.
+- `O` opens the selected photos in your editor (its ARW if there is one); set
+  the program in the settings.
+- The *Summary* tab gives the numbers for a write-up, as text or CSV.
+
 ## Keyboard
 
 | Key | Action |
@@ -96,6 +130,13 @@ and rename flow.
 | `F` / `1` | Fit / 100% |
 | `+` / `-` | Zoom |
 | `L` | Keep the zoom when moving to the next photo |
+| `E` | Event: categories, agenda, clocks, export |
+| `Shift+1`-`9` | Put in / take out of a category |
+| `K` | All categories |
+| `Y` / `Shift+Y` | Take / turn down the group suggestion |
+| `D` | Correction |
+| `\` | Before / after the correction |
+| `O` | Open in the editor |
 | `?` | All shortcuts |
 | `Ctrl+,` | Settings |
 
@@ -119,7 +160,9 @@ DESTINATION/
 ├── jpg/        photos with their original name
 ├── raw/        their ARW files
 ├── video/      clips
-└── unique/     renamed photos and clips (jpg/, raw/, video/)
+├── unique/     renamed photos and clips (jpg/, raw/, video/)
+├── export/     category folders (web/, full/), made by Export
+└── retouched/  your edited versions, if any
 ```
 
 If a name is already taken, both files of a pair get the same `_1`, `_2`, ...
@@ -139,7 +182,9 @@ quit in the middle, the review continues where you stopped.
 The destination can be a folder synced by Google Drive, OneDrive or Dropbox,
 used from several computers. Each computer writes only its own files in
 `.fotocull/` and reads everyone's, so what was copied or rejected on one
-computer is skipped on the others as soon as the folder has synced.
+computer is skipped on the others as soon as the folder has synced. Categories,
+labels, clock fixes and corrections are shared the same way; when two people
+change the same thing, the later change wins.
 
 One limit: if two people copy the same photo before their folders have synced,
 it is copied twice (under two names). Nothing is lost or overwritten.

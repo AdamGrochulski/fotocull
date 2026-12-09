@@ -101,7 +101,7 @@ export const thumbFrames = new FrameCache(400);
 export const originalFrames = new FrameCache(2);
 
 /** Natural size of a frame (0 x 0 once a bitmap is closed). */
-export function frameSize(f: Frame): { w: number; h: number } {
+export function frameSize(f: Frame | HTMLCanvasElement): { w: number; h: number } {
   return f instanceof HTMLImageElement
     ? { w: f.naturalWidth, h: f.naturalHeight }
     : { w: f.width, h: f.height };

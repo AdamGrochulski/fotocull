@@ -205,7 +205,27 @@ ul.ev-notes {
 }
 
 .ev-export {
-  grid-template-columns: minmax(0, 1fr) 9rem 13rem 4.5rem;
+  grid-template-columns: minmax(0, 1fr) 9rem 11rem 6rem 4.5rem;
+}
+
+.ev-export__adjust {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0 0.2em 0 0.55em;
+  border: 1px solid var(--fc-accent-dim);
+  border-radius: var(--fc-r-pill);
+  color: var(--fc-accent);
+  font-size: var(--fc-fs-xs);
+}
+
+.ev-export__unadjust {
+  padding: 0 0.3em;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .ev-export__folder,

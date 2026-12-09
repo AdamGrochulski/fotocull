@@ -31,6 +31,7 @@ import { GridView } from "./GridView";
 import { JobProgress } from "./JobProgress";
 import { openInEditor } from "../lib/editor";
 import { useFaces } from "../state/faces";
+import { AdjustPanel, useAdjustView, type AdjustTarget } from "./AdjustPanel";
 import { SettingsButton } from "./SettingsDialog";
 import { EventButton } from "./EventDialog";
 import { CategoryPicker, FaceChips, LabelChips } from "./Labels";
@@ -139,6 +140,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
     groupSuggested,
     acceptGroup,
     dismissGroup,
+    categoryList,
   } = useAppState();
   const t = useT();
   const lbl = t.review.keys;
@@ -148,6 +150,13 @@ function ReviewCard({ photo }: { photo: Photo }) {
   const [picker, setPicker] = useState(false);
   /** Face boxes over the photo (B); stays on from photo to photo. */
   const [showFaces, setShowFaces] = useState(false);
+  /** The correction panel (D), what it edits, and "before" (\\). */
+  const [adjustOpen, setAdjustOpen] = useState(false);
+  const [adjustWanted, setAdjustWanted] = useState<AdjustTarget>();
+  const [before, setBefore] = useState(false);
+  const adjustView = useAdjustView(reviewIndex, adjustWanted, before);
+  // "This photo only" is for one photo; a category stays chosen.
+  useEffect(() => setAdjustWanted((w) => (w === "photo" ? undefined : w)), [reviewIndex]);
   const faces = useFaces(photo.hash);
   /** The camera clock correction (T) is open. */
   const [clockFix, setClockFix] = useState(false);
@@ -292,6 +301,8 @@ function ReviewCard({ photo }: { photo: Photo }) {
     },
     hintOnly(te.faces.keyDismiss, ["Shift+Y"]),
     { keys: ["B"], run: () => setShowFaces((v) => !v), hint: { label: te.faces.keyBoxes, more: true } },
+    { keys: ["D"], run: () => (hasJpg ? setAdjustOpen((v) => !v) : false), hint: { label: te.adjust.key, more: true } },
+    { keys: ["\\"], run: () => setBefore((v) => !v), hint: { label: te.adjust.keyBefore, more: true } },
     {
       keys: ["O"],
       run: () => void openInEditor([photos[reviewIndex]?.hash], t.review.editor),
@@ -414,7 +425,20 @@ function ReviewCard({ photo }: { photo: Photo }) {
             showHistogram={settings.view.histogram}
             onToggleHistogram={toggleHistogram}
             faceBoxes={showFaces ? faces : undefined}
-          />
+            adjust={adjustView.shown}
+          >
+            {before && adjustView.applied && <span className="pv-before">{te.adjust.before}</span>}
+            {adjustOpen && (
+              <AdjustPanel
+                index={reviewIndex}
+                wanted={adjustWanted}
+                onTarget={setAdjustWanted}
+                before={before}
+                onBefore={() => setBefore((b) => !b)}
+                onClose={() => setAdjustOpen(false)}
+              />
+            )}
+          </PhotoViewer>
         )
       ) : (
         <div className="review-stage">
@@ -455,6 +479,13 @@ function ReviewCard({ photo }: { photo: Photo }) {
         <CaptureTime photo={photo} onFix={() => setClockFix(true)} />
         <ExifReadout exif={photo.meta} />
         <FaceChips index={reviewIndex} />
+        {adjustView.applied && (
+          <button className="adjust-chip" onClick={() => setAdjustOpen(true)} title={te.adjust.chipTitle}>
+            {adjustView.own
+              ? te.adjust.chipOwn
+              : te.adjust.chip(categoryList.find((c) => c.id === adjustView.viewCat)?.name ?? "")}
+          </button>
+        )}
         <LabelChips index={reviewIndex} onAdd={() => setPicker(true)} />
         <span className="review-meta__right">
           <QualityReadout preview={preview} hasJpg={hasJpg} />

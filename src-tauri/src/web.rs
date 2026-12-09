@@ -7,6 +7,7 @@ use std::io::Cursor;
 use exif::experimental::Writer;
 use exif::{Exif, Field, In, Tag};
 
+use crate::adjust::{self, Adjust};
 use crate::color;
 use crate::imaging::{self, FilterType};
 
@@ -45,16 +46,40 @@ const KEEP: &[Tag] = &[
     Tag::Copyright,
 ];
 
-/// Make the web version of a JPEG.
-pub fn render(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let decoded = imaging::decode(bytes, Some(SIDE))?;
+/// A corrected full-size version: the same steps at the original's size.
+pub const FULL_RECIPE: &str = "full-adj-q95-v1";
+const FULL_QUALITY: u8 = 95;
+
+/// Make the web version of a JPEG, with a correction if given.
+pub fn render(bytes: &[u8], adjust: Option<&Adjust>) -> Result<Vec<u8>, String> {
+    make(bytes, Some(SIDE), QUALITY, adjust.copied().unwrap_or_default())
+}
+
+/// The corrected version of a JPEG at its full size.
+pub fn render_full(bytes: &[u8], adjust: &Adjust) -> Result<Vec<u8>, String> {
+    make(bytes, None, FULL_QUALITY, *adjust)
+}
+
+fn make(bytes: &[u8], side: Option<u32>, quality: u8, adjust: Adjust) -> Result<Vec<u8>, String> {
+    // Straightening cuts the picture down: start that much bigger.
+    let (w, h) = imaging::size(bytes).unwrap_or((1, 1));
+    let keep = adjust::crop_scale(w as f64, h as f64, adjust.angle);
+    let side = side.map(|s| (s as f64 / keep).ceil() as u32);
+    let decoded = imaging::decode(bytes, side)?;
     let exif = exif::Reader::new().read_from_container(&mut Cursor::new(bytes)).ok();
-    let mut small = imaging::fit(&decoded.image, SIDE, FilterType::Lanczos3)?;
-    color::to_srgb(&mut small, &color::source_space(decoded.icc.as_deref(), exif.as_ref()))?;
-    let upright = imaging::upright(small, imaging::orientation(bytes));
+    let mut img = match side {
+        Some(side) => imaging::fit(&decoded.image, side, FilterType::Lanczos3)?,
+        None => decoded.image,
+    };
+    color::to_srgb(&mut img, &color::source_space(decoded.icc.as_deref(), exif.as_ref()))?;
+    let mut img = imaging::upright(img, imaging::orientation(bytes));
+    if adjust.angle != 0.0 {
+        img = adjust::straighten(&img, adjust.angle);
+    }
+    adjust::apply_tone(&mut img, &adjust);
     let kept = exif.as_ref().and_then(kept_exif);
     let segments: Vec<(u8, &[u8])> = kept.iter().map(|e| (1u8, e.as_slice())).collect();
-    imaging::encode(&upright, QUALITY, &segments)
+    imaging::encode(&img, quality, &segments)
 }
 
 /// The APP1 payload (`Exif\0\0` + TIFF) with the kept tags, if the original
@@ -114,10 +139,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_straightened_web_version_is_still_2048_and_the_full_one_full_size() {
+        let jpg = camera_jpeg(3000, 2000, 6);
+        let a = Adjust { angle: 3.0, ev: 0.5, ..Default::default() };
+        let web = image::load_from_memory(&render(&jpg, Some(&a)).unwrap()).unwrap();
+        assert!((2046..=2050).contains(&web.height()), "{}", web.height());
+        let full = image::load_from_memory(&render_full(&jpg, &a).unwrap()).unwrap();
+        let keep = adjust::crop_scale(2000.0, 3000.0, 3.0);
+        assert_eq!((full.width(), full.height()), ((2000.0 * keep).round() as u32, (3000.0 * keep).round() as u32));
+    }
+
+    #[test]
     fn web_version_is_2048_upright_and_without_gps_or_serial() {
         // Stored landscape, shown portrait (rotate 90 clockwise).
         let jpg = camera_jpeg(3000, 2000, 6);
-        let web = render(&jpg).unwrap();
+        let web = render(&jpg, None).unwrap();
         let img = image::load_from_memory(&web).unwrap();
         assert_eq!((img.width(), img.height()), (1365, 2048));
         // The bright corner moved from top-left to top-right.
@@ -156,15 +192,15 @@ pub(crate) mod tests {
 
     #[test]
     fn wide_gamut_photos_are_converted_to_srgb() {
-        let plain = centre(&render(&green_jpeg(&[], None)).unwrap());
+        let plain = centre(&render(&green_jpeg(&[], None), None).unwrap());
         let adobe_exif = [
             Field { tag: Tag::ColorSpace, ifd_num: In::PRIMARY, value: Value::Short(vec![0xFFFF]) },
             Field { tag: Tag::InteroperabilityIndex, ifd_num: In::PRIMARY, value: Value::Ascii(vec![b"R03".to_vec()]) },
         ];
-        let adobe_web = render(&green_jpeg(&adobe_exif, None)).unwrap();
+        let adobe_web = render(&green_jpeg(&adobe_exif, None), None).unwrap();
         let adobe = centre(&adobe_web);
         let profile = crate::color::tests::icc_profile(crate::color::tests::ADOBE_D50, 2.2, "Adobe RGB (1998)");
-        let icc = centre(&render(&green_jpeg(&[], Some(&profile))).unwrap());
+        let icc = centre(&render(&green_jpeg(&[], Some(&profile)), None).unwrap());
         let spread = |c: [i32; 3]| c[1] - c[0];
         assert!(spread(adobe) > spread(plain) + 20, "{adobe:?} vs {plain:?}");
         assert!((0..3).all(|i| (icc[i] - adobe[i]).abs() <= 4), "{icc:?} vs {adobe:?}");
@@ -180,7 +216,7 @@ pub(crate) mod tests {
         let path = std::env::var("FOTOCULL_SAMPLE").expect("set FOTOCULL_SAMPLE");
         let bytes = std::fs::read(&path).unwrap();
         let t = std::time::Instant::now();
-        let web = render(&bytes).unwrap();
+        let web = render(&bytes, None).unwrap();
         let img = image::load_from_memory(&web).unwrap();
         println!("{}x{}, {} KB in {:?}", img.width(), img.height(), web.len() / 1024, t.elapsed());
     }
@@ -188,7 +224,7 @@ pub(crate) mod tests {
     #[test]
     fn small_photos_are_not_enlarged_and_need_no_exif() {
         let plain = imaging::encode(&RgbImage::new(800, 600), 90, &[]).unwrap();
-        let web = render(&plain).unwrap();
+        let web = render(&plain, None).unwrap();
         let img = image::load_from_memory(&web).unwrap();
         assert_eq!((img.width(), img.height()), (800, 600));
         assert!(exif::Reader::new().read_from_container(&mut Cursor::new(&web)).is_err());

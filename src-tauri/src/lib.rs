@@ -1,3 +1,4 @@
+mod adjust;
 mod color;
 mod copy;
 mod editor;

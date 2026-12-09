@@ -1,11 +1,12 @@
 /** Input types that don't take typed text: shortcuts keep working on them. */
 const NON_TEXT_INPUTS = new Set([
-  "checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image",
+  "checkbox", "radio", "button", "submit", "reset", "color", "file", "image",
 ]);
 
 /**
  * Whether a key event goes to a field the user types into. Shortcuts are
- * suspended there; a checkbox (the ARW toggle) is not such a field.
+ * suspended there; a checkbox (the ARW toggle) is not such a field. A slider
+ * is: its arrow keys move it, not the review.
  */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;

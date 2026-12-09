@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Adjust } from "./adjust";
 
 /** What a category is for. Lectures come from the agenda; partners, group
  * photos and breaks are always there; custom ones are added by hand. */
@@ -48,6 +49,9 @@ export interface EventView {
   categories: Record<string, Category>;
   labels: Record<string, LabelOverrides>;
   clocks: Record<string, Clock>;
+  /** JPG corrections per category id, and photos' own per hash. */
+  adjust: Record<string, Adjust>;
+  photoAdjust: Record<string, Adjust>;
 }
 
 /** Changes since the last save; `null` clears a value on every computer. */
@@ -56,6 +60,8 @@ export interface EventDelta {
   categories?: Record<string, Category | null>;
   labels?: Record<string, Record<string, boolean | null>>;
   clocks?: Record<string, Clock | null>;
+  adjust?: Record<string, Adjust | null>;
+  photoAdjust?: Record<string, Adjust | null>;
 }
 
 /** Open a destination's event (`.fotocull/event-*.json`). */
@@ -95,5 +101,7 @@ export function diffLabels(
 }
 
 export function isEmptyEventDelta(d: EventDelta): boolean {
-  return [d.event, d.categories, d.labels, d.clocks].every((m) => !m || Object.keys(m).length === 0);
+  return [d.event, d.categories, d.labels, d.clocks, d.adjust, d.photoAdjust].every(
+    (m) => !m || Object.keys(m).length === 0,
+  );
 }

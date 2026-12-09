@@ -46,6 +46,14 @@ pub fn decode(bytes: &[u8], side: Option<u32>) -> Result<Decoded, String> {
     Ok(Decoded { image: img.into_rgb8(), size, icc: None })
 }
 
+/// A JPEG's stored size, from its header only.
+pub fn size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
+    decoder.read_info().ok()?;
+    let info = decoder.info()?;
+    Some((info.width as u32, info.height as u32))
+}
+
 fn to_rgb(pixels: Vec<u8>, format: jpeg_decoder::PixelFormat, w: u32, h: u32) -> Option<RgbImage> {
     use jpeg_decoder::PixelFormat::*;
     let rgb = match format {
