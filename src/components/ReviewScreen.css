@@ -321,7 +321,21 @@
   flex: 0 0 auto;
 }
 .review-info .labels {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+/* The chips keep their shape; what doesn't fit is cut at the end. */
+.review-info .review-exif > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.review-info .review-exif > .review-exif__lens {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.review-info .adjust-chip {
   flex: 0 1 auto;
+  min-width: 4rem;
 }
 .compare-cell__labels {
   min-height: 1.5em;
