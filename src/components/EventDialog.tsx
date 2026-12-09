@@ -25,6 +25,7 @@ import { JobProgress } from "./JobProgress";
 import { formatOffset, parseOffset } from "../lib/clock";
 import { commonDate, parseAgenda, planImport, type RowKind } from "../lib/agenda";
 import type { Category, EventInfo } from "../lib/event";
+import { isStockCategory, TEMPLATE_IDS, TEMPLATES, usesAgenda } from "../lib/templates";
 import { useT } from "../i18n";
 import "./SettingsDialog.css";
 import { Icon } from "./Icon";
@@ -99,7 +100,9 @@ export function EventDialog() {
 }
 
 function Categories() {
-  const { categoryList, photoLabels, photos, labels, updateEvent } = useAppState();
+  const { event, categoryList, photoLabels, photos, labels, updateEvent, pickTemplate, deleteCategory } =
+    useAppState();
+  const template = event.info.template;
   const t = useT().event;
   const td = t.dialog;
   const [adding, setAdding] = useState("");
@@ -138,7 +141,7 @@ function Categories() {
       const ok = await ask(td.removeConfirm(c.name, byHand), { title: "fotocull", kind: "warning" });
       if (!ok) return;
     }
-    updateEvent({ categories: { [c.id]: null } });
+    deleteCategory(c.id);
   }
 
   function add() {
@@ -152,11 +155,31 @@ function Categories() {
     setAdding("");
   }
 
+  const tt = t.templates;
   return (
     <section className="ev-section">
+      <h3>{tt.label}</h3>
+      <div className="ev-templates" role="group" aria-label={tt.label}>
+        {TEMPLATE_IDS.map((id) => (
+          <button
+            key={id}
+            className={`ev-template ${template === id ? "is-active" : ""}`}
+            aria-pressed={template === id}
+            onClick={() => pickTemplate(id)}
+            disabled={photos.length === 0}
+          >
+            <strong>{tt.names[id]}</strong>
+            <span>{tt.about[id]}</span>
+            <span className="ev-template__cats">
+              {[...(usesAgenda(id) ? [tt.talks] : []), ...TEMPLATES[id].map((c) => tt.categories[c])].join(" · ")}
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="ev-hint">{tt.hint}</p>
       <h3>{td.categories}</h3>
       <p className="ev-hint">{td.categoriesHint}</p>
-      {!categoryList.some((c) => c.kind === "lecture") && (
+      {usesAgenda(template) && !categoryList.some((c) => c.kind === "lecture") && (
         <p className="ev-hint">
           <button className="fc-btn" onClick={() => openEventDialog("agenda")}>
             {t.tabs.agenda} →
@@ -167,13 +190,14 @@ function Categories() {
       <ol className="ev-cats">
         {categoryList.map((c, k) => {
           const n = counts.get(c.id) ?? { auto: 0, manual: 0 };
-          const builtin = c.kind === "partners" || c.kind === "group" || c.kind === "breaks";
+          // The kind says nothing for categories an event kind made.
+          const stock = isStockCategory(c.id) || c.kind === "partners" || c.kind === "group" || c.kind === "breaks";
           return (
             <li key={c.id} className="ev-cat">
               <kbd className="ev-cat__key">{c.key ? `⇧${c.key}` : ""}</kbd>
               <NameInput value={c.name} title={td.nameTitle} onCommit={(name) => rename(c, name)} />
               <span className="ev-cat__meta">
-                {!builtin && (
+                {!stock && (
                   <span className="ev-cat__kind">
                     {t.kinds[c.kind]}
                     {c.kind === "lecture" && c.start ? ` ${c.start}-${c.end ?? "?"}` : ""}
@@ -193,12 +217,7 @@ function Categories() {
                 >
                   <Icon name="down" />
                 </button>
-                <button
-                  className="fc-btn ev-icon"
-                  onClick={() => void remove(c)}
-                  disabled={builtin}
-                  title={builtin ? td.builtinTitle : td.removeTitle}
-                >
+                <button className="fc-btn ev-icon" onClick={() => void remove(c)} title={td.removeTitle}>
                   <Icon name="close" />
                 </button>
               </span>
@@ -622,7 +641,7 @@ function Export() {
   async function run() {
     if (!destDir || !plan) return;
     // Built-ins get their name saved, so every computer makes the same folder.
-    const builtins = missingBuiltins(event.categories, t.event.builtin);
+    const builtins = missingBuiltins(event.categories, t.event.builtin, event.info.template);
     if (Object.keys(builtins).length) updateEvent({ categories: builtins });
     setError(undefined);
     await startExport(destDir, plan.items, variants);

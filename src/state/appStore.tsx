@@ -65,6 +65,8 @@ import {
   type Label,
   type OrderedCategory,
 } from "../lib/labels";
+import { templateCategories, unusedFromOthers, type TemplateId } from "../lib/templates";
+import { en as eventEn, pl as eventPl } from "../i18n/sections/event";
 import type { DirStatus, FolderRole } from "../types/fs";
 import { identityPath, type Photo } from "../types/photo";
 import type { Video } from "../types/video";
@@ -291,6 +293,10 @@ interface AppState {
   /** Change the event's categories, date, clocks or corrections (saved right
    * away, or after a pause with `soon`). */
   updateEvent: (delta: Omit<EventDelta, "labels">, soon?: boolean) => void;
+  /** Pick the kind of event: its categories are added, none removed. */
+  pickTemplate: (id: TemplateId) => void;
+  /** Delete a category (its labels stay stored but count for nothing). */
+  deleteCategory: (id: string) => void;
   /** Labels set or taken off by hand, per photo hash. */
   labels: Record<string, LabelOverrides>;
   /** Each photo's labels (by hand and by time), aligned to `photos`. */
@@ -1342,6 +1348,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     else void flushSession();
   }
 
+  function pickTemplate(id: TemplateId) {
+    const cur = eventRef.current;
+    // Built-ins never saved (never used) don't come along: the kind picked says
+    // which categories there are now. A kind picked by mistake leaves nothing
+    // behind: its categories go again while no photo is in them.
+    const used = new Set<string>();
+    for (const o of Object.values(labelsRef.current)) for (const k of Object.keys(o)) used.add(k);
+    for (const ls of photoLabels) for (const l of ls) used.add(l.id);
+    const all = [eventEn.templates.categories, eventPl.templates.categories];
+    const drop = unusedFromOthers(id, orderCategories(cur.categories), all, (c) => used.has(c));
+    const kept = Object.fromEntries(Object.entries(cur.categories).filter(([k]) => !drop.includes(k)));
+    const added = templateCategories(id, orderCategories(kept), t.event.templates.categories, all);
+    const removed = Object.fromEntries(drop.map((k) => [k, null]));
+    updateEvent({ event: { template: id }, categories: { ...removed, ...added } });
+  }
+
+  function deleteCategory(id: string) {
+    const cur = eventRef.current;
+    if (cur.info.template) {
+      updateEvent({ categories: { [id]: null } });
+      return;
+    }
+    // An event from before 1.5.1 always showed partners, group and breaks.
+    // Deleting one makes it a big event: the other built-ins are saved so
+    // they stay, and from then on any category can go.
+    updateEvent({
+      event: { template: "bigEvent" },
+      categories: { ...missingBuiltins(cur.categories, builtinNames), [id]: null },
+    });
+  }
+
   /** Label changes for photos, undoable like decisions. The built-in
    * categories are saved with the first label, named in this language. */
   function labelPhotos(patches: { index: number; patch: LabelPatch }[]) {
@@ -1354,14 +1391,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         labels: patch,
       }));
     if (!changes.length) return;
-    const builtins = missingBuiltins(eventRef.current.categories, builtinNames);
+    const builtins = missingBuiltins(eventRef.current.categories, builtinNames, eventRef.current.info.template);
     if (Object.keys(builtins).length) updateEvent({ categories: builtins });
     commit("photos", changes);
   }
 
   const categories = useMemo(
-    () => withBuiltins(eventStored.categories, builtinNames),
-    [eventStored.categories, builtinNames],
+    () => withBuiltins(eventStored.categories, builtinNames, eventStored.info.template),
+    [eventStored.categories, builtinNames, eventStored.info.template],
   );
   const categoryList = useMemo(() => orderCategories(categories), [categories]);
   const event = useMemo(() => ({ ...eventStored, categories }), [eventStored, categories]);
@@ -1657,6 +1694,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     event,
     categoryList,
     updateEvent,
+    pickTemplate,
+    deleteCategory,
     labels,
     photoLabels,
     autoLabels,
