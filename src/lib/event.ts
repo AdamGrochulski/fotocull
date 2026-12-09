@@ -40,6 +40,9 @@ export interface EventInfo {
   /** The kind of event picked (its categories were added then). Unset: an
    * event from before 1.5.1, with partners, group and breaks built in. */
   template?: TemplateId;
+  /** Photos get lectures by time. Unset: as the kind of event has it
+   * (`agendaOn`). */
+  agenda?: boolean;
   /** Export settings, read through `exportSettings` (`naming.ts`). */
   exportPattern?: string;
   exportAscii?: boolean;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commonDate, parseAgenda, planImport } from "./agenda";
+import { commonDate, findDate, looksLikePeople, parseAgenda, planImport } from "./agenda";
 import { orderCategories } from "./labels";
 
 describe("parseAgenda", () => {
@@ -62,9 +62,80 @@ describe("parseAgenda", () => {
     expect(parseAgenda("25:00-26:00 Nikt").rows).toEqual([]);
   });
 
-  it("puts the speaker after the title when asked", () => {
-    const { rows } = parseAgenda("10:00-10:45 Sieci neuronowe - Jan Kowalski", true);
+  it("tells the speaker by the names, whichever comes first", () => {
+    const { rows } = parseAgenda("10:00-10:45 Sieci neuronowe - Jan Kowalski\n11:00-11:45 Anna Nowak - Grafy");
     expect(rows[0]).toMatchObject({ speaker: "Jan Kowalski", title: "Sieci neuronowe", name: "Jan Kowalski" });
+    expect(rows[1]).toMatchObject({ speaker: "Anna Nowak", title: "Grafy" });
+  });
+
+  it("reads an event's description: rooms, lines under the time, emoji, parallel talks", () => {
+    const text = [
+      "DevFest: GDG Days to całodniowa konferencja.",
+      "",
+      "W sobotę 5.12, w godz. 10:00-19:00, w Starej Kotłowni PW pokażemy technologię od kuchni. 🚀",
+      "📅 Program",
+      "10:00-11:00 | Hol | Rejestracja",
+      "11:00-11:30 | SK108 | Otwarcie wydarzenia",
+      "",
+      "11:30-13:30 | SK108",
+      "SRE for AI: How Google Keeps AI Systems Reliable and Performant",
+      "Bruno Sienkiewicz oraz Jan Grzybowski (Google)",
+      "W erze AI dużo zasobów idzie na nowe funkcje. Jak to wygląda w firmie, która obsługuje setki milionów użytkowników?",
+      "",
+      "13:30-14:00 | Przerwa",
+      "15:00-16:00 | SK107A | Pizza i networking 🍕",
+      "",
+      "16:00-17:30 | SK103 | równolegle",
+      "Nie zdawaj sesji w pojedynkę - zbuduj swojego pierwszego agenta AI",
+      "Ilona Pietras (Google Developer Expert)",
+      "",
+      "17:45-18:15 | SK108 | równolegle",
+      "Everything Sucks: How to Make It Suck Less",
+      "Seán Messenger | prelekcja po angielsku",
+      "Ever looked at an app and thought it seemed designed to NOT work?",
+      "18:30-19:00 | SK107A | Kahoot z nagrodami 🏆",
+      "",
+      "Program może się jeszcze zmienić. Widzimy się 5.12! 👋",
+    ].join("\n");
+    const { rows, date } = parseAgenda(text);
+    expect(rows.map((r) => [r.start, r.end, r.kind, r.name, r.title ?? ""])).toEqual([
+      ["10:00", "11:00", "break", "Rejestracja", "Rejestracja"],
+      ["11:00", "11:30", "lecture", "Otwarcie wydarzenia", "Otwarcie wydarzenia"],
+      [
+        "11:30",
+        "13:30",
+        "lecture",
+        "Bruno Sienkiewicz oraz Jan Grzybowski",
+        "SRE for AI: How Google Keeps AI Systems Reliable and Performant",
+      ],
+      ["13:30", "14:00", "break", "Przerwa", "Przerwa"],
+      ["15:00", "16:00", "break", "Pizza i networking", "Pizza i networking"],
+      ["16:00", "17:30", "lecture", "Ilona Pietras", "Nie zdawaj sesji w pojedynkę - zbuduj swojego pierwszego agenta AI"],
+      ["17:45", "18:15", "lecture", "Seán Messenger", "Everything Sucks: How to Make It Suck Less"],
+      ["18:30", "19:00", "lecture", "Kahoot z nagrodami", "Kahoot z nagrodami"],
+    ]);
+    expect(date).toEqual({ day: 5, month: 12 });
+  });
+
+  it("knows people from titles", () => {
+    expect(looksLikePeople("Ernest Mołczan")).toBe(true);
+    expect(looksLikePeople("Anna Nowak-Kowalska (Google)")).toBe(true);
+    expect(looksLikePeople("Bruno Sienkiewicz oraz Jan Grzybowski (Google)")).toBe(true);
+    expect(looksLikePeople("JAN KOWALSKI")).toBe(true);
+    expect(looksLikePeople("Everything Sucks: How to Make It Suck Less")).toBe(false);
+    expect(looksLikePeople("Lessons from a Spanner misconfiguration outage")).toBe(false);
+    expect(looksLikePeople("Kowalski")).toBe(false);
+    expect(looksLikePeople("AI Agents 101 with JetBrains")).toBe(false);
+  });
+});
+
+describe("findDate", () => {
+  it("finds a day, not a time", () => {
+    expect(findDate("Konferencja 2026-12-05 w PW")).toEqual({ day: 5, month: 12, year: 2026 });
+    expect(findDate("w sobotę 05.12.2026 od 10.00")).toEqual({ day: 5, month: 12, year: 2026 });
+    expect(findDate("Zapraszamy 13 października o 10:00")).toEqual({ day: 13, month: 10, year: undefined });
+    expect(findDate("Join us on December 5th, 2026")).toEqual({ day: 5, month: 12, year: 2026 });
+    expect(findDate("od 10.30 do 11.45, potem 10.12-11.00")).toBeUndefined();
   });
 });
 

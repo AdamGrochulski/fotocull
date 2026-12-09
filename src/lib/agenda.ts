@@ -27,22 +27,33 @@ export type AgendaWarning =
 
 export interface AgendaParse {
   rows: AgendaRow[];
-  /** Lines with text that don't start with a time. */
+  /** Lines with text that belong to no item (the event's description). */
   unparsed: { line: number; text: string }[];
   warnings: AgendaWarning[];
+  /** A day named in the text ("5.12", "5 grudnia 2026"), if any. */
+  date?: { day: number; month: number; year?: number };
 }
 
 const TIME = String.raw`(\d{1,2})[:.h](\d{2})`;
 /** Any dash people put between two times or before a name, or a tilde. */
 const DASHES = "-‐‑‒–—―−~";
-const HEAD = new RegExp(String.raw`^${TIME}(?:\s*(?:[${DASHES}]|do|to|until)\s*${TIME})?`, "i");
+const HEAD = new RegExp(String.raw`^${TIME}(?:\s*(?:[${DASHES}]|do|to|until)\s*${TIME})?(?![\d.:])`, "i");
 const BULLET = /^\s*(?:[-*•·▪◦‣]+|\d{1,2}[.)])\s+/;
 /** Between the times and the name: dashes, a colon, a bar, a comma. */
 const LEAD = new RegExp(String.raw`^[\s${DASHES}|:,;]+`);
 /** Between speaker and title: a dash with spaces around it (so double-barrelled
  * names stay whole), a bar, a tab, or a colon followed by a space. */
 const SPLIT = new RegExp(String.raw`\s+[${DASHES}|]\s+|\s*\t\s*|:\s+`);
-const BREAK_WORDS = /\b(przerwa|break|lunch|obiad|kawa|coffee|catering|poczestunek|rejestracja|registration)\b/;
+const BREAK_WORDS =
+  /\b(przerwa|przerwa kawowa|break|lunch|obiad|kawa|coffee|catering|poczestunek|pizza|posilek|sniadanie|kolacja|breakfast|dinner|rejestracja|registration)\b/;
+/** A room: SK108, SK 107a, A-12, Sala 3, Room 2. */
+const ROOM = /^(?:sala|room|aula|s\.)?\s*\p{L}{0,4}[\s-]?\d{1,4}\p{L}?$/iu;
+const PARALLEL = /^(rownolegle|parallel|w tym samym czasie)$/;
+/** Places that aren't numbered rooms. */
+const PLACE = /^(hol|hall|aula|foyer|lobby|atrium|scena|stage|patio|taras|ogrod|dziedziniec|(sala|room) .+)$/;
+/** Emoji and the joiners and selectors around them. */
+const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}\u{1F3FB}-\u{1F3FF}]/gu;
+const NAME_WORD = /^\p{Lu}[\p{L}'’.-]*$/u;
 
 function hhmm(h: string, m: string): string | undefined {
   const hour = Number(h);
@@ -68,34 +79,135 @@ function minutes(t: string): number {
   return h * 60 + m;
 }
 
+function clean(s: string): string {
+  return s.replace(EMOJI, "").replace(/\s+/g, " ").trim();
+}
+
+/** Without what is in brackets: "Rafał Szulc (Google)" is Rafał Szulc. */
+function bare(s: string): string {
+  return s.replace(/\s*\([^)]*\)/g, "").trim();
+}
+
+/** Looks like people: "Jan Kowalski", "Anna Nowak-Kowalska (Google)",
+ * "Bruno Sienkiewicz oraz Jan Grzybowski". Every word capitalised, two to
+ * four words a person, nothing a title would have (digits, a colon). */
+export function looksLikePeople(s: string): boolean {
+  const core = bare(s);
+  if (!core || core.length > 90 || /[\d:?!;"„]/.test(core)) return false;
+  const people = core.split(/\s*(?:,|&|\+|\s(?:oraz|i|and|x)\s)\s*/u).filter(Boolean);
+  return (
+    people.length > 0 &&
+    people.every((p) => {
+      const words = p.split(/\s+/);
+      return words.length >= 2 && words.length <= 4 && words.every((w) => NAME_WORD.test(w));
+    })
+  );
+}
+
+/** A line under an item's time that may be its title or speaker: short, not
+ * a sentence of its description. */
+function detail(s: string): string | undefined {
+  const first = clean(s.split(/\s+\|\s+/)[0]);
+  if (!first || first.length > 140 || /[.…]$/.test(first)) return undefined;
+  return first;
+}
+
+const MONTHS: Record<string, number> = {
+  stycznia: 1, lutego: 2, marca: 3, kwietnia: 4, maja: 5, czerwca: 6, lipca: 7, sierpnia: 8,
+  wrzesnia: 9, pazdziernika: 10, listopada: 11, grudnia: 12,
+  january: 1, february: 2, march: 3, april: 4, may: 5, june: 6, july: 7, august: 8,
+  september: 9, october: 10, november: 11, december: 12,
+};
+
+/** The first day the text names: 2026-12-05, 5.12(.2026), 5 grudnia (2026),
+ * December 5 (2026). Times (10.30, 10:00-11:00) don't count. */
+export function findDate(text: string): AgendaParse["date"] {
+  const t = plain(text);
+  const ok = (day: number, month: number) => day >= 1 && day <= 31 && month >= 1 && month <= 12;
+  let m = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(t);
+  if (m && ok(+m[3], +m[2])) return { day: +m[3], month: +m[2], year: +m[1] };
+  for (const d of t.matchAll(/(?<![\d.:-])(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?(?![\d:]|\s*[-–—]\s*\d)/g)) {
+    if (ok(+d[1], +d[2])) return { day: +d[1], month: +d[2], year: d[3] ? +d[3] : undefined };
+  }
+  const names = Object.keys(MONTHS).join("|");
+  m = new RegExp(String.raw`\b(\d{1,2})\s+(${names})(?:\s+(\d{4}))?`).exec(t);
+  if (m && ok(+m[1], MONTHS[m[2]])) return { day: +m[1], month: MONTHS[m[2]], year: m[3] ? +m[3] : undefined };
+  m = new RegExp(String.raw`\b(${names})\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?`).exec(t);
+  if (m && ok(+m[2], MONTHS[m[1]])) return { day: +m[2], month: MONTHS[m[1]], year: m[3] ? +m[3] : undefined };
+  return undefined;
+}
+
 /**
- * Read an agenda pasted line by line, e.g. `10:00-10:45 Jan Kowalski - Title`.
- * Any dash (or "do"/"to") between the times, `10.00` as well as `10:00`, a
- * title or not, bullets and numbering in front. An item with only a start ends
- * where the next one starts. `swap`: the title comes before the speaker.
+ * Read an agenda from any text: a list like `10:00-10:45 Jan Kowalski - Title`
+ * or an event's whole description from its website. An item starts on a line
+ * that starts with a time (any dash or "do"/"to" between two times, `10.00`
+ * as well as `10:00`); the lines right under it may hold its title and its
+ * speaker, the rest of the text is left out. Rooms (SK108), "parallel" and
+ * emoji are dropped, and who is the speaker is told by the names.
  */
-export function parseAgenda(text: string, swap = false): AgendaParse {
+export function parseAgenda(text: string): AgendaParse {
   const rows: AgendaRow[] = [];
   const unparsed: { line: number; text: string }[] = [];
+  /** The item whose detail lines come next (until a blank line). */
+  let open: AgendaRow | undefined;
+  let details = 0;
+
   text.split(/\r?\n/).forEach((raw, k) => {
     const line = k + 1;
     const body = raw.replace(BULLET, "").trim();
-    if (!body) return;
+    if (!body) {
+      open = undefined;
+      return;
+    }
     const m = HEAD.exec(body);
     const start = m && hhmm(m[1], m[2]);
     if (!m || !start) {
-      unparsed.push({ line, text: raw.trim() });
+      const d = open && details < 2 ? detail(body) : undefined;
+      if (open && d) {
+        details++;
+        if (!open.speaker && looksLikePeople(d)) open.speaker = bare(d);
+        else if (!open.title) open.title = d;
+        open.name = open.speaker ?? open.title ?? open.start;
+        if (open.kind === "break" && open.speaker) open.kind = "lecture";
+      } else {
+        // Anything else under an item (its description) ends it.
+        if (open && raw.trim()) details = 2;
+        if (!open) unparsed.push({ line, text: raw.trim() });
+      }
       return;
     }
     const end = m[3] !== undefined ? hhmm(m[3], m[4]) : undefined;
-    const rest = body.slice(m[0].length).replace(LEAD, "").trim();
-    const cut = SPLIT.exec(rest);
-    let speaker = (cut ? rest.slice(0, cut.index) : rest).trim() || undefined;
-    let title = cut ? rest.slice(cut.index + cut[0].length).trim() || undefined : undefined;
-    if (swap && title) [speaker, title] = [title, speaker];
-    const name = speaker ?? title ?? start;
-    const kind: RowKind = BREAK_WORDS.test(plain(rest)) ? "break" : "lecture";
-    rows.push({ line, start, end, speaker, title, name, kind });
+    const rest = clean(body.slice(m[0].length).replace(LEAD, ""));
+    let parts: string[];
+    if (rest.includes("|")) {
+      parts = rest.split(/\s*\|\s*/);
+    } else {
+      const cut = SPLIT.exec(rest);
+      parts = cut ? [rest.slice(0, cut.index), rest.slice(cut.index + cut[0].length)] : [rest];
+    }
+    // A room or "parallel" says nothing about the photos.
+    parts = parts
+      .map((p) => p.trim())
+      .filter((p) => p && !ROOM.test(p) && !PARALLEL.test(plain(p)) && !PLACE.test(plain(p)));
+    // Who speaks is told by the names; with none or two names, the first
+    // part is the speaker as in "Jan Kowalski - Title".
+    let speaker: string | undefined;
+    let title: string | undefined;
+    const person = parts.filter(looksLikePeople);
+    if (parts.length === 1) {
+      if (person.length) speaker = bare(parts[0]);
+      else title = parts[0];
+    } else if (person.length === 1) {
+      speaker = bare(person[0]);
+      title = parts.find((p) => p !== person[0]);
+    } else if (parts.length > 1) {
+      speaker = bare(parts[0]);
+      title = parts[1];
+    }
+    const kind: RowKind = !speaker && BREAK_WORDS.test(plain(rest)) ? "break" : "lecture";
+    open = { line, start, end, speaker, title, name: speaker ?? title ?? start, kind };
+    details = 0;
+    rows.push(open);
   });
 
   // Open-ended items run until the next one starts.
@@ -121,7 +233,7 @@ export function parseAgenda(text: string, swap = false): AgendaParse {
       }
     }
   });
-  return { rows, unparsed, warnings };
+  return { rows, unparsed, warnings, date: findDate(unparsed.map((u) => u.text).join("\n")) };
 }
 
 /** What saving the agenda does to the lecture categories. */

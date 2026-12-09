@@ -58,7 +58,7 @@ describe("event report", () => {
     expect(csv.startsWith("\uFEFF")).toBe(true);
     const lines = csv.slice(1).split("\r\n");
     expect(lines[0]).toBe("Category;Kind;Speaker;Title;Start;End;Photos");
-    expect(lines[3]).toBe('Jan Kowalski;lecture;Jan Kowalski;"Sieci; ""neuronowe""";10:00;10:45;3');
+    expect(lines[3]).toBe('Jan Kowalski;talk;Jan Kowalski;"Sieci; ""neuronowe""";10:00;10:45;3');
     expect(lines[6]).toBe("Photos in the archive;;;;;;10");
     expect(lines[lines.length - 1]).toBe("");
     expect(csv).not.toContain("participants");
