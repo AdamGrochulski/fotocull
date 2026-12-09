@@ -2,11 +2,24 @@ name: release
 
 # Build native installers for all three desktop platforms and attach them to a
 # GitHub Release. Triggered by pushing a version tag (e.g. `v0.1.0`), or manually.
+#
+# Pushes to main build the same way without releasing, only to leave a Rust
+# cache: a tag can't see the cache of an earlier tag, but it can see main's.
 on:
   push:
+    branches: [main]
     tags:
       - "v*"
+    paths-ignore:
+      - "**.md"
+      - "assets/**"
+      - "docs/**"
   workflow_dispatch:
+
+# Only the newest push to main warms the cache; a release is never cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 
 jobs:
   build:
@@ -54,13 +67,20 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
+          key: release-${{ matrix.platform }}
 
       - name: Install frontend dependencies
         run: npm ci
 
+      # The same build as a release (features, profile, targets), no installers.
+      - name: Build for the cache
+        if: github.ref == 'refs/heads/main'
+        run: npm run tauri build -- ${{ matrix.args }} --no-bundle
+
       # Updater artifacts (signed update bundles + latest.json) are produced
       # only here: they need the private key, which local builds don't have.
       - name: Build and release
+        if: github.ref != 'refs/heads/main'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
