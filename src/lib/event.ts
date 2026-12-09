@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Adjust } from "./adjust";
+import type { TemplateId } from "./templates";
 
 /** What a category is for. Lectures come from the agenda; partners, group
  * photos and breaks are always there; custom ones are added by hand. */
@@ -36,6 +37,9 @@ export type LabelOverrides = Record<string, boolean>;
 export interface EventInfo {
   /** `YYYY-MM-DD`; lectures are matched on this day only. */
   date?: string;
+  /** The kind of event picked (its categories were added then). Unset: an
+   * event from before 1.5.1, with partners, group and breaks built in. */
+  template?: TemplateId;
   /** Export settings, read through `exportSettings` (`naming.ts`). */
   exportPattern?: string;
   exportAscii?: boolean;

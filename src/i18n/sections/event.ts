@@ -2,6 +2,32 @@ import { enPlural, plPlural, type Shape } from "../plural";
 
 /** Categories, labels, the agenda, camera clocks and the event window. */
 export const en = {
+  /** Kinds of event, each with its own starting categories. */
+  templates: {
+    label: "Kind of event",
+    hint: "Picking one adds its categories and removes nothing. Delete what you don't need below.",
+    names: { bigEvent: "Big event", smallEvent: "Small event", party: "Party", trip: "Trip" },
+    about: {
+      bigEvent: "A whole day: several talks and speakers, partners' stands, posters, merch.",
+      smallEvent: "One talk or a short meetup.",
+      party: "Friends at home or out: people, group photos, moments.",
+      trip: "Sightseeing: people, group photos, landscapes, sights, food.",
+    },
+    categories: {
+      partners: "Partners",
+      stands: "Stands",
+      posters: "Posters",
+      merch: "Merch",
+      group: "Group",
+      breaks: "Breaks",
+      talk: "Talk",
+      audience: "Audience",
+      moments: "Moments",
+      landscapes: "Landscapes",
+      sights: "Sights",
+      food: "Food",
+    },
+  },
   /** Names of the categories every event has (saved with the first label). */
   builtin: {
     partners: "Partners",
@@ -231,7 +257,6 @@ export const en = {
     removeTitle: "Delete the category (photos keep their other labels)",
     removeConfirm: (name: string, n: number) =>
       `Delete "${name}"? ${n} ${enPlural(n, "photo has", "photos have")} it set by hand.`,
-    builtinTitle: "Every event has this category",
     addPlaceholder: "New category, e.g. Stage",
     add: "Add",
     nameTitle: "Name, also of its folder",
@@ -239,6 +264,31 @@ export const en = {
 };
 
 export const pl: Shape<typeof en> = {
+  templates: {
+    label: "Rodzaj wydarzenia",
+    hint: "Wybór dodaje jego kategorie i niczego nie usuwa. Zbędne usuń poniżej.",
+    names: { bigEvent: "Duże wydarzenie", smallEvent: "Małe wydarzenie", party: "Impreza", trip: "Wyjazd" },
+    about: {
+      bigEvent: "Cały dzień: kilka prelekcji i prelegentów, stanowiska partnerów, plakaty, merch.",
+      smallEvent: "Jedna prelekcja albo krótkie spotkanie.",
+      party: "Spotkanie ze znajomymi: osoby, zdjęcia grupowe, momenty.",
+      trip: "Zwiedzanie: osoby, zdjęcia grupowe, krajobrazy, zabytki, jedzenie.",
+    },
+    categories: {
+      partners: "Partnerzy",
+      stands: "Stanowiska",
+      posters: "Plakaty",
+      merch: "Merch",
+      group: "Grupowe",
+      breaks: "Przerwy",
+      talk: "Prelekcja",
+      audience: "Publiczność",
+      moments: "Momenty",
+      landscapes: "Krajobrazy",
+      sights: "Zabytki",
+      food: "Jedzenie",
+    },
+  },
   builtin: {
     partners: "Partnerzy",
     group: "Grupowe",
@@ -467,7 +517,6 @@ export const pl: Shape<typeof en> = {
     removeTitle: "Usuń kategorię (zdjęcia zachowują inne etykiety)",
     removeConfirm: (name, n) =>
       `Usunąć „${name}”? ${n} ${plPlural(n, "zdjęcie ma", "zdjęcia mają", "zdjęć ma")} ją ustawioną ręcznie.`,
-    builtinTitle: "Ta kategoria jest w każdym wydarzeniu",
     addPlaceholder: "Nowa kategoria, np. Scena",
     add: "Dodaj",
     nameTitle: "Nazwa, także folderu",

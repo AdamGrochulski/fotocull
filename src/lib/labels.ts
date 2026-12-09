@@ -1,7 +1,8 @@
 import type { Category, CategoryKind, Clock, LabelOverrides } from "./event";
 import type { MediaMeta } from "../types/photo";
 
-/** Categories every event has, with fixed ids so every computer's labels meet. */
+/** Categories every event had before kinds of event (1.5.1), and still has
+ * until one is picked. Fixed ids, so every computer's labels meet. */
 export const BUILTIN_IDS = ["partners", "group", "breaks"] as const;
 export type BuiltinId = (typeof BUILTIN_IDS)[number];
 
@@ -20,11 +21,14 @@ export interface OrderedCategory extends Category {
 }
 
 /** The categories with the built-in ones added where not stored yet (named in
- * the current language until first saved). */
+ * the current language until first saved). Once an event type is picked,
+ * only the stored ones: its categories were saved then, and any can go. */
 export function withBuiltins(
   stored: Record<string, Category>,
   names: Record<BuiltinId, string>,
+  template?: string,
 ): Record<string, Category> {
+  if (template) return stored;
   const defaults: Record<BuiltinId, Category> = {
     partners: { kind: "partners", name: names.partners, order: 0 },
     group: { kind: "group", name: names.group, order: 1 },
@@ -37,7 +41,9 @@ export function withBuiltins(
 export function missingBuiltins(
   stored: Record<string, Category>,
   names: Record<BuiltinId, string>,
+  template?: string,
 ): Record<string, Category> {
+  if (template) return {};
   const all = withBuiltins(stored, names);
   return Object.fromEntries(BUILTIN_IDS.filter((id) => !stored[id]).map((id) => [id, all[id]]));
 }

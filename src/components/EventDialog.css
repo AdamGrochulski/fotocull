@@ -29,6 +29,47 @@
   font-size: var(--fc-fs-xs);
 }
 
+/* Kind of event: four cards, the picked one in the accent. */
+.ev-templates {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--fc-s2);
+}
+.ev-template {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+  padding: 0.7em 0.8em;
+  text-align: left;
+  font-family: var(--fc-sans);
+  font-size: var(--fc-fs-xs);
+  line-height: 1.35;
+  color: var(--fc-text-muted);
+  background: transparent;
+  border: 1px solid var(--fc-line-hi);
+  border-radius: var(--fc-r);
+  cursor: pointer;
+  transition: border-color var(--fc-t), background var(--fc-t), color var(--fc-t);
+}
+.ev-template strong {
+  font-size: var(--fc-fs-sm);
+  color: var(--fc-text);
+}
+.ev-template:not(:disabled):hover {
+  border-color: var(--fc-accent-dim);
+}
+.ev-template.is-active {
+  border-color: var(--fc-accent);
+  background: rgba(157, 140, 255, 0.1);
+}
+.ev-template.is-active strong {
+  color: var(--fc-accent);
+}
+.ev-template:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .ev-cats {
   display: flex;
   flex-direction: column;
