@@ -116,7 +116,7 @@ export function LabelBadges({
  * ↑/↓ and Enter to toggle, Esc to close. Stays open for several at once.
  */
 export function CategoryPicker({ indices, onClose }: { indices: number[]; onClose: () => void }) {
-  const { categoryList, photoLabels, toggleLabel } = useAppState();
+  const { categoryList, photoLabels, toggleLabel, labelWithName } = useAppState();
   const t = useT().event;
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -125,7 +125,15 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
 
   const q = query.trim().toLowerCase();
   const shown = categoryList.filter((c) => !q || c.name.toLowerCase().includes(q) || String(c.key ?? "") === q);
-  const at = Math.min(active, Math.max(0, shown.length - 1));
+  // A name no category has yet can be made here, last on the list.
+  const canCreate = q !== "" && !/^\d$/.test(q) && !categoryList.some((c) => c.name.trim().toLowerCase() === q);
+  const rows = shown.length + (canCreate ? 1 : 0);
+  const at = Math.min(active, Math.max(0, rows - 1));
+  function create() {
+    labelWithName(indices, query);
+    setQuery("");
+    setActive(0);
+  }
   const count = (id: string) => indices.filter((i) => photoLabels[i]?.some((l) => l.id === id)).length;
 
   function onKey(e: React.KeyboardEvent) {
@@ -135,13 +143,14 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
       onClose();
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActive(Math.min(at + 1, shown.length - 1));
+      setActive(Math.min(at + 1, rows - 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActive(Math.max(at - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (shown[at]) toggleLabel(indices, shown[at].id);
+      else if (canCreate) create();
     }
   }
 
@@ -166,7 +175,7 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
           }}
         />
         <ul className="picker__list" role="listbox">
-          {shown.length === 0 && <li className="picker__empty">{t.picker.empty}</li>}
+          {rows === 0 && <li className="picker__empty">{t.picker.empty}</li>}
           {shown.map((c, k) => {
             const n = count(c.id);
             const state = n === 0 ? "" : n === indices.length ? <Icon name="check" /> : t.picker.some;
@@ -188,6 +197,19 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
               </li>
             );
           })}
+          {canCreate && (
+            <li
+              role="option"
+              aria-selected={at === shown.length}
+              className={`picker__item picker__item--new ${at === shown.length ? "is-active" : ""}`}
+              onMouseEnter={() => setActive(shown.length)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={create}
+            >
+              <kbd className="picker__key">+</kbd>
+              <span className="picker__name">{t.picker.create(query.trim())}</span>
+            </li>
+          )}
         </ul>
       </div>
     </div>

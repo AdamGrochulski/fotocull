@@ -68,9 +68,10 @@ export const en = {
   },
   picker: {
     title: (n: number) => `Categories of ${n} ${enPlural(n, "photo", "photos")}`,
-    placeholder: "Find a category",
+    placeholder: "Find a category or type a new one",
     empty: "No category matches.",
     some: "some",
+    create: (name: string) => `New category "${name}"`,
   },
   filter: {
     label: "Category",
@@ -335,9 +336,10 @@ export const pl: Shape<typeof en> = {
   },
   picker: {
     title: (n) => `Kategorie: ${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")}`,
-    placeholder: "Szukaj kategorii",
+    placeholder: "Szukaj kategorii albo wpisz nową",
     empty: "Żadna kategoria nie pasuje.",
     some: "część",
+    create: (name) => `Nowa kategoria „${name}”`,
   },
   filter: {
     label: "Kategoria",

@@ -107,7 +107,6 @@ export function GridView() {
     photoLabels,
     categoryList,
     event,
-    labelWithName,
     toggleLabelKey,
     resetLabels,
     groupSuggested,
@@ -369,6 +368,15 @@ export function GridView() {
     select(next.index, e.shiftKey ? "range" : "only");
   };
   const page = Math.max(1, Math.floor(box.h / rowH));
+  /** Select the cells of these photos (a block); false when none is shown. */
+  const selectPhotos = (indices: number[]) => {
+    const heads = items.filter((it) => (it.stack ?? [it.index]).some((i) => indices.includes(i)));
+    if (!heads.length) return false;
+    setFocus(heads[0].index);
+    anchor.current = heads[0].index;
+    setSelected(new Set(heads.map((it) => it.index)));
+    return true;
+  };
   const moveRow = (steps: number) => (e: KeyboardEvent) => {
     const next = items[moveRows(layout, pos, steps)];
     if (!next) return false;
@@ -476,6 +484,83 @@ export function GridView() {
           <span className="is-reject">{tg.tally.rejected(rejected)}</span>
           <span>{tg.left(left)}</span>
         </div>
+        <span className="grid-top__right">
+          <button
+            className="fc-btn"
+            onClick={undoHere}
+            disabled={undoDepth.photos === 0}
+            title={tg.undoTitle}
+          >
+            {t.common.undo}
+          </button>
+          <button
+            className="fc-btn"
+            onClick={() => setNaming(true)}
+            disabled={selCount === 0}
+            title={tg.top.nameTitle}
+          >
+            {tg.top.name}
+          </button>
+          <button
+            className="fc-btn"
+            onClick={() => void openInEditor(targets().map((i) => photos[i]?.hash), t.review.editor)}
+            title={t.review.editor.buttonTitle}
+          >
+            {t.review.editor.button}
+          </button>
+          <button
+            className="fc-btn grid-top__icon"
+            onClick={() => showSingle(focus)}
+            title={tg.top.singleTitle}
+            aria-label={tg.top.single}
+          >
+            <Icon name="photo" />
+          </button>
+          <span className="grid-top__sep" aria-hidden="true" />
+          <EventButton />
+          <SettingsButton />
+          {faceJob.kind === "running" && faceJob.total > 0 && (
+            <button className="grid-export-job" onClick={stopCountingFaces} title={te.faces.jobTitle}>
+              <JobProgress key={faceJob.jobId} compact label={te.faces.job} done={faceJob.done} total={faceJob.total} />
+            </button>
+          )}
+          {exportJob.kind === "running" && (
+            <button className="grid-export-job" onClick={() => openEventDialog("export")} title={t.event.export.progress}>
+              <JobProgress
+                key={exportJob.jobId}
+                compact
+                label={tg.exporting}
+                done={exportJob.progress?.done ?? 0}
+                total={exportJob.progress?.total ?? 0}
+                bytesDone={exportJob.progress?.bytesDone}
+                bytesTotal={exportJob.progress?.bytesTotal}
+              />
+            </button>
+          )}
+          {copyStage === "copying" ? (
+            <JobProgress
+              compact
+              label={tg.copying}
+              done={copyProgress?.done ?? 0}
+              total={copyProgress?.total ?? pendingCopies}
+              bytesDone={copyProgress?.bytesDone}
+              bytesTotal={copyProgress?.bytesTotal}
+              onCancel={cancelCopy}
+              cancelling={cancelling}
+            />
+          ) : (
+            <button
+              className="fc-btn fc-btn--primary"
+              onClick={() => void copyNow()}
+              disabled={pendingCopies === 0}
+              title={pendingCopies === 0 ? tg.top.copyNothingTitle : tg.top.copyTitle}
+            >
+              {tg.top.copy(pendingCopies)}
+            </button>
+          )}
+        </span>
+      </header>
+      <div className="grid-bar">
         <div className="grid-filters" role="group" aria-label={tg.filters.label}>
           {(["all", "undecided", "accepted", "rejected"] as Filter[]).map((f) => (
             <button
@@ -519,19 +604,19 @@ export function GridView() {
           ))}
         </select>
         {filter === "rejectedEarlier" && (
-          <button className="fc-btn" onClick={() => restorePhotos(targets(), null)} disabled={selCount === 0}>
+          <button className="grid-chip" onClick={() => restorePhotos(targets(), null)} disabled={selCount === 0}>
             {tg.top.restore(selCount)}
           </button>
         )}
         {filter === "noRaw" && (
-          <button className="fc-btn" onClick={() => toggleAddRaw(targets())} disabled={selCount === 0}>
+          <button className="grid-chip" onClick={() => toggleAddRaw(targets())} disabled={selCount === 0}>
             {tg.top.addRaw(selCount)}
           </button>
         )}
         {category === "suggested" && (
           <>
             <button
-              className="fc-btn"
+              className="grid-chip"
               onClick={() => acceptGroup(targets())}
               disabled={suggestedSel === 0}
               title={te.faces.acceptTitle}
@@ -539,7 +624,7 @@ export function GridView() {
               {te.faces.acceptMany(suggestedSel)}
             </button>
             <button
-              className="fc-btn"
+              className="grid-chip"
               onClick={() => dismissGroup(targets())}
               disabled={suggestedSel === 0}
               title={te.faces.dismissTitle}
@@ -548,17 +633,20 @@ export function GridView() {
             </button>
           </>
         )}
-        <label
-          className="review-toggle grid-stack-toggle"
-          title={tg.top.stackTitle(settings.burstGapSec)}
-        >
-          <input type="checkbox" checked={stack} onChange={(e) => setStack(e.currentTarget.checked)} />
-          <span>{tg.top.stack}</span>
-        </label>
-        <label className="grid-blocks" title={tg.blocks.title}>
-          <span>{tg.blocks.label}</span>
+        <span className="grid-bar__view">
+          <button
+            className={`grid-chip ${stack ? "is-active" : ""}`}
+            aria-pressed={stack}
+            onClick={() => setStack(!stack)}
+            title={tg.top.stackTitle(settings.burstGapSec)}
+          >
+            <Icon name="stack" />
+            {tg.top.stack}
+          </button>
           <select
-            className="grid-category"
+            className={`grid-category ${blockGap ? "is-active" : ""}`}
+            aria-label={tg.blocks.label}
+            title={tg.blocks.title}
             value={blockGap}
             onChange={(e) => {
               updateView({ gridBlocks: Number(e.currentTarget.value) as GridBlockGap });
@@ -567,81 +655,12 @@ export function GridView() {
           >
             {GRID_BLOCK_GAPS.map((g) => (
               <option key={g} value={g}>
-                {tg.blocks.gap(g)}
+                {tg.blocks.option(g)}
               </option>
             ))}
           </select>
-        </label>
-        <span className="grid-top__right">
-          <EventButton />
-          <SettingsButton />
-          <button
-            className="fc-btn"
-            onClick={() => setNaming(true)}
-            disabled={selCount === 0}
-            title={tg.top.nameTitle}
-          >
-            {tg.top.name}
-          </button>
-          <button
-            className="fc-btn"
-            onClick={undoHere}
-            disabled={undoDepth.photos === 0}
-            title={tg.undoTitle}
-          >
-            {t.common.undo}
-          </button>
-          <button className="fc-btn" onClick={() => showSingle(focus)} title={tg.top.singleTitle}>
-            {tg.top.single}
-          </button>
-          <button
-            className="fc-btn"
-            onClick={() => void openInEditor(targets().map((i) => photos[i]?.hash), t.review.editor)}
-            title={t.review.editor.buttonTitle}
-          >
-            {t.review.editor.button}
-          </button>
-          {faceJob.kind === "running" && faceJob.total > 0 && (
-            <button className="grid-export-job" onClick={stopCountingFaces} title={te.faces.jobTitle}>
-              <JobProgress key={faceJob.jobId} compact label={te.faces.job} done={faceJob.done} total={faceJob.total} />
-            </button>
-          )}
-          {exportJob.kind === "running" && (
-            <button className="grid-export-job" onClick={() => openEventDialog("export")} title={t.event.export.progress}>
-              <JobProgress
-                key={exportJob.jobId}
-                compact
-                label={tg.exporting}
-                done={exportJob.progress?.done ?? 0}
-                total={exportJob.progress?.total ?? 0}
-                bytesDone={exportJob.progress?.bytesDone}
-                bytesTotal={exportJob.progress?.bytesTotal}
-              />
-            </button>
-          )}
-          {copyStage === "copying" ? (
-            <JobProgress
-              compact
-              label={tg.copying}
-              done={copyProgress?.done ?? 0}
-              total={copyProgress?.total ?? pendingCopies}
-              bytesDone={copyProgress?.bytesDone}
-              bytesTotal={copyProgress?.bytesTotal}
-              onCancel={cancelCopy}
-              cancelling={cancelling}
-            />
-          ) : (
-            <button
-              className="fc-btn fc-btn--primary"
-              onClick={() => void copyNow()}
-              disabled={pendingCopies === 0}
-              title={pendingCopies === 0 ? tg.top.copyNothingTitle : tg.top.copyTitle}
-            >
-              {tg.top.copy(pendingCopies)}
-            </button>
-          )}
         </span>
-      </header>
+      </div>
 
       {picker && selCount > 0 && <CategoryPicker indices={targets()} onClose={() => setPicker(false)} />}
 
@@ -682,14 +701,10 @@ export function GridView() {
                     block={blocking.blocks[r.head]}
                     photos={blockPhotos.get(r.head) ?? []}
                     top={PAD.y + r.top}
-                    onSelect={(indices) => {
-                      const heads = items.filter((it) => (it.stack ?? [it.index]).some((i) => indices.includes(i)));
-                      if (!heads.length) return;
-                      setFocus(heads[0].index);
-                      anchor.current = heads[0].index;
-                      setSelected(new Set(heads.map((it) => it.index)));
+                    onSelect={selectPhotos}
+                    onPick={(indices) => {
+                      if (selectPhotos(indices)) setPicker(true);
                     }}
-                    onName={labelWithName}
                   />
                 ) : null,
               )}
@@ -738,66 +753,38 @@ export function GridView() {
   );
 }
 
-/** Above each block: when it was, how many photos, and quick ways to select
- * them or put them all in a category. */
+/** Above each block: when it was and how many photos. A click selects
+ * them; Category… opens the category list for them. */
 function BlockHeader({
   block,
   photos,
   top,
   onSelect,
-  onName,
+  onPick,
 }: {
   block: Block;
   /** The block's photos among the cells shown. */
   photos: number[];
   top: number;
   onSelect: (indices: number[]) => void;
-  onName: (indices: number[], name: string) => void;
+  onPick: (indices: number[]) => void;
 }) {
   const tb = useT().grid.blocks;
   const lang = useLang();
-  const [naming, setNaming] = useState(false);
-  const [name, setName] = useState("");
-  function apply() {
-    if (name.trim()) onName(photos, name);
-    setNaming(false);
-    setName("");
-  }
   return (
     <div className="grid-block" style={{ top, height: HEAD_H - 8 }}>
       <button className="grid-block__when" onClick={() => onSelect(photos)} title={tb.selectTitle}>
         {blockLabel(block, lang) ?? tb.noTime}
       </button>
       <span className="grid-block__count">{tb.photos(photos.length)}</span>
-      {naming ? (
-        <span className="grid-block__name">
-          <input
-            className="ev-input"
-            autoFocus
-            value={name}
-            placeholder={tb.namePlaceholder}
-            onChange={(e) => setName(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") apply();
-              else if (e.key === "Escape") setNaming(false);
-            }}
-            onBlur={() => !name.trim() && setNaming(false)}
-          />
-          <button className="fc-btn" onMouseDown={(e) => e.preventDefault()} onClick={apply} disabled={!name.trim()}>
-            {tb.apply}
-          </button>
-        </span>
-      ) : (
-        <span className="grid-block__tools">
-          <button className="fc-btn" onClick={() => onSelect(photos)} title={tb.selectTitle}>
-            {tb.select}
-          </button>
-          <button className="fc-btn" onClick={() => setNaming(true)} title={tb.nameTitle}>
-            {tb.name}
-          </button>
-        </span>
-      )}
+      <span className="grid-block__tools">
+        <button className="grid-chip" onClick={() => onSelect(photos)} title={tb.selectTitle}>
+          {tb.select}
+        </button>
+        <button className="grid-chip" onClick={() => onPick(photos)} title={tb.nameTitle}>
+          {tb.name}
+        </button>
+      </span>
     </div>
   );
 }
