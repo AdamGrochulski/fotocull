@@ -4,6 +4,16 @@
     <img src="assets/brand/fotocull-logotyp-jasne-tlo.svg" alt="fotocull" width="340" />
   </picture>
   <p>Fast photo culling from your SD card: keep, reject, copy.</p>
+  <p>
+    <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/AdamGrochulski/fotocull?label=version&color=9d8cff" alt="Latest version" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/AdamGrochulski/fotocull?color=555" alt="MIT license" /></a>
+    <br />
+    <img src="https://img.shields.io/badge/Tauri_2-24C8DB?logo=tauri&logoColor=white" alt="Tauri 2" />
+    <img src="https://img.shields.io/badge/Rust-B7410E?logo=rust&logoColor=white" alt="Rust" />
+    <img src="https://img.shields.io/badge/React_19-087EA4?logo=react&logoColor=white" alt="React 19" />
+    <img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
+    <img src="https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white" alt="Vite" />
+  </p>
   <p><a href="../../releases/latest"><b>Download</b></a> for Windows, macOS and Linux</p>
 </div>
 
