@@ -1356,14 +1356,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const used = new Set<string>();
     for (const o of Object.values(labelsRef.current)) for (const k of Object.keys(o)) used.add(k);
     for (const ls of photoLabels) for (const l of ls) used.add(l.id);
-    const drop = unusedFromOthers(
-      id,
-      orderCategories(cur.categories),
-      [eventEn.templates.categories, eventPl.templates.categories],
-      (c) => used.has(c),
-    );
+    const all = [eventEn.templates.categories, eventPl.templates.categories];
+    const drop = unusedFromOthers(id, orderCategories(cur.categories), all, (c) => used.has(c));
     const kept = Object.fromEntries(Object.entries(cur.categories).filter(([k]) => !drop.includes(k)));
-    const added = templateCategories(id, orderCategories(kept), t.event.templates.categories);
+    const added = templateCategories(id, orderCategories(kept), t.event.templates.categories, all);
     const removed = Object.fromEntries(drop.map((k) => [k, null]));
     updateEvent({ event: { template: id }, categories: { ...removed, ...added } });
   }

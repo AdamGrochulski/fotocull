@@ -51,6 +51,11 @@
   cursor: pointer;
   transition: border-color var(--fc-t), background var(--fc-t), color var(--fc-t);
 }
+.ev-template__cats {
+  margin-top: auto;
+  padding-top: 0.4em;
+  color: var(--fc-text-faint);
+}
 .ev-template strong {
   font-size: var(--fc-fs-sm);
   color: var(--fc-text);

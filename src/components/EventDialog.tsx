@@ -25,7 +25,7 @@ import { JobProgress } from "./JobProgress";
 import { formatOffset, parseOffset } from "../lib/clock";
 import { commonDate, parseAgenda, planImport, type RowKind } from "../lib/agenda";
 import type { Category, EventInfo } from "../lib/event";
-import { TEMPLATE_IDS, usesAgenda } from "../lib/templates";
+import { isStockCategory, TEMPLATE_IDS, TEMPLATES, usesAgenda } from "../lib/templates";
 import { useT } from "../i18n";
 import "./SettingsDialog.css";
 import { Icon } from "./Icon";
@@ -170,6 +170,9 @@ function Categories() {
           >
             <strong>{tt.names[id]}</strong>
             <span>{tt.about[id]}</span>
+            <span className="ev-template__cats">
+              {[...(usesAgenda(id) ? [tt.talks] : []), ...TEMPLATES[id].map((c) => tt.categories[c])].join(" · ")}
+            </span>
           </button>
         ))}
       </div>
@@ -187,13 +190,14 @@ function Categories() {
       <ol className="ev-cats">
         {categoryList.map((c, k) => {
           const n = counts.get(c.id) ?? { auto: 0, manual: 0 };
-          const builtin = c.kind === "partners" || c.kind === "group" || c.kind === "breaks";
+          // The kind says nothing for categories an event kind made.
+          const stock = isStockCategory(c.id) || c.kind === "partners" || c.kind === "group" || c.kind === "breaks";
           return (
             <li key={c.id} className="ev-cat">
               <kbd className="ev-cat__key">{c.key ? `⇧${c.key}` : ""}</kbd>
               <NameInput value={c.name} title={td.nameTitle} onCommit={(name) => rename(c, name)} />
               <span className="ev-cat__meta">
-                {!builtin && (
+                {!stock && (
                   <span className="ev-cat__kind">
                     {t.kinds[c.kind]}
                     {c.kind === "lecture" && c.start ? ` ${c.start}-${c.end ?? "?"}` : ""}

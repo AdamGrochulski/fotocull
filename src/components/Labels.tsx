@@ -3,6 +3,7 @@ import { useAppState } from "../state/appStore";
 import { useSettings } from "../state/settings";
 import { useFaces } from "../state/faces";
 import { resetAutoPatch, initials, type Label, type OrderedCategory } from "../lib/labels";
+import { isStockCategory } from "../lib/templates";
 import { useT } from "../i18n";
 import { Icon } from "./Icon";
 import "./Labels.css";
@@ -182,7 +183,7 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
               >
                 <kbd className="picker__key">{c.key ?? ""}</kbd>
                 <span className="picker__name">{c.name}</span>
-                <span className="picker__kind">{t.kinds[c.kind]}</span>
+                <span className="picker__kind">{c.kind === "custom" && isStockCategory(c.id) ? "" : t.kinds[c.kind]}</span>
                 <span className="picker__state">{state}</span>
               </li>
             );
