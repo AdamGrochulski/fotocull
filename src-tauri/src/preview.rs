@@ -82,7 +82,7 @@ pub fn init(app: &AppHandle) {
     std::thread::spawn(move || prune(&dir, CACHE_MAX_BYTES, &HashSet::new()));
 }
 
-fn cache_dir() -> Result<&'static Path, String> {
+pub(crate) fn cache_dir() -> Result<&'static Path, String> {
     CACHE_DIR
         .get()
         .map(PathBuf::as_path)
@@ -172,8 +172,12 @@ fn clipping(img: &RgbImage) -> (f64, f64) {
     (over as f64 / total * 100.0, under as f64 / total * 100.0)
 }
 
+/// Two threads may make the same photo's preview at once (the warm-up and the
+/// face count): each writes its own temp file, and either rename is whole.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("tmp{}-{n}", std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| format!("cannot write cache: {e}"))?;
     std::fs::rename(&tmp, path).map_err(|e| format!("cannot write cache: {e}"))
 }
