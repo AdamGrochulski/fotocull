@@ -83,6 +83,15 @@
 
 /* ============ component primitives ============ */
 
+/* The app's line icons (components/Icon.tsx), sized to the text around them. */
+.fc-icon {
+  display: inline-block;
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: -0.22em;
+}
+
 /* Base button */
 .fc-btn {
   font-family: var(--fc-sans);
