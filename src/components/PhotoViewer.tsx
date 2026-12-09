@@ -57,6 +57,8 @@ interface PhotoViewerProps {
   adjust?: Adjust;
   /** Panels over the photo (the correction). */
   children?: React.ReactNode;
+  /** The preview file didn't load (removed from the cache, say). */
+  onPreviewFailed?: () => void;
 }
 
 /** Imperative controls, driven by the review screen's keyboard shortcuts. */
@@ -135,6 +137,7 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
       faceBoxes,
       adjust,
       children,
+      onPreviewFailed,
     },
     ref,
   ) {
@@ -543,7 +546,11 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
           setShowSpinner(false);
           draw();
         })
-        .catch(() => !cancelled && setError(true));
+        .catch(() => {
+          if (cancelled) return;
+          setError(true);
+          onPreviewFailed?.();
+        });
     }
 
     // Dwelling on a photo: pre-decode its original so zooming in is instant.

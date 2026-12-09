@@ -20,6 +20,7 @@ import {
   exposureLabel,
   getPreview,
   requestPreviews,
+  previewMissing,
   retryPreview,
   usePreview,
   usePreviewError,
@@ -416,6 +417,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
             previewSrc={preview && assetUrl(preview.preview)}
             thumbSrc={preview && assetUrl(preview.thumb)}
             originalSrc={photo.jpgPath && assetUrl(photo.jpgPath)}
+            onPreviewFailed={() => previewMissing(photo.hash, photo.jpgPath)}
             width={preview?.width}
             height={preview?.height}
             orientation={photo.meta?.orientation}
@@ -941,7 +943,12 @@ function Thumb({
       title={`#${index + 1} ${photo?.baseName ?? ""}`}
     >
       {url ? (
-        <img src={url} alt={photo?.baseName ?? ""} draggable={false} />
+        <img
+          src={url}
+          alt={photo?.baseName ?? ""}
+          draggable={false}
+          onError={() => previewMissing(photo?.hash, photo?.jpgPath)}
+        />
       ) : (
         <span className="review-thumb__ph" />
       )}
@@ -1202,6 +1209,7 @@ function CompareCell({
               previewSrc={preview && assetUrl(preview.preview)}
               thumbSrc={preview && assetUrl(preview.thumb)}
               originalSrc={photo.jpgPath && assetUrl(photo.jpgPath)}
+              onPreviewFailed={() => previewMissing(photo.hash, photo.jpgPath)}
               width={preview?.width}
               height={preview?.height}
               orientation={photo.meta?.orientation}
