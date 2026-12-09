@@ -61,5 +61,18 @@ describe("event report", () => {
     expect(lines[3]).toBe('Jan Kowalski;lecture;Jan Kowalski;"Sieci; ""neuronowe""";10:00;10:45;3');
     expect(lines[6]).toBe("Photos in the archive;;;;;;10");
     expect(lines[lines.length - 1]).toBe("");
+    expect(csv).not.toContain("participants");
+  });
+
+  it("adds the estimate of people once faces are counted", () => {
+    const words = { ...pl.report, kinds: pl.kinds };
+    const counted = buildReport(plan, 10, cats, "2026-10-13", { count: 42, file: "DSC01234.JPG" });
+    expect(reportText(counted, words).split("\n")[4]).toBe(
+      "Szacowana liczba uczestników: ok. 42 (najwięcej twarzy na jednym zdjęciu: DSC01234.JPG)",
+    );
+    const waiting = buildReport(plan, 10, cats, undefined, null);
+    expect(reportText(waiting, words).split("\n")[4]).toBe("Szacowana liczba uczestników: jeszcze nie policzono");
+    const csv = reportCsv(counted, { ...en.report, kinds: en.kinds }).split("\r\n");
+    expect(csv[csv.length - 2]).toBe("Estimated participants;;DSC01234.JPG;;;;42");
   });
 });

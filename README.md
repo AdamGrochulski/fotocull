@@ -179,3 +179,6 @@ creates a draft release on GitHub.
 ## License
 
 MIT
+
+The face detection model, YuNet from OpenCV Zoo, is MIT licensed too; see
+`src-tauri/models/`.

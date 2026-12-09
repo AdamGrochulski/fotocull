@@ -30,9 +30,10 @@ import { PhotoViewer, type PhotoViewerHandle } from "./PhotoViewer";
 import { GridView } from "./GridView";
 import { JobProgress } from "./JobProgress";
 import { openInEditor } from "../lib/editor";
+import { useFaces } from "../state/faces";
 import { SettingsButton } from "./SettingsDialog";
 import { EventButton } from "./EventDialog";
-import { CategoryPicker, LabelChips } from "./Labels";
+import { CategoryPicker, FaceChips, LabelChips } from "./Labels";
 import { CaptureTime, ClockFix } from "./ClockFix";
 import { openEventDialog } from "../state/eventDialog";
 import { useT } from "../i18n";
@@ -135,6 +136,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
     keepDraft,
     toggleLabelKey,
     resetLabels,
+    groupSuggested,
+    acceptGroup,
+    dismissGroup,
   } = useAppState();
   const t = useT();
   const lbl = t.review.keys;
@@ -142,6 +146,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
   const te = t.event;
   /** The list of every category (K) is open. */
   const [picker, setPicker] = useState(false);
+  /** Face boxes over the photo (B); stays on from photo to photo. */
+  const [showFaces, setShowFaces] = useState(false);
+  const faces = useFaces(photo.hash);
   /** The camera clock correction (T) is open. */
   const [clockFix, setClockFix] = useState(false);
   const selecting = reviewMode === "select";
@@ -279,6 +286,13 @@ function ReviewCard({ photo }: { photo: Photo }) {
     { keys: ["E"], run: () => openEventDialog(), hint: { label: te.keys.event, more: true } },
     { keys: ["T"], run: () => setClockFix(true), hint: { label: te.clock.key, more: true } },
     {
+      keys: ["Y"],
+      run: (e) => (groupSuggested[reviewIndex] ? (e.shiftKey ? dismissGroup : acceptGroup)([reviewIndex]) : false),
+      hint: { label: te.faces.keyAccept, more: true },
+    },
+    hintOnly(te.faces.keyDismiss, ["Shift+Y"]),
+    { keys: ["B"], run: () => setShowFaces((v) => !v), hint: { label: te.faces.keyBoxes, more: true } },
+    {
       keys: ["O"],
       run: () => void openInEditor([photos[reviewIndex]?.hash], t.review.editor),
       hint: { label: t.review.editor.key, more: true },
@@ -399,6 +413,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
             keepTools
             showHistogram={settings.view.histogram}
             onToggleHistogram={toggleHistogram}
+            faceBoxes={showFaces ? faces : undefined}
           />
         )
       ) : (
@@ -439,6 +454,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
         <span className="review-name">{photo.baseName}</span>
         <CaptureTime photo={photo} onFix={() => setClockFix(true)} />
         <ExifReadout exif={photo.meta} />
+        <FaceChips index={reviewIndex} />
         <LabelChips index={reviewIndex} onAdd={() => setPicker(true)} />
         <span className="review-meta__right">
           <QualityReadout preview={preview} hasJpg={hasJpg} />
@@ -927,8 +943,19 @@ function ExifReadout({ exif }: { exif?: MediaMeta | null }) {
  * peaking) with its own ARW toggle, rename and accept/reject. Decisions apply to
  * that specific frame and don't advance the main review. */
 function CompareView() {
-  const { photos, compareSet, cancelCompare, finishCompare, undo, decideMany, toggleLabelKey, resetLabels } =
-    useAppState();
+  const {
+    photos,
+    compareSet,
+    cancelCompare,
+    finishCompare,
+    undo,
+    decideMany,
+    toggleLabelKey,
+    resetLabels,
+    groupSuggested,
+    acceptGroup,
+    dismissGroup,
+  } = useAppState();
   const t = useT();
   const te = t.event;
   const [picker, setPicker] = useState(false);
@@ -976,6 +1003,12 @@ function CompareView() {
       keys: ["O"],
       run: () => void openInEditor([photos[indices[active]]?.hash], t.review.editor),
       hint: { label: t.review.editor.key, more: true },
+    },
+    {
+      keys: ["Y"],
+      run: (e) =>
+        groupSuggested[indices[active]] ? (e.shiftKey ? dismissGroup : acceptGroup)([indices[active]]) : false,
+      hint: { label: te.faces.keyAccept, more: true },
     },
     { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo, keys: ["U"], more: true } },
     { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: lbl.syncZoom, more: true } },
@@ -1155,6 +1188,7 @@ function CompareCell({
         <ExifReadout exif={photo.meta} />
       </div>
       <div className="compare-cell__labels">
+        <FaceChips index={index} />
         <LabelChips index={index} onAdd={onPick} />
       </div>
 

@@ -22,6 +22,9 @@ export interface EventReport {
   labelled: number;
   /** Photos in group categories. */
   group: number;
+  /** The most faces on one photo (`file` has them); null while not counted,
+   * left out when faces aren't counted at all. */
+  people?: { count: number; file?: string } | null;
   rows: ReportRow[];
 }
 
@@ -31,6 +34,9 @@ export interface ReportWords {
   archived: string;
   labelled: string;
   group: string;
+  people: string;
+  peopleValue: (n: number, file?: string) => string;
+  peopleNone: string;
   categories: string;
   photos: (n: number) => string;
   kinds: Record<CategoryKind, string>;
@@ -42,6 +48,7 @@ export function buildReport(
   archived: number,
   categories: OrderedCategory[],
   date: string | undefined,
+  people?: EventReport["people"],
 ): EventReport {
   const rows = categories.map((c) => ({
     name: c.name,
@@ -53,7 +60,7 @@ export function buildReport(
     photos: plan.counts[c.id] ?? 0,
   }));
   const group = rows.filter((r) => r.kind === "group").reduce((n, r) => n + r.photos, 0);
-  return { date, archived, labelled: plan.items.length, group, rows };
+  return { date, archived, labelled: plan.items.length, group, people, rows };
 }
 
 /** One line per category: `Jan Kowalski, "Title", 10:00-10:45: 24 photos`. */
@@ -65,6 +72,10 @@ function describe(r: ReportRow, w: ReportWords): string {
   return `${parts.join(", ")}: ${w.photos(r.photos)}`;
 }
 
+function peopleText(p: EventReport["people"], w: ReportWords): string {
+  return p ? w.peopleValue(p.count, p.file) : w.peopleNone;
+}
+
 /** The report as plain text, to paste into a write-up. */
 export function reportText(r: EventReport, w: ReportWords): string {
   return [
@@ -72,6 +83,7 @@ export function reportText(r: EventReport, w: ReportWords): string {
     `${w.archived}: ${r.archived}`,
     `${w.labelled}: ${r.labelled}`,
     `${w.group}: ${r.group}`,
+    ...(r.people === undefined ? [] : [`${w.people}: ${peopleText(r.people, w)}`]),
     "",
     `${w.categories}:`,
     ...r.rows.map((row) => describe(row, w)),
@@ -94,6 +106,7 @@ export function reportCsv(r: EventReport, w: ReportWords): string {
     [w.archived, "", "", "", "", "", r.archived],
     [w.labelled, "", "", "", "", "", r.labelled],
     [w.group, "", "", "", "", "", r.group],
+    ...(r.people === undefined ? [] : [[w.people, "", r.people?.file, "", "", "", r.people?.count]]),
   ];
   return "\uFEFF" + lines.map((l) => l.map(cell).join(";")).join("\r\n") + "\r\n";
 }

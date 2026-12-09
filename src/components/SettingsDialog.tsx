@@ -3,7 +3,14 @@ import { useAppState } from "../state/appStore";
 import { useSettings } from "../state/settings";
 import { cacheSize, clearCache } from "../lib/cache";
 import { editorProgram, pickEditor, resetEditor } from "../lib/editor";
-import { BURST_GAP_MAX, BURST_GAP_MIN, formatBytes, type Language } from "../lib/settingsStore";
+import {
+  BURST_GAP_MAX,
+  BURST_GAP_MIN,
+  GROUP_FACES_MAX,
+  GROUP_FACES_MIN,
+  formatBytes,
+  type Language,
+} from "../lib/settingsStore";
 import { useT } from "../i18n";
 import "./SettingsDialog.css";
 
@@ -166,6 +173,38 @@ export function SettingsDialog() {
             />
             <span>{ts.carryInBurst}</span>
           </label>
+        </fieldset>
+
+        <fieldset className="settings__group">
+          <legend>{ts.faces}</legend>
+          <label className="settings__choice">
+            <input
+              type="checkbox"
+              checked={settings.detectFaces}
+              onChange={(e) => update({ detectFaces: e.currentTarget.checked })}
+            />
+            <span>{ts.detectFaces}</span>
+          </label>
+          <label className="settings__choice">
+            <span>{ts.groupFrom}</span>
+            <input
+              type="number"
+              className="settings__number"
+              min={GROUP_FACES_MIN}
+              max={GROUP_FACES_MAX}
+              step={1}
+              disabled={!settings.detectFaces}
+              value={settings.groupFaces}
+              onChange={(e) => {
+                const v = e.currentTarget.valueAsNumber;
+                if (Number.isFinite(v)) {
+                  update({ groupFaces: Math.min(GROUP_FACES_MAX, Math.max(GROUP_FACES_MIN, Math.round(v))) });
+                }
+              }}
+            />
+            <span>{ts.groupAfter}</span>
+          </label>
+          <p className="settings__hint">{ts.facesHint}</p>
         </fieldset>
 
         <fieldset className="settings__group">

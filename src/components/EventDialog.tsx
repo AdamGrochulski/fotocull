@@ -16,6 +16,9 @@ import { cancelExport, clearExport, startExport, useExportJob } from "../state/e
 import { openDestFolder, saveCsv } from "../lib/fs";
 import { copyText } from "../lib/clipboard";
 import { buildReport, reportCsv, reportText } from "../lib/eventReport";
+import { estimatePeople } from "../lib/faces";
+import { countFaces, faceCount, useFacesVersion } from "../state/faces";
+import { useSettings } from "../state/settings";
 import type { MediaMeta } from "../types/photo";
 import { JobProgress } from "./JobProgress";
 import { formatOffset, parseOffset } from "../lib/clock";
@@ -754,16 +757,44 @@ function Export() {
 
 /** Numbers for the event's write-up, to copy as text or save as CSV. */
 function Report() {
-  const { categoryList, event } = useAppState();
+  const { categoryList, event, photos } = useAppState();
+  const { settings } = useSettings();
   const t = useT();
   const tr = t.event.report;
   const { archive, scanMeta, error } = useArchive();
   const plan = usePlan(archive, scanMeta);
   const [status, setStatus] = useState<{ text: string; warn?: boolean }>();
   const words = useMemo(() => ({ ...tr, kinds: t.event.kinds }), [tr, t.event.kinds]);
+
+  // People: the most faces on one archived photo. Photos copied from another
+  // computer get counted from the archive's JPG.
+  const withJpg = useMemo(() => archive?.filter((a) => a.jpg && a.present) ?? [], [archive]);
+  useEffect(() => {
+    if (!settings.detectFaces || !withJpg.length) return;
+    const onCard = new Map(photos.flatMap((p) => (p.hash && p.jpgPath ? [[p.hash, p.jpgPath] as const] : [])));
+    countFaces(withJpg.map((a) => ({ hash: a.hash, path: onCard.get(a.hash) })));
+  }, [withJpg, photos, settings.detectFaces]);
+  const facesVersion = useFacesVersion();
+  const estimate = useMemo(
+    () => (settings.detectFaces ? estimatePeople(withJpg.map((a) => a.hash), faceCount) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [withJpg, settings.detectFaces, facesVersion],
+  );
+  const counted = useMemo(
+    () => withJpg.filter((a) => faceCount(a.hash) !== undefined).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [withJpg, facesVersion],
+  );
+  const people = useMemo(() => {
+    if (!settings.detectFaces) return undefined;
+    if (!estimate) return null;
+    const jpg = withJpg.find((a) => a.hash === estimate.hash)?.jpg;
+    return { count: estimate.count, file: jpg?.split(/[\\/]/).pop() };
+  }, [settings.detectFaces, estimate, withJpg]);
+
   const report = useMemo(
-    () => plan && archive && buildReport(plan, archive.length, categoryList, event.info.date),
-    [plan, archive, categoryList, event.info.date],
+    () => plan && archive && buildReport(plan, archive.length, categoryList, event.info.date, people),
+    [plan, archive, categoryList, event.info.date, people],
   );
   const text = report && reportText(report, words);
 
@@ -782,6 +813,12 @@ function Report() {
       <p className="ev-hint">{tr.hint}</p>
       {!archive && !error && <p className="ev-hint">{t.event.export.reading}</p>}
       {text && <pre className="ev-report">{text}</pre>}
+      {report?.people !== undefined && (
+        <p className="ev-hint">
+          {tr.people}: {tr.peopleNote}.
+          {counted < withJpg.length && <> {tr.peopleCounting(counted, withJpg.length)}</>}
+        </p>
+      )}
       {status && <p className={`ev-notes ${status.warn ? "is-warn" : ""}`}>{status.text}</p>}
       {error && <p className="ev-notes is-warn">{error}</p>}
       <div className="ev-add">

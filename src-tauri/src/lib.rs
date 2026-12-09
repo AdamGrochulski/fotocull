@@ -3,6 +3,7 @@ mod copy;
 mod editor;
 mod event;
 mod exif;
+mod faces;
 mod export;
 mod fs_ops;
 mod imaging;
@@ -62,6 +63,7 @@ pub fn run() {
             editor::editor_pick,
             editor::editor_reset,
             editor::open_in_editor,
+            faces::detect_faces,
             scan::scan_source,
             manifest::renamed_targets,
             index::index_media,

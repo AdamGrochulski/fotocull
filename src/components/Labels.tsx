@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppState } from "../state/appStore";
+import { useSettings } from "../state/settings";
+import { useFaces } from "../state/faces";
 import { resetAutoPatch, initials, type Label, type OrderedCategory } from "../lib/labels";
 import { useT } from "../i18n";
 import "./Labels.css";
@@ -43,17 +45,54 @@ export function LabelChips({ index, onAdd }: { index: number; onAdd: () => void 
   );
 }
 
+/** The photo's face count, or the "Group?" suggestion with yes and no. */
+export function FaceChips({ index }: { index: number }) {
+  const { photos, groupSuggested, acceptGroup, dismissGroup } = useAppState();
+  const { settings } = useSettings();
+  const t = useT().event.faces;
+  const boxes = useFaces(photos[index]?.hash);
+  if (!settings.detectFaces || !boxes?.length) return null;
+  if (!groupSuggested[index]) {
+    return (
+      <span className="face-count" title={t.countTitle}>
+        {t.count(boxes.length)}
+      </span>
+    );
+  }
+  return (
+    <span className="face-suggest" title={`${t.suggestTitle} ${t.countTitle}`}>
+      <span>{t.suggest(boxes.length)}</span>
+      <button className="face-suggest__btn" onClick={() => acceptGroup([index])} title={t.acceptTitle}>
+        {t.accept}
+      </button>
+      <button className="face-suggest__btn" onClick={() => dismissGroup([index])} title={t.dismissTitle}>
+        {t.dismiss}
+      </button>
+    </span>
+  );
+}
+
 /** Small marks on a grid tile: the category's key (or initials), dashed when
  * set by the clock. */
-export function LabelBadges({ labels, categories }: { labels: Label[]; categories: Map<string, OrderedCategory> }) {
+export function LabelBadges({
+  labels,
+  categories,
+  suggested,
+}: {
+  labels: Label[];
+  categories: Map<string, OrderedCategory>;
+  /** Faces on a photo suggested for the group: a dashed "?" mark. */
+  suggested?: number;
+}) {
   const t = useT().event;
-  if (!labels.length) return null;
-  const title = labels
-    .map((l) => {
+  if (!labels.length && suggested === undefined) return null;
+  const title = [
+    ...labels.map((l) => {
       const name = categories.get(l.id)?.name ?? "";
       return l.auto ? `${name} (${t.badges.auto})` : name;
-    })
-    .join(", ");
+    }),
+    ...(suggested === undefined ? [] : [t.faces.suggest(suggested)]),
+  ].join(", ");
   return (
     <span className="grid-badges" title={title}>
       {labels.map((l) => {
@@ -65,6 +104,7 @@ export function LabelBadges({ labels, categories }: { labels: Label[]; categorie
           </span>
         );
       })}
+      {suggested !== undefined && <span className="grid-badge is-suggested">?</span>}
     </span>
   );
 }

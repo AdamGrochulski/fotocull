@@ -29,6 +29,13 @@ describe("normalizeSettings", () => {
     expect(s.recentSources).toEqual(["/a", "/b"]);
     expect(s.view).toEqual({ ...DEFAULT_SETTINGS.view, gridStack: false });
   });
+
+  it("keeps the face threshold a whole number in range", () => {
+    expect(normalizeSettings({ groupFaces: 5.6 }).groupFaces).toBe(6);
+    expect(normalizeSettings({ groupFaces: 0 }).groupFaces).toBe(2);
+    expect(normalizeSettings({ groupFaces: "many" }).groupFaces).toBe(DEFAULT_SETTINGS.groupFaces);
+    expect(normalizeSettings({ detectFaces: false }).detectFaces).toBe(false);
+  });
 });
 
 describe("withRecent", () => {
