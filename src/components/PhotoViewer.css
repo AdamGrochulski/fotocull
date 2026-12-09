@@ -97,15 +97,15 @@
   background: var(--fc-line-hi);
 }
 
-/* Focus peaking is the one place green belongs on the toolbar — it signals the
-   overlay is armed. Off by default. */
+/* Focus peaking keeps the overlay's camera green (--fc-peak), not the keep
+   green of decisions: it signals the overlay is armed. Off by default. */
 .pv-peak.is-on {
-  background: var(--fc-green-dim);
-  color: var(--fc-green-ink);
+  background: var(--fc-peak-dim);
+  color: var(--fc-peak-ink);
   font-weight: 600;
 }
 .pv-peak.is-on:hover {
-  background: var(--fc-green);
+  background: var(--fc-peak);
 }
 
 /* Zoom lock, clipping and the histogram are tool states, not a sharpness

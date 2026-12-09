@@ -84,7 +84,7 @@ export function peakingMask({ data, w, h }: Pixels): Uint8ClampedArray {
       const mag = Math.hypot(gx, gy);
       if (mag >= PEAK_THRESHOLD) {
         const p = i * 4;
-        out[p] = 61; // --fc-green 3ddc84
+        out[p] = 61; // --fc-peak 3ddc84, the camera-style peaking green
         out[p + 1] = 220;
         out[p + 2] = 132;
         out[p + 3] = Math.min(255, 140 + (mag - PEAK_THRESHOLD));

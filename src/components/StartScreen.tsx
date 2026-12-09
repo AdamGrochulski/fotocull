@@ -5,6 +5,7 @@ import { UpdateBanner } from "./UpdateBanner";
 import { SettingsButton } from "./SettingsDialog";
 import { useSettings } from "../state/settings";
 import { useT } from "../i18n";
+import logotype from "../assets/fotocull-logotyp.svg";
 import "./StartScreen.css";
 
 /**
@@ -22,7 +23,9 @@ export function StartScreen() {
         <SettingsButton />
       </div>
       <header className="start-screen__brand">
-        <h1 className="start-screen__title">fotocull</h1>
+        <h1 className="start-screen__title">
+          <img className="start-screen__logo" src={logotype} alt="fotocull" width={340} height={76} />
+        </h1>
         <p className="start-screen__tagline">{ts.tagline}</p>
       </header>
 

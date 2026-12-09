@@ -1,34 +1,46 @@
 /**
- * fotocull — design tokens.
- * "Focus Peaking" direction (A): dark instrument, green = the sharpness signal.
- * The product commits to a dark identity (photos glow, the eye doesn't tire
- * during long culling). Reskinning means swapping these variables.
+ * fotocull design tokens.
+ * Neutral graphite with a violet accent (the aperture logo). Backgrounds are
+ * pure greys so they don't tint the photos. Violet marks the brand, selection,
+ * focus and main actions; green means keep (accept, copied, ok); warm red
+ * means reject or a warning. The focus peaking overlay keeps its own camera
+ * green. Reskinning means swapping these variables.
  */
 :root {
-  /* --- color: darkroom & panels --- */
-  --fc-ground: #0e1512;
-  --fc-ground-2: #0b110e;
-  --fc-panel: #141c18;
-  --fc-panel-hi: #18221d;
-  --fc-line: #283329;
-  --fc-line-hi: #3a4a40;
+  /* --- color: background & panels (pure greys) --- */
+  --fc-ground: #111111;
+  --fc-ground-2: #0c0c0c;
+  --fc-panel: #181818;
+  --fc-panel-hi: #1f1f1f;
+  --fc-line: #2a2a2a;
+  --fc-line-hi: #3a3a3a;
 
   /* --- color: text --- */
-  --fc-text: #e4ebe5;
-  --fc-text-muted: #8ba394;
-  --fc-text-faint: #7a8f82;
+  --fc-text: #ededed;
+  --fc-text-muted: #a6a6a6;
+  --fc-text-faint: #8c8c8c;
 
-  /* --- color: accent (peaking / keep) --- */
-  --fc-green: #3ddc84;
-  --fc-green-dim: #2a8c5a;
-  --fc-green-ink: #052013;
+  /* --- color: accent (brand, selection, focus, main actions) --- */
+  --fc-accent: #9d8cff;
+  --fc-accent-dim: #605796;
+  --fc-accent-ink: #140b33;
+
+  /* --- color: keep (accept, copied, ok) --- */
+  --fc-keep: #3dd68c;
+  --fc-keep-dim: #2a8c5a;
+  --fc-keep-ink: #04210f;
 
   /* --- color: semantics --- */
-  --fc-reject: #e8804a; /* reject / warning (warm) */
-  --fc-reject-dim: #b85e32;
-  --fc-warn: #e8804a;
-  --fc-err: #e5534b;
-  --fc-ok: var(--fc-green);
+  --fc-reject: #ff6b5e; /* reject / warning (warm) */
+  --fc-reject-dim: #b85047;
+  --fc-warn: #ff6b5e;
+  --fc-err: #f04848;
+  --fc-ok: var(--fc-keep);
+
+  /* --- color: focus peaking (the overlay's camera green, see analysis.ts) --- */
+  --fc-peak: #3ddc84;
+  --fc-peak-dim: #2a8c5a;
+  --fc-peak-ink: #052013;
 
   /* --- typography --- */
   --fc-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -59,8 +71,10 @@
   --fc-r-pill: 999px;
 
   /* --- glows / shadows --- */
-  --fc-glow-green: 0 0 0 1px rgba(61, 220, 132, 0.35),
-    0 8px 22px -10px rgba(61, 220, 132, 0.65);
+  --fc-glow-accent: 0 0 0 1px rgba(157, 140, 255, 0.35),
+    0 8px 22px -10px rgba(157, 140, 255, 0.65);
+  --fc-glow-keep: 0 0 0 1px rgba(61, 214, 140, 0.35),
+    0 8px 22px -10px rgba(61, 214, 140, 0.65);
   --fc-shadow: 0 12px 30px -18px rgba(0, 0, 0, 0.8);
 
   /* --- animation timing --- */
@@ -84,10 +98,10 @@
   white-space: nowrap;
 }
 .fc-btn:hover {
-  border-color: var(--fc-green-dim);
+  border-color: var(--fc-accent-dim);
 }
 .fc-btn:focus-visible {
-  outline: 2px solid var(--fc-green);
+  outline: 2px solid var(--fc-accent);
   outline-offset: 2px;
 }
 .fc-btn:disabled {
@@ -95,18 +109,29 @@
   cursor: not-allowed;
 }
 
-/* Primary variant — green (Accept / positive action) */
+/* Primary variant: violet, the main action of a screen (scan, copy, save) */
 .fc-btn--primary {
-  background: var(--fc-green);
-  color: var(--fc-green-ink);
+  background: var(--fc-accent);
+  color: var(--fc-accent-ink);
   border-color: transparent;
 }
 .fc-btn--primary:not(:disabled):hover {
-  box-shadow: var(--fc-glow-green);
+  box-shadow: var(--fc-glow-accent);
   border-color: transparent;
 }
 
-/* Reject variant — amber outline */
+/* Keep variant: green, only for Accept */
+.fc-btn--keep {
+  background: var(--fc-keep);
+  color: var(--fc-keep-ink);
+  border-color: transparent;
+}
+.fc-btn--keep:not(:disabled):hover {
+  box-shadow: var(--fc-glow-keep);
+  border-color: transparent;
+}
+
+/* Reject variant: warm red outline */
 .fc-btn--reject {
   color: var(--fc-reject);
   border-color: color-mix(in srgb, var(--fc-reject) 45%, transparent);
@@ -134,8 +159,8 @@
   color: var(--fc-text-muted);
 }
 .fc-chip--raw {
-  background: rgba(61, 220, 132, 0.14);
-  color: var(--fc-green);
+  background: rgba(157, 140, 255, 0.14);
+  color: var(--fc-accent);
 }
 
 /* Label / tag (mono, uppercase) */
@@ -151,7 +176,7 @@
 .fc-readout {
   font-family: var(--fc-mono);
   font-size: var(--fc-fs-sm);
-  color: var(--fc-green);
+  color: var(--fc-accent);
   font-variant-numeric: tabular-nums;
 }
 
@@ -166,7 +191,7 @@
   color: var(--fc-text);
 }
 .fc-input:focus-visible {
-  outline: 2px solid var(--fc-green);
+  outline: 2px solid var(--fc-accent);
   outline-offset: 1px;
   border-color: transparent;
 }

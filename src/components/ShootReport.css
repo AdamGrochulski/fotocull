@@ -79,6 +79,6 @@
 }
 .report-ok {
   margin: 0;
-  color: var(--fc-green);
+  color: var(--fc-ok);
   font-size: var(--fc-fs-sm);
 }

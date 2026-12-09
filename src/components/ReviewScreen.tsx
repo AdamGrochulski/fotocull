@@ -493,7 +493,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
             >
               {tx.restore}
             </button>
-            <button className="fc-btn fc-btn--primary review-btn" onClick={accept} title={tx.keepTitle}>
+            <button className="fc-btn fc-btn--keep review-btn" onClick={accept} title={tx.keepTitle}>
               {tx.keep} →
             </button>
           </>
@@ -503,7 +503,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
           <>
             <span className="review-copied">{tx.copiedNoRaw}</span>
             <button
-              className={`fc-btn review-btn ${existing?.kind === "accept" ? "fc-btn--primary" : ""}`}
+              className={`fc-btn review-btn ${existing?.kind === "accept" ? "fc-btn--keep" : ""}`}
               onClick={() => toggleAddRaw([reviewIndex])}
               title={tx.addRawTitle}
             >
@@ -521,7 +521,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
               ← {t.common.reject}
             </button>
             <button
-              className="fc-btn fc-btn--primary review-btn"
+              className="fc-btn fc-btn--keep review-btn"
               onClick={accept}
               title={navArrows ? tx.acceptTitle : tx.acceptTitleArrows}
             >
@@ -1173,7 +1173,7 @@ function CompareCell({
         <button className="fc-btn fc-btn--reject" onClick={reject}>
           {t.common.reject}
         </button>
-        <button className="fc-btn fc-btn--primary" onClick={accept}>
+        <button className="fc-btn fc-btn--keep" onClick={accept}>
           {t.common.accept}
         </button>
       </div>

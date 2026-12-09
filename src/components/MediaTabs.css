@@ -45,9 +45,9 @@
   border-color: var(--fc-line-hi);
 }
 .media-tab.is-active {
-  color: var(--fc-green);
-  background: rgba(61, 220, 132, 0.1);
-  border-color: color-mix(in srgb, var(--fc-green) 40%, transparent);
+  color: var(--fc-accent);
+  background: rgba(157, 140, 255, 0.1);
+  border-color: color-mix(in srgb, var(--fc-accent) 40%, transparent);
 }
 .media-tab:disabled {
   opacity: 0.35;
@@ -66,8 +66,8 @@
   font-variant-numeric: tabular-nums;
 }
 .media-tab.is-active .media-tab__count {
-  background: rgba(61, 220, 132, 0.2);
-  color: var(--fc-green);
+  background: rgba(157, 140, 255, 0.2);
+  color: var(--fc-accent);
 }
 .media-tab__left {
   font-size: var(--fc-fs-xs);
