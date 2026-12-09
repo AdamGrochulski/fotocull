@@ -148,3 +148,19 @@ describe("category list", () => {
     expect(initials("Scena")).toBe("SC");
   });
 });
+
+describe("lectures on several days", () => {
+  it("puts each lecture on its own day, breaks on both", () => {
+    const two = lectureSlots(
+      {
+        a: { kind: "lecture", name: "A", start: "10:00", end: "11:00", date: "2026-12-05", order: 0 },
+        b: { kind: "lecture", name: "B", start: "10:00", end: "11:00", date: "2026-12-06", order: 1 },
+      },
+      "2026-12-05",
+    );
+    expect(autoCategory(parseLocal("2026-12-05T10:30:00"), two, "2026-12-05")).toBe("a");
+    expect(autoCategory(parseLocal("2026-12-06T10:30:00"), two, "2026-12-05")).toBe("b");
+    expect(autoCategory(parseLocal("2026-12-06T12:30:00"), two, "2026-12-05")).toBe("breaks");
+    expect(autoCategory(parseLocal("2026-12-07T10:30:00"), two, "2026-12-05")).toBeUndefined();
+  });
+});

@@ -67,7 +67,7 @@ import {
   type Label,
   type OrderedCategory,
 } from "../lib/labels";
-import { templateCategories, unusedFromOthers, type TemplateId } from "../lib/templates";
+import { agendaDay, templateCategories, unusedFromOthers, type TemplateId } from "../lib/templates";
 import { en as eventEn, pl as eventPl } from "../i18n/sections/event";
 import type { DirStatus, FolderRole } from "../types/fs";
 import { identityPath, type Photo } from "../types/photo";
@@ -1366,7 +1366,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const kept = Object.fromEntries(Object.entries(cur.categories).filter(([k]) => !drop.includes(k)));
     const added = templateCategories(id, orderCategories(kept), t.event.templates.categories, all);
     const removed = Object.fromEntries(drop.map((k) => [k, null]));
-    updateEvent({ event: { template: id }, categories: { ...removed, ...added } });
+    updateEvent({ event: { template: id, agenda: null }, categories: { ...removed, ...added } });
   }
 
   function deleteCategory(id: string) {
@@ -1421,10 +1421,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const categoryList = useMemo(() => orderCategories(categories), [categories]);
   const event = useMemo(() => ({ ...eventStored, categories }), [eventStored, categories]);
-  const slots = useMemo(() => lectureSlots(categories, eventStored.info.date), [categories, eventStored.info.date]);
+  // The agenda switched off: lectures stay as categories, by hand only.
+  const day = agendaDay(eventStored.info);
+  const slots = useMemo(() => lectureSlots(categories, day), [categories, day]);
   const autoLabels = useMemo(
-    () => photos.map((p) => autoCategory(correctedMs(p.meta, eventStored.clocks), slots, eventStored.info.date)),
-    [photos, eventStored.clocks, eventStored.info.date, slots],
+    () => photos.map((p) => autoCategory(correctedMs(p.meta, eventStored.clocks), slots, day)),
+    [photos, eventStored.clocks, day, slots],
   );
   const photoLabels = useMemo(
     () => photos.map((p, i) => effectiveLabels(p.hash ? labels[p.hash] : undefined, autoLabels[i], categories)),

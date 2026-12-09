@@ -71,6 +71,16 @@ export function usesAgenda(template: TemplateId | undefined): boolean {
   return template === undefined || template === "bigEvent";
 }
 
+/** Whether photos get lectures by time: as set, else as the kind has it. */
+export function agendaOn(info: { template?: TemplateId; agenda?: boolean }): boolean {
+  return info.agenda ?? usesAgenda(info.template);
+}
+
+/** The day lectures are matched on, or none while the agenda is off. */
+export function agendaDay(info: { template?: TemplateId; agenda?: boolean; date?: string }): string | undefined {
+  return agendaOn(info) ? info.date : undefined;
+}
+
 export function isTemplateId(v: unknown): v is TemplateId {
   return typeof v === "string" && (TEMPLATE_IDS as readonly string[]).includes(v);
 }

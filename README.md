@@ -18,8 +18,8 @@ of every shot; any folder of JPG, ARW or MP4 files works. English and Polish.
 
 <img src="assets/readme/grid.webp" alt="Grid of a shoot with bursts stacked" width="100%" />
 
-`G` switches to a grid. Bursts are stacked, and everything you do applies to
-the whole selection.
+`G` switches to a grid, split into blocks by time. Bursts are stacked, and
+everything you do applies to the whole selection.
 
 ### Pick the sharpest frame
 
@@ -38,7 +38,9 @@ Focus peaking (`P`), a histogram (`H`) and clipped highlights and shadows
 
 <img src="assets/readme/export.webp" alt="Export of three categories into web and full size folders" width="100%" />
 
-Paste the agenda and photos fall into talks by the time they were taken.
+Pick the kind of event (a conference, a meetup, a party, a trip) and it comes
+with its categories. Paste the agenda as it is on the event's page, even over
+two days, and photos fall into talks by the time they were taken.
 `Shift+1`-`9` adds a category by hand, and faces are counted to suggest group
 photos. *Export* writes `web/` and `full/` folders per category, numbered in
 order, ready to send.

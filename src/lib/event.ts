@@ -15,6 +15,8 @@ export interface Category {
   title?: string;
   start?: string;
   end?: string;
+  /** Lectures of an agenda of several days: their day (`YYYY-MM-DD`). */
+  date?: string;
   /** Position in the list; the first nine get Shift+1-9. */
   order: number;
   /** `{name}` in export file names, when not the default (`naming.ts`). */
@@ -40,6 +42,9 @@ export interface EventInfo {
   /** The kind of event picked (its categories were added then). Unset: an
    * event from before 1.5.1, with partners, group and breaks built in. */
   template?: TemplateId;
+  /** Photos get lectures by time. Unset: as the kind of event has it
+   * (`agendaOn`). */
+  agenda?: boolean;
   /** Export settings, read through `exportSettings` (`naming.ts`). */
   exportPattern?: string;
   exportAscii?: boolean;

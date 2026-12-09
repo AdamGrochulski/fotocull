@@ -51,11 +51,6 @@
   cursor: pointer;
   transition: border-color var(--fc-t), background var(--fc-t), color var(--fc-t);
 }
-.ev-template__cats {
-  margin-top: auto;
-  padding-top: 0.4em;
-  color: var(--fc-text-faint);
-}
 .ev-template strong {
   font-size: var(--fc-fs-sm);
   color: var(--fc-text);
@@ -329,4 +324,36 @@ ul.ev-notes {
   font-size: var(--fc-fs-xs);
   white-space: pre-wrap;
   user-select: text;
+}
+
+/* The agenda switch under the kinds of event. */
+.ev-agenda-row {
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s3);
+  min-height: 32px;
+}
+.ev-agenda-row .settings__choice {
+  margin: 0;
+}
+.fc-btn.ev-small {
+  padding: 0.3em 0.8em;
+  font-size: var(--fc-fs-xs);
+  font-weight: 500;
+}
+.ev-table .ev-day td {
+  padding-top: 0.9em;
+  color: var(--fc-text-muted);
+  font-size: var(--fc-fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ev-tag {
+  padding: 0.1em 0.5em;
+  border: 1px solid var(--fc-accent-dim);
+  border-radius: var(--fc-r-pill);
+  color: var(--fc-accent);
+  font-size: var(--fc-fs-xs);
 }
