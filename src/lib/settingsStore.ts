@@ -6,6 +6,10 @@ export type Language = "auto" | "en" | "pl";
 /** Arrow keys decide (accept/reject, Tinder style) or only move. */
 export type ArrowKeys = "decide" | "navigate";
 
+/** Minutes without a photo that start a new block in the grid; 0 is off. */
+export const GRID_BLOCK_GAPS = [0, 15, 30, 60, 120, 240] as const;
+export type GridBlockGap = (typeof GRID_BLOCK_GAPS)[number];
+
 export interface ViewPrefs {
   /** Grid stacks bursts into one cell. */
   gridStack: boolean;
@@ -15,6 +19,8 @@ export interface ViewPrefs {
   compareSync: boolean;
   /** Histogram panel over the photo. */
   histogram: boolean;
+  /** The grid splits the shoot into blocks at gaps this long (minutes). */
+  gridBlocks: GridBlockGap;
 }
 
 export interface Settings {
@@ -47,7 +53,7 @@ export const DEFAULT_SETTINGS: Settings = {
   groupFaces: 8,
   recentSources: [],
   recentDests: [],
-  view: { gridStack: true, zoomLock: false, compareSync: true, histogram: false },
+  view: { gridStack: true, zoomLock: false, compareSync: true, histogram: false, gridBlocks: 60 },
 };
 
 export const RECENT_MAX = 5;
@@ -97,6 +103,7 @@ export function normalizeSettings(raw: unknown): Settings {
       zoomLock: bool(v.zoomLock, d.view.zoomLock),
       compareSync: bool(v.compareSync, d.view.compareSync),
       histogram: bool(v.histogram, d.view.histogram),
+      gridBlocks: pick(v.gridBlocks, GRID_BLOCK_GAPS, d.view.gridBlocks),
     },
   };
 }

@@ -19,7 +19,10 @@ import { openEventDialog } from "../state/eventDialog";
 import { useExportJob } from "../state/exportJob";
 import { faceCount, stopCountingFaces, useFaceJob } from "../state/faces";
 import { openInEditor } from "../lib/editor";
-import type { Label, OrderedCategory } from "../lib/labels";
+import { correctedMs, type Label, type OrderedCategory } from "../lib/labels";
+import { blockLabel, layoutGrid, moveRows, rowAt, timeBlocks, type Block } from "../lib/blocks";
+import { GRID_BLOCK_GAPS, type GridBlockGap } from "../lib/settingsStore";
+import { useLang } from "../i18n";
 import { useSettings } from "../state/settings";
 import { assetUrl, previewMissing, requestPreviews, usePreview } from "../lib/previews";
 import { VERY_SLOW_SHUTTER_S, shutterLabel } from "../lib/report";
@@ -55,6 +58,8 @@ const IMAGE_RATIO = 0.72;
 const CAPTION = 24;
 /** Rows rendered above and below the viewport. */
 const OVERSCAN = 2;
+/** A block's header row. */
+const HEAD_H = 40;
 
 /** Photos of one category, without any, all ("any"), or suggested for the
  * group by their faces. */
@@ -101,6 +106,8 @@ export function GridView() {
     draftFor,
     photoLabels,
     categoryList,
+    event,
+    labelWithName,
     toggleLabelKey,
     resetLabels,
     groupSuggested,
@@ -185,6 +192,23 @@ export function GridView() {
     items.forEach((it, pos) => m.set(it.index, pos));
     return m;
   }, [items]);
+  // Blocks of the shoot by time, over every photo (so they don't move with
+  // the filters); the grid shows those with something in them.
+  const blockGap = settings.view.gridBlocks;
+  const times = useMemo(() => photos.map((p) => correctedMs(p.meta, event.clocks)), [photos, event.clocks]);
+  const blocking = useMemo(() => (blockGap > 0 ? timeBlocks(times, blockGap) : null), [times, blockGap]);
+  /** Photos of each block among the cells (a collapsed burst counts whole). */
+  const blockPhotos = useMemo(() => {
+    const m = new Map<number, number[]>();
+    if (!blocking) return m;
+    for (const it of items) {
+      const b = blocking.of[it.index];
+      const list = m.get(b) ?? [];
+      list.push(...(it.stack ?? [it.index]));
+      m.set(b, list);
+    }
+    return m;
+  }, [items, blocking]);
 
   // Keep the focus on a visible cell when filters or stacks change.
   useEffect(() => {
@@ -213,14 +237,28 @@ export function GridView() {
   const tileW = box.w > 0 ? (box.w - GAP * (cols - 1)) / cols : TARGET_TILE;
   const imageH = Math.round(tileW * IMAGE_RATIO);
   const rowH = imageH + CAPTION + GAP;
-  const rows = Math.ceil(items.length / cols);
-  const firstRow = Math.max(0, Math.floor(scrollTop / rowH) - OVERSCAN);
-  const lastRow = Math.min(rows - 1, Math.ceil((scrollTop + box.h) / rowH) + OVERSCAN);
-  const visible = items.slice(firstRow * cols, (lastRow + 1) * cols);
+  const layout = useMemo(
+    () =>
+      layoutGrid(items.length, cols, rowH, HEAD_H, blocking ? (pos) => blocking.of[items[pos].index] : () => undefined),
+    [items, cols, rowH, blocking],
+  );
+  const firstRow = Math.max(0, rowAt(layout.rows, scrollTop, rowH, HEAD_H) - OVERSCAN);
+  const lastRow = Math.min(layout.rows.length - 1, rowAt(layout.rows, scrollTop + box.h, rowH, HEAD_H) + OVERSCAN);
+  const shownRows = layout.rows.slice(firstRow, lastRow + 1);
+  const visible = shownRows.flatMap((r) =>
+    "head" in r ? [] : items.slice(r.from, r.to).map((it, k) => ({ it, pos: r.from + k, row: r })),
+  );
+  /** Top of the row a cell is in, or of its block's header when it opens the block. */
+  const rowTop = (pos: number) => {
+    const r = layout.rowOf[pos];
+    if (r === undefined) return 0;
+    const above = layout.rows[r - 1];
+    return above && "head" in above ? above.top : layout.rows[r].top;
+  };
 
   // Previews for what's on screen jump the background queue.
   useEffect(() => {
-    const reqs = visible.flatMap(({ index }) => {
+    const reqs = visible.flatMap(({ it: { index } }) => {
       const p = photos[index];
       return p?.hash && p.jpgPath ? [{ hash: p.hash, path: p.jpgPath }] : [];
     });
@@ -237,19 +275,21 @@ export function GridView() {
     const el = scrollRef.current;
     const pos = position.get(focus);
     if (!el || pos === undefined) return;
-    const top = Math.floor(pos / cols) * rowH;
+    const top = rowTop(pos);
+    const bottom = layout.rows[layout.rowOf[pos]].top + rowH;
     if (top < el.scrollTop) el.scrollTop = top;
-    else if (top + rowH > el.scrollTop + el.clientHeight) {
-      el.scrollTop = top + rowH - el.clientHeight;
+    else if (bottom > el.scrollTop + el.clientHeight) {
+      el.scrollTop = bottom - el.clientHeight;
     }
-  }, [focus, position, cols, rowH]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, position, layout, rowH]);
 
   // Start with the photo the single view was on in sight.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const pos = position.get(focus);
     if (el && pos !== undefined && box.h > 0) {
-      el.scrollTop = Math.max(0, Math.floor(pos / cols) * rowH - box.h / 3);
+      el.scrollTop = Math.max(0, rowTop(pos) - box.h / 3);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [box.h > 0]);
@@ -328,7 +368,13 @@ export function GridView() {
     scrollToFocus.current = true;
     select(next.index, e.shiftKey ? "range" : "only");
   };
-  const page = cols * Math.max(1, Math.floor(box.h / rowH));
+  const page = Math.max(1, Math.floor(box.h / rowH));
+  const moveRow = (steps: number) => (e: KeyboardEvent) => {
+    const next = items[moveRows(layout, pos, steps)];
+    if (!next) return false;
+    scrollToFocus.current = true;
+    select(next.index, e.shiftKey ? "range" : "only");
+  };
   // Moving may auto-repeat; verdicts may not (a held key would sweep).
   // Ctrl+C is the system's (copy), not compare.
   const keymap: Binding[] = [
@@ -391,10 +437,10 @@ export function GridView() {
     hintOnly(tg.keys.single, ["G"]),
     { keys: ["ArrowRight"], run: move(1), repeat: true },
     { keys: ["ArrowLeft"], run: move(-1), repeat: true },
-    { keys: ["ArrowDown"], run: move(cols), repeat: true },
-    { keys: ["ArrowUp"], run: move(-cols), repeat: true },
-    { keys: ["PageDown"], run: move(page), repeat: true },
-    { keys: ["PageUp"], run: move(-page), repeat: true },
+    { keys: ["ArrowDown"], run: moveRow(1), repeat: true },
+    { keys: ["ArrowUp"], run: moveRow(-1), repeat: true },
+    { keys: ["PageDown"], run: moveRow(page), repeat: true },
+    { keys: ["PageUp"], run: moveRow(-page), repeat: true },
     { keys: ["Home"], run: move(-pos), repeat: true },
     { keys: ["End"], run: move(items.length), repeat: true },
   ];
@@ -509,6 +555,23 @@ export function GridView() {
           <input type="checkbox" checked={stack} onChange={(e) => setStack(e.currentTarget.checked)} />
           <span>{tg.top.stack}</span>
         </label>
+        <label className="grid-blocks" title={tg.blocks.title}>
+          <span>{tg.blocks.label}</span>
+          <select
+            className="grid-category"
+            value={blockGap}
+            onChange={(e) => {
+              updateView({ gridBlocks: Number(e.currentTarget.value) as GridBlockGap });
+              e.currentTarget.blur();
+            }}
+          >
+            {GRID_BLOCK_GAPS.map((g) => (
+              <option key={g} value={g}>
+                {tg.blocks.gap(g)}
+              </option>
+            ))}
+          </select>
+        </label>
         <span className="grid-top__right">
           <EventButton />
           <SettingsButton />
@@ -606,13 +669,31 @@ export function GridView() {
           <div
             className="grid-canvas"
             style={{
-              height: rows * rowH - GAP + 2 * PAD.y,
+              height: layout.height - GAP + 2 * PAD.y,
               marginLeft: PAD.left,
               width: Math.max(0, box.w),
             }}
           >
-            {visible.map((it, k) => {
-              const pos = firstRow * cols + k;
+            {blocking &&
+              shownRows.map((r) =>
+                "head" in r ? (
+                  <BlockHeader
+                    key={`b${r.head}`}
+                    block={blocking.blocks[r.head]}
+                    photos={blockPhotos.get(r.head) ?? []}
+                    top={PAD.y + r.top}
+                    onSelect={(indices) => {
+                      const heads = items.filter((it) => (it.stack ?? [it.index]).some((i) => indices.includes(i)));
+                      if (!heads.length) return;
+                      setFocus(heads[0].index);
+                      anchor.current = heads[0].index;
+                      setSelected(new Set(heads.map((it) => it.index)));
+                    }}
+                    onName={labelWithName}
+                  />
+                ) : null,
+              )}
+            {visible.map(({ it, pos, row }) => {
               return (
                 <GridTile
                   key={it.index}
@@ -632,8 +713,8 @@ export function GridView() {
                   stackDecisions={it.stack?.map((i) => decisions[i])}
                   focused={it.index === focus}
                   selected={selected.has(it.index)}
-                  left={(pos % cols) * (tileW + GAP)}
-                  top={PAD.y + Math.floor(pos / cols) * rowH}
+                  left={(pos - row.from) * (tileW + GAP)}
+                  top={PAD.y + row.top}
                   width={tileW}
                   imageH={imageH}
                   onPick={(e) =>
@@ -653,6 +734,70 @@ export function GridView() {
         lead={<span className="grid-keys__sel">{tg.top.selected(selCount)}</span>}
         bindings={keymap}
       />
+    </div>
+  );
+}
+
+/** Above each block: when it was, how many photos, and quick ways to select
+ * them or put them all in a category. */
+function BlockHeader({
+  block,
+  photos,
+  top,
+  onSelect,
+  onName,
+}: {
+  block: Block;
+  /** The block's photos among the cells shown. */
+  photos: number[];
+  top: number;
+  onSelect: (indices: number[]) => void;
+  onName: (indices: number[], name: string) => void;
+}) {
+  const tb = useT().grid.blocks;
+  const lang = useLang();
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  function apply() {
+    if (name.trim()) onName(photos, name);
+    setNaming(false);
+    setName("");
+  }
+  return (
+    <div className="grid-block" style={{ top, height: HEAD_H - 8 }}>
+      <button className="grid-block__when" onClick={() => onSelect(photos)} title={tb.selectTitle}>
+        {blockLabel(block, lang) ?? tb.noTime}
+      </button>
+      <span className="grid-block__count">{tb.photos(photos.length)}</span>
+      {naming ? (
+        <span className="grid-block__name">
+          <input
+            className="ev-input"
+            autoFocus
+            value={name}
+            placeholder={tb.namePlaceholder}
+            onChange={(e) => setName(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") apply();
+              else if (e.key === "Escape") setNaming(false);
+            }}
+            onBlur={() => !name.trim() && setNaming(false)}
+          />
+          <button className="fc-btn" onMouseDown={(e) => e.preventDefault()} onClick={apply} disabled={!name.trim()}>
+            {tb.apply}
+          </button>
+        </span>
+      ) : (
+        <span className="grid-block__tools">
+          <button className="fc-btn" onClick={() => onSelect(photos)} title={tb.selectTitle}>
+            {tb.select}
+          </button>
+          <button className="fc-btn" onClick={() => setNaming(true)} title={tb.nameTitle}>
+            {tb.name}
+          </button>
+        </span>
+      )}
     </div>
   );
 }

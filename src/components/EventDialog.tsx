@@ -3,7 +3,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useAppState } from "../state/appStore";
 import { closeEventDialog, openEventDialog, useEventDialog, type EventSection } from "../state/eventDialog";
-import { addCategories, cameraKey, missingBuiltins, renumber, strip, type OrderedCategory } from "../lib/labels";
+import {
+  addCategories,
+  cameraKey,
+  missingBuiltins,
+  newCategoryId,
+  renumber,
+  strip,
+  type OrderedCategory,
+} from "../lib/labels";
 import { archiveMeta, exportCategories, planExport, type ArchivePhoto, type ExportReport } from "../lib/export";
 import { newJobId } from "../lib/jobs";
 import {
@@ -39,15 +47,6 @@ export function EventButton() {
       {t.button}
     </button>
   );
-}
-
-/** A new id for a category: random, so renaming never loses its labels. */
-export function newCategoryId(prefix: string): string {
-  const rand =
-    typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID().slice(0, 8)
-      : Math.random().toString(36).slice(2, 10);
-  return `${prefix}-${rand}`;
 }
 
 const TABS = ["categories", "agenda", "clocks", "export", "report"] as const satisfies readonly EventSection[];

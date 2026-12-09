@@ -53,11 +53,13 @@ import {
   type LabelOverrides,
 } from "../lib/event";
 import {
+  addCategories,
   autoCategory,
   correctedMs,
   effectiveLabels,
   lectureSlots,
   missingBuiltins,
+  newCategoryId,
   orderCategories,
   resetAutoPatch,
   togglePatch,
@@ -297,6 +299,9 @@ interface AppState {
   pickTemplate: (id: TemplateId) => void;
   /** Delete a category (its labels stay stored but count for nothing). */
   deleteCategory: (id: string) => void;
+  /** Put these photos in the category called `name`, made first if there is
+   * none (an own one). */
+  labelWithName: (indices: number[], name: string) => void;
   /** Labels set or taken off by hand, per photo hash. */
   labels: Record<string, LabelOverrides>;
   /** Each photo's labels (by hand and by time), aligned to `photos`. */
@@ -1379,6 +1384,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }
 
+  function labelWithName(all: number[], typed: string) {
+    const name = typed.trim();
+    if (!name) return;
+    const key = name.toLocaleLowerCase();
+    let id = categoryList.find((c) => c.name.trim().toLocaleLowerCase() === key)?.id;
+    if (!id) {
+      id = newCategoryId("c");
+      updateEvent({ categories: addCategories(categoryList, [{ id, category: { kind: "custom", name, order: 0 } }]) });
+    }
+    const has = (i: number) => photoLabels[i]?.some((l) => l.id === id) ?? false;
+    const target = id;
+    labelPhotos(all.filter((i) => photos[i]?.hash && !has(i)).map((index) => ({ index, patch: { [target]: true } })));
+  }
+
   /** Label changes for photos, undoable like decisions. The built-in
    * categories are saved with the first label, named in this language. */
   function labelPhotos(patches: { index: number; patch: LabelPatch }[]) {
@@ -1696,6 +1715,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     updateEvent,
     pickTemplate,
     deleteCategory,
+    labelWithName,
     labels,
     photoLabels,
     autoLabels,

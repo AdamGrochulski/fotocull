@@ -291,3 +291,56 @@
   font: inherit;
   cursor: pointer;
 }
+
+/* Blocks of the shoot by time: the setting in the top bar, a header row over each. */
+.grid-blocks {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fc-s2);
+  font-size: var(--fc-fs-xs);
+  color: var(--fc-text-muted);
+}
+.grid-block {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s3);
+  padding-top: 6px;
+  border-top: 1px solid var(--fc-line);
+}
+.grid-block__when {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fc-text);
+  font-family: var(--fc-sans);
+  font-size: var(--fc-fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.grid-block__when:hover {
+  color: var(--fc-accent);
+}
+.grid-block__count {
+  font-family: var(--fc-mono);
+  font-size: var(--fc-fs-xs);
+  color: var(--fc-text-faint);
+}
+.grid-block__tools,
+.grid-block__name {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fc-s2);
+}
+.grid-block .fc-btn {
+  padding: 0.2em 0.7em;
+  font-size: var(--fc-fs-xs);
+}
+.grid-block__name .ev-input {
+  width: 16rem;
+  padding: 0.25em 0.6em;
+  font-size: var(--fc-fs-xs);
+}

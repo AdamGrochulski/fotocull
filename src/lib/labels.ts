@@ -71,6 +71,15 @@ export function strip(c: OrderedCategory): Category {
   return rest;
 }
 
+/** A new id for a category: random, so renaming never loses its labels. */
+export function newCategoryId(prefix: string): string {
+  const rand =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  return `${prefix}-${rand}`;
+}
+
 /** Where a new category goes: an own one after the other own ones (before the
  * lectures), a lecture among the lectures by its start, breaks last. */
 export function insertAt(list: OrderedCategory[], c: Category): number {
