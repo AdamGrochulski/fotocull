@@ -243,3 +243,44 @@
   justify-content: flex-end;
   gap: var(--fc-s2);
 }
+
+/* Face count and the "Group?" suggestion, beside the categories. */
+.face-count {
+  color: var(--fc-text-muted);
+  font-size: var(--fc-fs-xs);
+  white-space: nowrap;
+  cursor: help;
+}
+
+.face-suggest {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.08em 0.15em 0.08em 0.6em;
+  border: 1px dashed var(--fc-accent);
+  border-radius: var(--fc-r-pill);
+  color: var(--fc-accent);
+  font-size: var(--fc-fs-xs);
+  white-space: nowrap;
+}
+
+.face-suggest__btn {
+  padding: 0.05em 0.6em;
+  border: 1px solid var(--fc-line-hi);
+  border-radius: var(--fc-r-pill);
+  background: var(--fc-panel-hi);
+  color: var(--fc-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.face-suggest__btn:hover {
+  border-color: var(--fc-accent);
+}
+
+/* A suggested group photo in the grid: a dashed accent mark. */
+.grid-badge.is-suggested {
+  border-style: dashed;
+  border-color: var(--fc-accent);
+  color: var(--fc-accent);
+}

@@ -190,12 +190,13 @@ export function effectiveLabels(
 }
 
 /** The change that turns category `id` on or off for a photo. Off by hand is
- * remembered for a lecture or break (so the clock doesn't put it back);
- * other categories simply drop their entry. */
+ * remembered for a lecture or break (so the clock doesn't put it back) and
+ * for the group (so the face count doesn't suggest it again); other
+ * categories simply drop their entry. */
 export function togglePatch(on: boolean, id: string, cats: Record<string, Category>): Record<string, boolean | null> {
   if (on) return { [id]: true };
   const kind = cats[id]?.kind;
-  return { [id]: kind && SLOT_KINDS.has(kind) ? false : null };
+  return { [id]: kind && (SLOT_KINDS.has(kind) || kind === "group") ? false : null };
 }
 
 /** The change that gives a photo's lecture or break back to the clock. */

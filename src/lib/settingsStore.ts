@@ -27,6 +27,10 @@ export interface Settings {
   arrowKeys: ArrowKeys;
   /** Moving on within a burst carries the name and ARW choice over as a draft. */
   carryInBurst: boolean;
+  /** Count faces on the previews in the background. */
+  detectFaces: boolean;
+  /** Photos with at least this many faces get the "Group" suggestion. */
+  groupFaces: number;
   recentSources: string[];
   recentDests: string[];
   view: ViewPrefs;
@@ -39,6 +43,8 @@ export const DEFAULT_SETTINGS: Settings = {
   burstGapSec: 2,
   arrowKeys: "decide",
   carryInBurst: true,
+  detectFaces: true,
+  groupFaces: 8,
   recentSources: [],
   recentDests: [],
   view: { gridStack: true, zoomLock: false, compareSync: true, histogram: false },
@@ -47,6 +53,8 @@ export const DEFAULT_SETTINGS: Settings = {
 export const RECENT_MAX = 5;
 export const BURST_GAP_MIN = 0.5;
 export const BURST_GAP_MAX = 10;
+export const GROUP_FACES_MIN = 2;
+export const GROUP_FACES_MAX = 99;
 
 export const SETTINGS_FILE = "settings.json";
 export const SETTINGS_KEY = "settings";
@@ -72,6 +80,7 @@ export function normalizeSettings(raw: unknown): Settings {
   const v: Raw = r.view && typeof r.view === "object" ? (r.view as Raw) : {};
   const d = DEFAULT_SETTINGS;
   const gap = typeof r.burstGapSec === "number" && Number.isFinite(r.burstGapSec) ? r.burstGapSec : d.burstGapSec;
+  const faces = typeof r.groupFaces === "number" && Number.isFinite(r.groupFaces) ? Math.round(r.groupFaces) : d.groupFaces;
   return {
     version: 1,
     language: pick(r.language, ["auto", "en", "pl"] as const, d.language),
@@ -79,6 +88,8 @@ export function normalizeSettings(raw: unknown): Settings {
     burstGapSec: Math.min(BURST_GAP_MAX, Math.max(BURST_GAP_MIN, gap)),
     arrowKeys: pick(r.arrowKeys, ["decide", "navigate"] as const, d.arrowKeys),
     carryInBurst: bool(r.carryInBurst, d.carryInBurst),
+    detectFaces: bool(r.detectFaces, d.detectFaces),
+    groupFaces: Math.min(GROUP_FACES_MAX, Math.max(GROUP_FACES_MIN, faces)),
     recentSources: paths(r.recentSources),
     recentDests: paths(r.recentDests),
     view: {

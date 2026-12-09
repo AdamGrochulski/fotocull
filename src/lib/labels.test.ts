@@ -105,7 +105,9 @@ describe("effective labels", () => {
 describe("toggling", () => {
   it("remembers a lecture taken off, drops other entries", () => {
     expect(togglePatch(true, "group", cats)).toEqual({ group: true });
-    expect(togglePatch(false, "group", cats)).toEqual({ group: null });
+    // Off by hand is remembered for the group too: no face-count suggestion again.
+    expect(togglePatch(false, "group", cats)).toEqual({ group: false });
+    expect(togglePatch(false, "partners", cats)).toEqual({ partners: null });
     expect(togglePatch(false, "kow", cats)).toEqual({ kow: false });
     expect(togglePatch(false, "breaks", cats)).toEqual({ breaks: false });
   });

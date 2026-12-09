@@ -19,6 +19,7 @@ import {
   type Pixels,
 } from "../lib/analysis";
 import { useT } from "../i18n";
+import type { FaceBox } from "../lib/faces";
 import "./PhotoViewer.css";
 
 interface PhotoViewerProps {
@@ -47,6 +48,8 @@ interface PhotoViewerProps {
   showHistogram?: boolean;
   /** Shows a histogram toggle in the toolbar when given. */
   onToggleHistogram?: () => void;
+  /** Face boxes to outline (shares of the upright picture). */
+  faceBoxes?: FaceBox[];
 }
 
 /** Imperative controls, driven by the review screen's keyboard shortcuts. */
@@ -88,6 +91,8 @@ const locked: SharedView = { scale: 0, cx: 0.5, cy: 0.5 };
 /** Overlays left on in the single view, for this run only: the app always
  * starts photo first. */
 const keptTools = { peaking: false, clipping: false };
+/** Face boxes: the accent, so they don't read as peaking (green) or clipping. */
+const FACE_STROKE = "#9d8cff";
 
 /** Synced viewers (compare): each group's members get every user move. */
 const syncGroups = new Map<string, Set<(v: SharedView, from: symbol) => void>>();
@@ -120,6 +125,7 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
       keepTools,
       showHistogram,
       onToggleHistogram,
+      faceBoxes,
     },
     ref,
   ) {
@@ -150,6 +156,8 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
   const clippingRef = useRef(clipping);
   const showHistogramRef = useRef(!!showHistogram);
   showHistogramRef.current = !!showHistogram;
+  const facesRef = useRef(faceBoxes);
+  facesRef.current = faceBoxes;
   const previewSrcRef = useRef(previewSrc);
   previewSrcRef.current = previewSrc;
   const orientationRef = useRef(orientation);
@@ -215,8 +223,19 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
       ctx.drawImage(overlay, 0, 0, w, h);
     }
     if (missing || (showHistogramRef.current && key && !peekHistogram(key))) analyzeSoon();
+
+    const faces = facesRef.current;
+    if (faces?.length) {
+      ctx.lineWidth = 2 / scale;
+      ctx.strokeStyle = FACE_STROKE;
+      for (const [x, y, bw, bh] of faces) ctx.strokeRect(x * w, y * h, bw * w, bh * h);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orientation]);
+
+  useEffect(() => {
+    draw();
+  }, [faceBoxes, draw]);
 
   /** The preview's pixels, upright, at most SAMPLE_MAX_SIDE on the long side. */
   function samplePreview(): Pixels | null {

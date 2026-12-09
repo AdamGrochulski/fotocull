@@ -17,6 +17,7 @@ import { EventButton } from "./EventDialog";
 import { CategoryPicker, LabelBadges } from "./Labels";
 import { openEventDialog } from "../state/eventDialog";
 import { useExportJob } from "../state/exportJob";
+import { faceCount, stopCountingFaces, useFaceJob } from "../state/faces";
 import { openInEditor } from "../lib/editor";
 import type { Label, OrderedCategory } from "../lib/labels";
 import { useSettings } from "../state/settings";
@@ -54,8 +55,9 @@ const CAPTION = 24;
 /** Rows rendered above and below the viewport. */
 const OVERSCAN = 2;
 
-/** Photos of one category, without any, or all ("any"). */
-type CategoryFilter = "any" | "none" | { id: string };
+/** Photos of one category, without any, all ("any"), or suggested for the
+ * group by their faces. */
+type CategoryFilter = "any" | "none" | "suggested" | { id: string };
 
 /** The filters survive the review screen remounting, not a restart. */
 const prefs: { filter: Filter; category: CategoryFilter } = { filter: "all", category: "any" };
@@ -100,7 +102,11 @@ export function GridView() {
     categoryList,
     toggleLabelKey,
     resetLabels,
+    groupSuggested,
+    acceptGroup,
+    dismissGroup,
   } = useAppState();
+  const faceJob = useFaceJob();
   const te = t.event;
 
   const [filter, setFilter] = useState<Filter>(prefs.filter);
@@ -163,10 +169,16 @@ export function GridView() {
       const list = photoLabels[i] ?? [];
       if (category === "any") return true;
       if (category === "none") return list.length === 0;
+      if (category === "suggested") return groupSuggested[i];
       return list.some((l) => l.id === category.id);
     };
     return buildItems(groups, decisions, statuses, filter, stack, expanded, inCategory, category !== "any");
-  }, [groups, decisions, statuses, filter, stack, expanded, category, photoLabels]);
+  }, [groups, decisions, statuses, filter, stack, expanded, category, photoLabels, groupSuggested]);
+  const suggestedCount = useMemo(() => groupSuggested.filter(Boolean).length, [groupSuggested]);
+  // Once every suggestion is answered, back to any category.
+  useEffect(() => {
+    if (category === "suggested" && suggestedCount === 0) setCategory("any");
+  }, [category, suggestedCount]);
   const position = useMemo(() => {
     const m = new Map<number, number>();
     items.forEach((it, pos) => m.set(it.index, pos));
@@ -337,6 +349,16 @@ export function GridView() {
     { keys: ["K"], run: () => (selCount ? setPicker(true) : false), hint: { label: te.keys.pick, more: true } },
     { keys: ["E"], run: () => openEventDialog(), hint: { label: te.keys.event, more: true } },
     { keys: ["O"], run: () => void openInEditor(targets().map((i) => photos[i]?.hash), t.review.editor), hint: { label: t.review.editor.key, more: true } },
+    {
+      keys: ["Y"],
+      run: (e) => {
+        const sel = targets().filter((i) => groupSuggested[i]);
+        if (!sel.length) return false;
+        (e.shiftKey ? dismissGroup : acceptGroup)(sel);
+      },
+      hint: { label: te.faces.keyAccept, more: true },
+    },
+    hintOnly(te.faces.keyDismiss, ["Shift+Y"]),
     { keys: ["U", "Backspace", "Mod+Z"], run: undoHere, hint: { label: tg.keys.undo, keys: ["U"] } },
     {
       keys: ["C"],
@@ -383,6 +405,7 @@ export function GridView() {
   const rejected = decisions.filter((d, i) => d?.kind === "reject" && inReview(i)).length;
   const left = reviewTotal - accepted - rejected;
   const selCount = targets().length;
+  const suggestedSel = targets().filter((i) => groupSuggested[i]).length;
   const chip = (f: "copied" | "rejectedEarlier" | "noRaw") =>
     counts[f] > 0 && (
       <button
@@ -428,7 +451,7 @@ export function GridView() {
           value={typeof category === "object" ? category.id : category}
           onChange={(e) => {
             const v = e.currentTarget.value;
-            setCategory(v === "any" || v === "none" ? v : { id: v });
+            setCategory(v === "any" || v === "none" || v === "suggested" ? v : { id: v });
             e.currentTarget.blur();
           }}
         >
@@ -436,6 +459,11 @@ export function GridView() {
           <option value="none">
             {te.filter.none} ({categoryCounts.none})
           </option>
+          {suggestedCount > 0 && (
+            <option value="suggested">
+              {te.faces.filter} ({suggestedCount})
+            </option>
+          )}
           {categoryList.map((c) => (
             <option key={c.id} value={c.id}>
               {c.key ? `${c.key}. ` : ""}
@@ -452,6 +480,26 @@ export function GridView() {
           <button className="fc-btn" onClick={() => toggleAddRaw(targets())} disabled={selCount === 0}>
             {tg.top.addRaw(selCount)}
           </button>
+        )}
+        {category === "suggested" && (
+          <>
+            <button
+              className="fc-btn"
+              onClick={() => acceptGroup(targets())}
+              disabled={suggestedSel === 0}
+              title={te.faces.acceptTitle}
+            >
+              {te.faces.acceptMany(suggestedSel)}
+            </button>
+            <button
+              className="fc-btn"
+              onClick={() => dismissGroup(targets())}
+              disabled={suggestedSel === 0}
+              title={te.faces.dismissTitle}
+            >
+              {te.faces.dismissMany(suggestedSel)}
+            </button>
+          </>
         )}
         <label
           className="review-toggle grid-stack-toggle"
@@ -489,6 +537,11 @@ export function GridView() {
           >
             {t.review.editor.button}
           </button>
+          {faceJob.kind === "running" && faceJob.total > 0 && (
+            <button className="grid-export-job" onClick={stopCountingFaces} title={te.faces.jobTitle}>
+              <JobProgress key={faceJob.jobId} compact label={te.faces.job} done={faceJob.done} total={faceJob.total} />
+            </button>
+          )}
           {exportJob.kind === "running" && (
             <button className="grid-export-job" onClick={() => openEventDialog("export")} title={t.event.export.progress}>
               <JobProgress
@@ -569,6 +622,11 @@ export function GridView() {
                   attrs={shownAttrs(it.index)}
                   status={statuses[it.index]}
                   labels={it.stack ? stackLabels(it.stack, photoLabels) : (photoLabels[it.index] ?? [])}
+                  suggested={
+                    (it.stack ?? [it.index]).some((i) => groupSuggested[i])
+                      ? Math.max(...(it.stack ?? [it.index]).map((i) => faceCount(photos[i]?.hash) ?? 0))
+                      : undefined
+                  }
                   categories={categoryById}
                   stackDecisions={it.stack?.map((i) => decisions[i])}
                   focused={it.index === focus}
@@ -658,6 +716,8 @@ interface TileProps {
   status?: Status;
   labels: Label[];
   categories: Map<string, OrderedCategory>;
+  /** Faces, when the face count suggests the group. */
+  suggested?: number;
   stackDecisions?: (Decision | undefined)[];
   focused: boolean;
   selected: boolean;
@@ -679,6 +739,7 @@ function GridTile({
   status,
   labels,
   categories,
+  suggested,
   stackDecisions,
   focused,
   selected,
@@ -737,7 +798,7 @@ function GridTile({
           </button>
         )}
         {!item.stack && item.inBurst && <span className="grid-tile__burst" title={tt.inBurstTitle} />}
-        <LabelBadges labels={labels} categories={categories} />
+        <LabelBadges labels={labels} categories={categories} suggested={suggested} />
       </div>
       <div className="grid-tile__cap">
         {number > 0 && <span className="grid-tile__no">{number}</span>}

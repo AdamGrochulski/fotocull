@@ -28,6 +28,8 @@ import { sanitizeName } from "../lib/names";
 import { warmPreviews } from "../lib/previews";
 import { withRecent } from "../lib/settingsStore";
 import { useSettings } from "./settings";
+import { countFaces, faceCount, stopCountingFaces, subscribeFaces } from "./faces";
+import { GROUP_ID, suggestsGroup } from "../lib/faces";
 import { useT } from "../i18n";
 import {
   diffDecisions,
@@ -299,6 +301,12 @@ interface AppState {
   toggleLabelKey: (indices: number[], key: number) => void;
   /** Give the photos' lecture and break back to the clock. */
   resetLabels: (indices: number[]) => void;
+  /** Photos the face count suggests for the group, aligned to `photos`. */
+  groupSuggested: boolean[];
+  /** Take the suggestion: these photos go in the group. */
+  acceptGroup: (indices: number[]) => void;
+  /** Turn it down for these photos (remembered, like a label taken off). */
+  dismissGroup: (indices: number[]) => void;
 }
 
 /** The event's own values, categories and camera clocks. */
@@ -1352,6 +1360,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  // Faces: counted in the background for every listed photo with a JPG.
+  useEffect(() => {
+    if (!settings.detectFaces) {
+      stopCountingFaces();
+      return;
+    }
+    const items = photos.flatMap((p) => (p.hash && p.jpgPath ? [{ hash: p.hash, path: p.jpgPath }] : []));
+    if (items.length) countFaces(items, true);
+  }, [photos, settings.detectFaces]);
+  // Recomputed as counts arrive, but only a changed suggestion re-renders
+  // (counts come in several times a second during a scan).
+  const [groupSuggested, setGroupSuggested] = useState<boolean[]>([]);
+  useEffect(() => {
+    const update = () => {
+      const next = photos.map(
+        (p, i) =>
+          settings.detectFaces &&
+          !!p.hash &&
+          !!categories[GROUP_ID] &&
+          suggestsGroup(faceCount(p.hash), labels[p.hash], photoLabels[i], settings.groupFaces),
+      );
+      setGroupSuggested((prev) => (prev.length === next.length && prev.every((v, i) => v === next[i]) ? prev : next));
+    };
+    update();
+    return subscribeFaces(update);
+  }, [photos, labels, photoLabels, categories, settings.detectFaces, settings.groupFaces]);
+
+  function acceptGroup(all: number[]) {
+    labelPhotos(all.filter((i) => groupSuggested[i]).map((index) => ({ index, patch: { [GROUP_ID]: true } })));
+  }
+
+  function dismissGroup(all: number[]) {
+    labelPhotos(all.filter((i) => groupSuggested[i]).map((index) => ({ index, patch: { [GROUP_ID]: false } })));
+  }
+
   function toggleLabelKey(all: number[], key: number) {
     const cat = categoryList.find((c) => c.key === key);
     if (cat) toggleLabel(all, cat.id);
@@ -1592,6 +1635,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toggleLabel,
     toggleLabelKey,
     resetLabels,
+    groupSuggested,
+    acceptGroup,
+    dismissGroup,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
