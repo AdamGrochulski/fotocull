@@ -3,22 +3,24 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { useAppState } from "../state/appStore";
 import { closeEventDialog, openEventDialog, useEventDialog, type EventSection } from "../state/eventDialog";
 import { addCategories, cameraKey, missingBuiltins, renumber, strip, type OrderedCategory } from "../lib/labels";
+import { archiveMeta, exportCategories, planExport, type ArchivePhoto, type ExportReport } from "../lib/export";
+import { newJobId } from "../lib/jobs";
 import {
-  archiveMeta,
-  exportCategories,
-  onExportProgress,
-  planExport,
-  type ArchivePhoto,
-  type ExportProgress,
-  type ExportReport,
-} from "../lib/export";
-import { cancelJob, isCancelled, newJobId } from "../lib/jobs";
-import { openDestFolder } from "../lib/fs";
+  DEFAULT_PATTERN,
+  categoryFileName,
+  defaultFileName,
+  exportSettings,
+  patternNumbers,
+} from "../lib/naming";
+import { cancelExport, clearExport, startExport, useExportJob } from "../state/exportJob";
+import { openDestFolder, saveCsv } from "../lib/fs";
+import { copyText } from "../lib/clipboard";
+import { buildReport, reportCsv, reportText } from "../lib/eventReport";
 import type { MediaMeta } from "../types/photo";
 import { JobProgress } from "./JobProgress";
 import { formatOffset, parseOffset } from "../lib/clock";
 import { commonDate, parseAgenda, planImport, type RowKind } from "../lib/agenda";
-import type { Category } from "../lib/event";
+import type { Category, EventInfo } from "../lib/event";
 import { useT } from "../i18n";
 import "./SettingsDialog.css";
 import "./EventDialog.css";
@@ -42,7 +44,7 @@ export function newCategoryId(prefix: string): string {
   return `${prefix}-${rand}`;
 }
 
-const TABS = ["categories", "agenda", "clocks", "export"] as const satisfies readonly EventSection[];
+const TABS = ["categories", "agenda", "clocks", "export", "report"] as const satisfies readonly EventSection[];
 
 /** The event window: categories, the agenda (and, later, clocks and export). */
 export function EventDialog() {
@@ -80,6 +82,7 @@ export function EventDialog() {
         {section === "agenda" && <Agenda />}
         {section === "clocks" && <Clocks />}
         {section === "export" && <Export />}
+        {section === "report" && <Report />}
         <div className="settings__actions">
           <button className="fc-btn" onClick={closeEventDialog}>
             {t.dialog.close}
@@ -220,16 +223,33 @@ function Categories() {
 }
 
 /** A name edited in place, saved on Enter or when leaving the field. */
-function NameInput({ value, title, onCommit }: { value: string; title: string; onCommit: (v: string) => void }) {
+function NameInput({
+  value,
+  title,
+  onCommit,
+  className = "ev-cat__name",
+  placeholder,
+  allowEmpty,
+}: {
+  value: string;
+  title: string;
+  onCommit: (v: string) => void;
+  className?: string;
+  placeholder?: string;
+  /** Empty commits too (back to a default) instead of putting the value back. */
+  allowEmpty?: boolean;
+}) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   return (
     <input
-      className="ev-input ev-cat__name"
+      className={`ev-input ${className}`}
       value={draft}
       title={title}
+      placeholder={placeholder}
+      spellCheck={false}
       onChange={(e) => setDraft(e.currentTarget.value)}
-      onBlur={() => (draft.trim() ? onCommit(draft) : setDraft(value))}
+      onBlur={() => (draft.trim() || allowEmpty ? draft !== value && onCommit(draft) : setDraft(value))}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
           e.preventDefault();
@@ -502,104 +522,184 @@ function OffsetInput({
   );
 }
 
-type ExportStep =
-  | { kind: "reading" }
-  | { kind: "idle"; dry?: ExportReport }
-  | { kind: "checking" }
-  | { kind: "running"; jobId: string; progress?: ExportProgress; cancelling?: boolean }
-  | { kind: "done"; report: ExportReport };
-
-/** Lay the archive out into `export/<category>/full/`: a dry run first, then
- * the copy as a background job. */
-function Export() {
-  const { destDir, photos, labels, categoryList, event, updateEvent } = useAppState();
-  const t = useT();
-  const tx = t.event.export;
+/** The destination's archive with EXIF, read when a tab opens (the backend
+ * keeps what it read, so the next tab is quick). */
+function useArchive() {
+  const { destDir, photos } = useAppState();
   const [archive, setArchive] = useState<ArchivePhoto[]>();
-  const [step, setStep] = useState<ExportStep>({ kind: "reading" });
   const [error, setError] = useState<string>();
-
   const scanMeta = useMemo(() => {
     const m = new Map<string, MediaMeta | null | undefined>();
     for (const p of photos) if (p.hash && p.meta) m.set(p.hash, p.meta);
     return m;
   }, [photos]);
-  const cats = useMemo(() => Object.fromEntries(categoryList.map((c) => [c.id, c])), [categoryList]);
-  const plan = useMemo(
-    () => archive && planExport(archive, scanMeta, labels, cats, event.clocks, event.info.date),
-    [archive, scanMeta, labels, cats, event.clocks, event.info.date],
-  );
-
-  async function check(items = plan?.items) {
-    if (!destDir || !items) return;
-    setStep({ kind: "checking" });
-    try {
-      setStep({ kind: "idle", dry: await exportCategories(destDir, newJobId("export"), items, true) });
-    } catch (e) {
-      setError(String(e));
-      setStep({ kind: "idle" });
-    }
-  }
-
   useEffect(() => {
     if (!destDir) return;
     let live = true;
     archiveMeta(destDir, [...scanMeta.keys()])
-      .then((a) => live && (setArchive(a), setStep({ kind: "idle" })))
-      .catch((e) => live && (setError(String(e)), setStep({ kind: "idle" })));
+      .then((a) => live && setArchive(a))
+      .catch((e) => live && setError(String(e)));
     return () => {
       live = false;
     };
-    // The archive is read once per opening; labels and clocks only re-plan.
+    // Read once per opening; labels and clocks only re-plan.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destDir]);
+  return { archive, scanMeta, error };
+}
 
-  // The first check runs by itself once the archive is read.
-  const checked = useRef(false);
+/** What the category folders get, from the archive and the labels. */
+function usePlan(archive: ArchivePhoto[] | undefined, scanMeta: ReadonlyMap<string, MediaMeta | null | undefined>) {
+  const { labels, categoryList, event } = useAppState();
+  const { pattern, ascii } = exportSettings(event.info);
+  const cats = useMemo(() => Object.fromEntries(categoryList.map((c) => [c.id, c])), [categoryList]);
+  return useMemo(
+    () => archive && planExport(archive, scanMeta, labels, cats, event.clocks, event.info.date, { pattern, ascii }),
+    [archive, scanMeta, labels, cats, event.clocks, event.info.date, pattern, ascii],
+  );
+}
+
+/** The dry run that says what an export would change. */
+type Check = { kind: "checking" } | { kind: "idle"; dry?: ExportReport };
+
+/** Export the archive into `export/<category>/{web,full}/`: the settings, a
+ * dry run whenever they change, then the job (it runs on when the window
+ * closes; the grid header shows it). */
+function Export() {
+  const { destDir, categoryList, event, updateEvent } = useAppState();
+  const t = useT();
+  const tx = t.event.export;
+  const job = useExportJob();
+  const { archive, scanMeta, error: readError } = useArchive();
+  const plan = usePlan(archive, scanMeta);
+  const [check, setCheck] = useState<Check>({ kind: "idle" });
+  const [error, setError] = useState<string | undefined>();
+  const { full, web, pattern, ascii } = exportSettings(event.info);
+  const variants = useMemo(() => ({ full, web }), [full, web]);
+
+  // A dry run whenever what would be written changes (not while exporting).
+  const running = job.kind === "running";
+  const runningRef = useRef(running);
+  runningRef.current = running;
   useEffect(() => {
-    if (plan && !checked.current && plan.items.length) {
-      checked.current = true;
-      void check(plan.items);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan]);
+    if (!destDir || !plan || runningRef.current || (!full && !web)) return;
+    let live = true;
+    // The last result no longer holds.
+    setCheck({ kind: "checking" });
+    const timer = setTimeout(() => {
+      if (runningRef.current) return setCheck({ kind: "idle" });
+      exportCategories(destDir, newJobId("export"), plan.items, variants, true)
+        .then((dry) => live && setCheck({ kind: "idle", dry }))
+        .catch((e) => live && (setError(String(e)), setCheck({ kind: "idle" })));
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [destDir, plan, variants, full, web]);
+
+  function setSetting(patch: { [K in keyof EventInfo]?: EventInfo[K] | null }) {
+    clearExport();
+    updateEvent({ event: patch });
+  }
+
+  function setFileName(c: OrderedCategory, typed: string) {
+    const clean = typed.trim();
+    const fileName = clean && clean !== defaultFileName(c) ? clean : undefined;
+    if (fileName === c.fileName) return;
+    clearExport();
+    updateEvent({ categories: { [c.id]: { ...strip(c), fileName } } });
+  }
 
   async function run() {
     if (!destDir || !plan) return;
     // Built-ins get their name saved, so every computer makes the same folder.
     const builtins = missingBuiltins(event.categories, t.event.builtin);
     if (Object.keys(builtins).length) updateEvent({ categories: builtins });
-    const jobId = newJobId("export");
     setError(undefined);
-    setStep({ kind: "running", jobId });
-    const stop = await onExportProgress((p) => {
-      if (p.jobId === jobId) setStep((s) => (s.kind === "running" ? { ...s, progress: p } : s));
-    });
-    try {
-      setStep({ kind: "done", report: await exportCategories(destDir, jobId, plan.items, false) });
-    } catch (e) {
-      if (!isCancelled(e)) setError(String(e));
-      setStep({ kind: "idle" });
-    } finally {
-      stop();
-    }
+    await startExport(destDir, plan.items, variants);
   }
 
-  const busy = step.kind === "reading" || step.kind === "checking" || step.kind === "running";
+  const busy = !plan || check.kind !== "idle" || running;
   const shown = categoryList.filter((c) => plan?.counts[c.id]);
   return (
     <section className="ev-section">
       <p className="ev-hint">{tx.hint}</p>
-      {step.kind === "reading" && <p className="ev-hint">{tx.reading}</p>}
+      <div className="ev-export-opts">
+        <label className="ev-check">
+          <input
+            type="checkbox"
+            checked={web}
+            disabled={running}
+            onChange={(e) => setSetting({ exportWeb: e.currentTarget.checked ? null : false })}
+          />
+          {tx.web}
+        </label>
+        <label className="ev-check">
+          <input
+            type="checkbox"
+            checked={full}
+            disabled={running}
+            onChange={(e) => setSetting({ exportFull: e.currentTarget.checked ? null : false })}
+          />
+          {tx.full}
+        </label>
+      </div>
+      <div className="ev-export-opts">
+        <label className="ev-check">
+          {tx.pattern}
+          <NameInput
+            className="ev-pattern"
+            value={pattern}
+            title={tx.tokens}
+            placeholder={DEFAULT_PATTERN}
+            allowEmpty
+            onCommit={(v) => setSetting({ exportPattern: v.trim() && v.trim() !== DEFAULT_PATTERN ? v.trim() : null })}
+          />
+        </label>
+        <label className="ev-check">
+          <input
+            type="checkbox"
+            checked={ascii}
+            disabled={running}
+            onChange={(e) => setSetting({ exportAscii: e.currentTarget.checked ? null : false })}
+          />
+          {tx.ascii}
+        </label>
+      </div>
+      <p className="ev-hint">{tx.tokens}</p>
+      <p className="ev-hint">{tx.retouchHint}</p>
+      {!patternNumbers(pattern) && <p className="ev-notes is-warn">{tx.noNumber}</p>}
+      {!full && !web && <p className="ev-notes is-warn">{tx.noVariant}</p>}
+      {!archive && !readError && <p className="ev-hint">{tx.reading}</p>}
       {plan && plan.items.length === 0 && <p className="ev-hint">{tx.empty}</p>}
       {shown.length > 0 && (
         <ol className="ev-cats">
-          {shown.map((c) => (
-            <li key={c.id} className="ev-cat ev-export">
-              <span className="ev-mono">export/{c.name}/full</span>
-              <span className="ev-cat__count">{t.event.clocks.photos(plan!.counts[c.id])}</span>
-            </li>
-          ))}
+          {shown.map((c) => {
+            const [first, last] = plan!.names[c.id];
+            return (
+              <li key={c.id} className="ev-cat ev-export">
+                <span className="ev-mono ev-export__folder" title={`export/${c.name}/`}>
+                  export/{c.name}/
+                </span>
+                <NameInput
+                  className="ev-export__name"
+                  value={categoryFileName(c)}
+                  title={tx.nameTitle}
+                  placeholder={defaultFileName(c)}
+                  allowEmpty
+                  onCommit={(v) => setFileName(c, v)}
+                />
+                <span
+                  className="ev-mono ev-export__files"
+                  title={first === last ? `${first}.jpg` : `${first}.jpg … ${last}.jpg`}
+                >
+                  {first}.jpg{first !== last && " …"}
+                </span>
+                <span className="ev-cat__count">{t.event.clocks.photos(plan!.counts[c.id])}</span>
+              </li>
+            );
+          })}
         </ol>
       )}
       {plan && (plan.notCopied > 0 || plan.rawOnly > 0) && (
@@ -608,34 +708,100 @@ function Export() {
           {plan.rawOnly > 0 && <li>{tx.rawOnly(plan.rawOnly)}</li>}
         </ul>
       )}
-      {step.kind === "idle" && step.dry && <Outcome report={step.dry} dry />}
-      {step.kind === "done" && <Outcome report={step.report} />}
-      {error && <p className="ev-notes is-warn">{error}</p>}
-      {step.kind === "running" && (
+      {job.kind === "done" ? (
+        <Outcome report={job.report} />
+      ) : (
+        check.kind === "idle" && check.dry && !running && <Outcome report={check.dry} dry />
+      )}
+      {job.kind === "failed" && <p className="ev-notes is-warn">{job.error}</p>}
+      {(error ?? readError) && <p className="ev-notes is-warn">{error ?? readError}</p>}
+      {job.kind === "running" && (
         <JobProgress
+          key={job.jobId}
           label={tx.progress}
-          done={step.progress?.done ?? 0}
-          total={step.progress?.total ?? 0}
-          bytesDone={step.progress?.bytesDone}
-          bytesTotal={step.progress?.bytesTotal}
-          current={step.progress?.current}
-          cancelling={step.cancelling}
-          onCancel={() => {
-            setStep((s) => (s.kind === "running" ? { ...s, cancelling: true } : s));
-            void cancelJob(step.jobId);
-          }}
+          done={job.progress?.done ?? 0}
+          total={job.progress?.total ?? 0}
+          bytesDone={job.progress?.bytesDone}
+          bytesTotal={job.progress?.bytesTotal}
+          current={job.progress?.current}
+          cancelling={job.cancelling}
+          onCancel={cancelExport}
         />
       )}
       <div className="ev-add">
-        <button className="fc-btn" onClick={() => void openDestFolder().catch((e) => setError(String(e)))}>
-          {tx.open}
-        </button>
         <span className="ev-actions">
-          <button className="fc-btn" onClick={() => void check()} disabled={busy || !plan?.items.length}>
-            {tx.check}
+          <button className="fc-btn" onClick={() => void openDestFolder("export").catch((e) => setError(String(e)))}>
+            {tx.open}
           </button>
-          <button className="fc-btn fc-btn--primary" onClick={() => void run()} disabled={busy || !plan?.items.length}>
-            {tx.run}
+          <button
+            className="fc-btn"
+            onClick={() => void openDestFolder("retouched").catch((e) => setError(String(e)))}
+          >
+            {tx.openRetouched}
+          </button>
+        </span>
+        <button
+          className="fc-btn fc-btn--primary"
+          onClick={() => void run()}
+          disabled={busy || !plan || (!full && !web)}
+        >
+          {tx.run}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Numbers for the event's write-up, to copy as text or save as CSV. */
+function Report() {
+  const { categoryList, event } = useAppState();
+  const t = useT();
+  const tr = t.event.report;
+  const { archive, scanMeta, error } = useArchive();
+  const plan = usePlan(archive, scanMeta);
+  const [status, setStatus] = useState<{ text: string; warn?: boolean }>();
+  const words = useMemo(() => ({ ...tr, kinds: t.event.kinds }), [tr, t.event.kinds]);
+  const report = useMemo(
+    () => plan && archive && buildReport(plan, archive.length, categoryList, event.info.date),
+    [plan, archive, categoryList, event.info.date],
+  );
+  const text = report && reportText(report, words);
+
+  async function save() {
+    if (!report) return;
+    try {
+      const path = await saveCsv(tr.fileName(event.info.date), reportCsv(report, words));
+      if (path) setStatus({ text: tr.saved(path) });
+    } catch (e) {
+      setStatus({ text: String(e), warn: true });
+    }
+  }
+
+  return (
+    <section className="ev-section">
+      <p className="ev-hint">{tr.hint}</p>
+      {!archive && !error && <p className="ev-hint">{t.event.export.reading}</p>}
+      {text && <pre className="ev-report">{text}</pre>}
+      {status && <p className={`ev-notes ${status.warn ? "is-warn" : ""}`}>{status.text}</p>}
+      {error && <p className="ev-notes is-warn">{error}</p>}
+      <div className="ev-add">
+        <span />
+        <span className="ev-actions">
+          <button
+            className="fc-btn"
+            disabled={!text}
+            onClick={() =>
+              text &&
+              void copyText(text).then(
+                () => setStatus({ text: tr.copied }),
+                (e) => setStatus({ text: String(e), warn: true }),
+              )
+            }
+          >
+            {tr.copy}
+          </button>
+          <button className="fc-btn fc-btn--primary" disabled={!report} onClick={() => void save()}>
+            {tr.save}
           </button>
         </span>
       </div>
@@ -648,11 +814,16 @@ function Outcome({ report, dry }: { report: ExportReport; dry?: boolean }) {
   const warn = report.errors.length > 0;
   return (
     <div className={`ev-notes ${warn ? "is-warn" : ""}`}>
-      {dry ? tx.plan(report.added, report.removed, report.kept) : tx.done(report.added, report.removed)}
+      {dry
+        ? tx.plan(report.added, report.renamed, report.removed, report.kept)
+        : tx.done(report.added, report.renamed, report.removed)}
       {report.missing > 0 && <> {tx.missing(report.missing)}</>}
       {report.changed > 0 && <> {tx.changed(report.changed)}</>}
       {report.foreign > 0 && <> {tx.foreign(report.foreign)}</>}
       {report.cancelled && <> {tx.cancelled}</>}
+      {report.retouched > 0 && <> {tx.retouched(report.retouched)}</>}
+      <FileList title={tx.unmatched(report.unmatched.length)} files={report.unmatched} />
+      <FileList title={tx.older(report.older.length)} files={report.older} />
       {warn && (
         <>
           {" "}
@@ -665,5 +836,24 @@ function Outcome({ report, dry }: { report: ExportReport; dry?: boolean }) {
         </>
       )}
     </div>
+  );
+}
+
+/** Up to eight files of `retouched/` under a line saying what they are. */
+function FileList({ title, files }: { title: string; files: string[] }) {
+  if (!files.length) return null;
+  return (
+    <>
+      {" "}
+      {title}
+      <ul>
+        {files.slice(0, 8).map((f) => (
+          <li key={f} className="ev-mono">
+            {f}
+          </li>
+        ))}
+        {files.length > 8 && <li>…</li>}
+      </ul>
+    </>
   );
 }

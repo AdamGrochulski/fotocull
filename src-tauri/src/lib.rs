@@ -1,18 +1,23 @@
+mod color;
 mod copy;
+mod editor;
 mod event;
 mod exif;
 mod export;
 mod fs_ops;
+mod imaging;
 mod index;
 mod jobs;
 mod machine;
 mod manifest;
 mod names;
 mod preview;
+mod retouch;
 mod roots;
 mod scan;
 mod session;
 mod shard;
+mod web;
 
 use tauri::Manager;
 
@@ -38,6 +43,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(jobs::Jobs::default())
         .manage(roots::Roots::default())
         .manage(session::Sessions::default())
@@ -50,6 +56,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             fs_ops::check_dir,
             fs_ops::open_dest_folder,
+            fs_ops::save_csv,
+            fs_ops::copy_text,
+            editor::editor_program,
+            editor::editor_pick,
+            editor::editor_reset,
+            editor::open_in_editor,
             scan::scan_source,
             manifest::renamed_targets,
             index::index_media,

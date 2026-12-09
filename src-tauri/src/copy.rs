@@ -150,7 +150,7 @@ pub(crate) const PART_SUFFIX: &str = ".fotocull-part";
 
 /// `<dst>.<machine>.fotocull-part`: the computer in the name lets each one
 /// clean up only its own leftovers in a shared folder.
-fn part_path(dst: &Path, machine: &str) -> PathBuf {
+pub(crate) fn part_path(dst: &Path, machine: &str) -> PathBuf {
     let mut name = dst.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{machine}{PART_SUFFIX}"));
     dst.with_file_name(name)
@@ -197,6 +197,36 @@ pub(crate) fn copy_verified(src: &Path, dst: &Path, machine: &str, on_chunk: OnC
         }
         std::fs::rename(&tmp, dst).map_err(|e| format!("cannot finish {}: {e}", dst.display()))?;
         Ok(source_hash)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Write `bytes` to `dst` the way `copy_verified` copies: into a
+/// `.fotocull-part` file, flushed, re-read and compared by hash, then renamed.
+/// Returns the SHA-256 of the content.
+pub(crate) fn write_verified(bytes: &[u8], dst: &Path, machine: &str) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+
+    let tmp = part_path(dst, machine);
+    let result = (|| {
+        let mut output = std::fs::File::create(&tmp)
+            .map_err(|e| format!("cannot create {}: {e}", tmp.display()))?;
+        output
+            .write_all(bytes)
+            .map_err(|e| format!("write error in {}: {e}", tmp.display()))?;
+        output
+            .sync_all()
+            .map_err(|e| format!("cannot flush {}: {e}", tmp.display()))?;
+        drop(output);
+        let want = format!("{:x}", Sha256::digest(bytes));
+        if hash_file(&tmp.to_string_lossy())? != want {
+            return Err(format!("{} is corrupted (hash mismatch)", dst.display()));
+        }
+        std::fs::rename(&tmp, dst).map_err(|e| format!("cannot finish {}: {e}", dst.display()))?;
+        Ok(want)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);

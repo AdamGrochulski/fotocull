@@ -281,3 +281,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The export running in the background: a click opens its tab. */
+.grid-export-job {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

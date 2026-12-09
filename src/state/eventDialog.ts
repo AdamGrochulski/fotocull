@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /** Which part of the event window is open (null: closed). */
-export type EventSection = "categories" | "agenda" | "clocks" | "export";
+export type EventSection = "categories" | "agenda" | "clocks" | "export" | "report";
 
 let open: EventSection | null = null;
 const listeners = new Set<() => void>();

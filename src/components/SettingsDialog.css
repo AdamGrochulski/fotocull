@@ -66,3 +66,21 @@
   font-size: 1.05rem;
   line-height: 1;
 }
+
+.settings__editor {
+  flex-wrap: wrap;
+}
+
+.settings__path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings__hint {
+  margin: 0;
+  color: var(--fc-text-faint);
+  font-size: var(--fc-fs-xs);
+}

@@ -15,6 +15,8 @@ export interface Category {
   end?: string;
   /** Position in the list; the first nine get Shift+1-9. */
   order: number;
+  /** `{name}` in export file names, when not the default (`naming.ts`). */
+  fileName?: string;
 }
 
 /** How far one camera's clock is off. */
@@ -33,6 +35,11 @@ export type LabelOverrides = Record<string, boolean>;
 export interface EventInfo {
   /** `YYYY-MM-DD`; lectures are matched on this day only. */
   date?: string;
+  /** Export settings, read through `exportSettings` (`naming.ts`). */
+  exportPattern?: string;
+  exportAscii?: boolean;
+  exportWeb?: boolean;
+  exportFull?: boolean;
 }
 
 /** Every computer's event data for one destination, merged (latest wins). */
@@ -45,7 +52,7 @@ export interface EventView {
 
 /** Changes since the last save; `null` clears a value on every computer. */
 export interface EventDelta {
-  event?: Partial<Record<keyof EventInfo, string | null>>;
+  event?: { [K in keyof EventInfo]?: EventInfo[K] | null };
   categories?: Record<string, Category | null>;
   labels?: Record<string, Record<string, boolean | null>>;
   clocks?: Record<string, Clock | null>;
