@@ -22,6 +22,7 @@ import { useT } from "../i18n";
 import type { FaceBox } from "../lib/faces";
 import { adjustKeyString, cropScale, type Adjust } from "../lib/adjust";
 import { tonedFrame } from "../lib/adjustFrames";
+import { Icon } from "./Icon";
 import "./PhotoViewer.css";
 
 interface PhotoViewerProps {
@@ -724,7 +725,7 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
             title={tx.peakingTitle}
             aria-pressed={peaking}
           >
-            ◉ {tx.peaking}
+            <Icon name="focus" /> {tx.peaking}
           </button>
           <button
             className={`pv-tool pv-clip ${clipping ? "is-on" : ""}`}
@@ -857,8 +858,12 @@ function HistogramPanel({ histogram }: { histogram: Histogram | null }) {
     <div className="pv-hist" aria-label={tx.histogramLabel}>
       <canvas ref={canvasRef} style={{ width: HIST_W, height: HIST_H }} />
       <div className="pv-hist__clip">
-        <span className={pct(under) >= 1 ? "is-warn" : ""}>◀ {tx.percent(pct(under))}</span>
-        <span className={pct(over) >= 1 ? "is-warn" : ""}>{tx.percent(pct(over))} ▶</span>
+        <span className={pct(under) >= 1 ? "is-warn" : ""}>
+          <Icon name="shadows" /> {tx.percent(pct(under))}
+        </span>
+        <span className={pct(over) >= 1 ? "is-warn" : ""}>
+          {tx.percent(pct(over))} <Icon name="highlights" />
+        </span>
       </div>
     </div>
   );

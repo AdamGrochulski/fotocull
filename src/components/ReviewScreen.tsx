@@ -39,6 +39,7 @@ import { CaptureTime, ClockFix } from "./ClockFix";
 import { openEventDialog } from "../state/eventDialog";
 import { useT } from "../i18n";
 import type { MediaMeta, Photo } from "../types/photo";
+import { Icon } from "./Icon";
 import "./ReviewScreen.css";
 
 /** Photos ahead of / behind the current one that get previews generated and
@@ -377,7 +378,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
             disabled={selecting}
             title={tx.gridTitle}
           >
-            ▦ {tx.grid}
+            <Icon name="grid" /> {tx.grid}
           </button>
           <button
             className="fc-btn"
@@ -385,7 +386,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
             disabled={selecting}
             title={tx.compareTitle}
           >
-            ⊞ {tx.compare}
+            <Icon name="compare" /> {tx.compare}
           </button>
           <button
             className="fc-btn"
@@ -527,7 +528,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
             onClick={dropCarried}
             title={tx.carriedTitle}
           >
-            {tx.carried} ×
+            {tx.carried} <Icon name="close" />
           </button>
         )}
 
@@ -560,7 +561,13 @@ function ReviewCard({ photo }: { photo: Photo }) {
               onClick={() => toggleAddRaw([reviewIndex])}
               title={tx.addRawTitle}
             >
-              {existing?.kind === "accept" ? `${tx.rawQueued} ✓` : tx.addRaw}
+              {existing?.kind === "accept" ? (
+                <>
+                  {tx.rawQueued} <Icon name="check" />
+                </>
+              ) : (
+                tx.addRaw
+              )}
             </button>
           </>
         )}
@@ -656,7 +663,7 @@ function ReviewComplete() {
               ← {tx.backToLast}
             </button>
             <button className="fc-btn" onClick={showGrid} disabled={photos.length === 0}>
-              ▦ {tx.lookOver}
+              <Icon name="grid" /> {tx.lookOver}
             </button>
             <button
               className="fc-btn fc-btn--primary"
@@ -939,7 +946,7 @@ function Thumb({
         <span className="review-thumb__ph" />
       )}
       <span className="review-thumb__no">{index + 1}</span>
-      {picked && <span className="review-thumb__pick">✓</span>}
+      {picked && <span className="review-thumb__pick"><Icon name="check" /></span>}
     </button>
   );
 }

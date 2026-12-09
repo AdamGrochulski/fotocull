@@ -6,6 +6,7 @@ import { SettingsButton } from "./SettingsDialog";
 import { useSettings } from "../state/settings";
 import { useT } from "../i18n";
 import logotype from "../assets/fotocull-logotyp.svg";
+import { Icon } from "./Icon";
 import "./StartScreen.css";
 
 /**
@@ -120,7 +121,9 @@ function ValidationMsg({
 
   const valid = role === "source" ? isSourceValid(status) : isDestValid(status);
   if (valid) {
-    return <div className="folder-card__msg is-ok">✓ {ts.ok}</div>;
+    return <div className="folder-card__msg is-ok">
+        <Icon name="check" /> {ts.ok}
+      </div>;
   }
 
   let reason = ts.invalid;
@@ -129,5 +132,7 @@ function ValidationMsg({
   else if (role === "source" && !status.readable) reason = ts.noRead;
   else if (role === "dest" && !status.writable) reason = ts.noWrite;
 
-  return <div className="folder-card__msg is-err">✕ {reason}</div>;
+  return <div className="folder-card__msg is-err">
+      <Icon name="close" /> {reason}
+    </div>;
 }

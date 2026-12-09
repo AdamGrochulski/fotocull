@@ -54,7 +54,8 @@
   cursor: not-allowed;
 }
 .media-tab__icon {
-  font-size: 1.05em;
+  width: 1.3em;
+  height: 1.3em;
 }
 .media-tab__count {
   font-family: var(--fc-mono);

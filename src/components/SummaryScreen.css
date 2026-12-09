@@ -96,3 +96,6 @@
   max-width: 52ch;
   margin: 0;
 }
+.summary-mark .fc-icon {
+  stroke-width: 2.6;
+}

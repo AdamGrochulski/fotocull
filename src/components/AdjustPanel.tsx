@@ -11,6 +11,7 @@ import {
   type AdjustKey,
 } from "../lib/adjust";
 import { useT } from "../i18n";
+import { Icon } from "./Icon";
 import "./AdjustPanel.css";
 
 /** Where a correction goes: one photo, or a category by id. */
@@ -86,7 +87,7 @@ export function AdjustPanel({
           {t.before}
         </button>
         <button className="adjust__close" onClick={onClose} aria-label={t.close} title={`${t.close} (D)`}>
-          ×
+          <Icon name="close" />
         </button>
       </div>
       <label className="adjust__target">

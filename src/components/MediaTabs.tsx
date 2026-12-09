@@ -1,5 +1,6 @@
 import { useAppState } from "../state/appStore";
 import { useT } from "../i18n";
+import { Icon } from "./Icon";
 import "./MediaTabs.css";
 
 /** Photos | Videos switch, shown at the top of the review phase when the source
@@ -22,7 +23,7 @@ export function MediaTabs() {
         onClick={() => setMediaTab("photos")}
         disabled={reviewTotal === 0}
       >
-        <span className="media-tab__icon" aria-hidden>🖼️</span>
+        <Icon name="photo" className="media-tab__icon" />
         {t.grid.tabs.photos}
         <span className="media-tab__count">{reviewTotal}</span>
         {photosLeft > 0 && <span className="media-tab__left">{t.grid.left(photosLeft)}</span>}
@@ -34,7 +35,7 @@ export function MediaTabs() {
         onClick={() => setMediaTab("videos")}
         disabled={videos.length === 0}
       >
-        <span className="media-tab__icon" aria-hidden>🎬</span>
+        <Icon name="video" className="media-tab__icon" />
         {t.grid.tabs.videos}
         <span className="media-tab__count">{videos.length}</span>
         {videosLeft > 0 && <span className="media-tab__left">{t.grid.left(videosLeft)}</span>}

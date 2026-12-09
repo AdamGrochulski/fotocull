@@ -27,6 +27,7 @@ import { commonDate, parseAgenda, planImport, type RowKind } from "../lib/agenda
 import type { Category, EventInfo } from "../lib/event";
 import { useT } from "../i18n";
 import "./SettingsDialog.css";
+import { Icon } from "./Icon";
 import "./EventDialog.css";
 
 /** Opens the event window (also E in the review). */
@@ -182,7 +183,7 @@ function Categories() {
               </span>
               <span className="ev-cat__tools">
                 <button className="fc-btn ev-icon" onClick={() => move(k, -1)} disabled={k === 0} title={td.moveUp}>
-                  ↑
+                  <Icon name="up" />
                 </button>
                 <button
                   className="fc-btn ev-icon"
@@ -190,7 +191,7 @@ function Categories() {
                   disabled={k === categoryList.length - 1}
                   title={td.moveDown}
                 >
-                  ↓
+                  <Icon name="down" />
                 </button>
                 <button
                   className="fc-btn ev-icon"
@@ -198,7 +199,7 @@ function Categories() {
                   disabled={builtin}
                   title={builtin ? td.builtinTitle : td.removeTitle}
                 >
-                  ×
+                  <Icon name="close" />
                 </button>
               </span>
             </li>
@@ -713,7 +714,7 @@ function Export() {
                         title={t.event.adjust.inExportRemove}
                         aria-label={t.event.adjust.inExportRemove}
                       >
-                        ×
+                        <Icon name="close" />
                       </button>
                     </span>
                   )}

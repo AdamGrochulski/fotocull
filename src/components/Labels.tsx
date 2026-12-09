@@ -4,6 +4,7 @@ import { useSettings } from "../state/settings";
 import { useFaces } from "../state/faces";
 import { resetAutoPatch, initials, type Label, type OrderedCategory } from "../lib/labels";
 import { useT } from "../i18n";
+import { Icon } from "./Icon";
 import "./Labels.css";
 
 /** A photo's categories as chips: dashed ones come from the clock, solid ones
@@ -35,7 +36,7 @@ export function LabelChips({ index, onAdd }: { index: number; onAdd: () => void 
       })}
       {canReset && (
         <button className="label-chip is-reset" onClick={() => resetLabels([index])} title={t.chips.resetAutoTitle}>
-          ↺ {t.chips.resetAuto}
+          <Icon name="reset" /> {t.chips.resetAuto}
         </button>
       )}
       <button className="label-add" onClick={onAdd} title={t.chips.addTitle}>
@@ -167,7 +168,7 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
           {shown.length === 0 && <li className="picker__empty">{t.picker.empty}</li>}
           {shown.map((c, k) => {
             const n = count(c.id);
-            const state = n === 0 ? "" : n === indices.length ? "✓" : t.picker.some;
+            const state = n === 0 ? "" : n === indices.length ? <Icon name="check" /> : t.picker.some;
             return (
               <li
                 key={c.id}

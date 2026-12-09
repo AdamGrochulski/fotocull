@@ -12,6 +12,7 @@ import {
   type Language,
 } from "../lib/settingsStore";
 import { useT } from "../i18n";
+import { Icon } from "./Icon";
 import "./SettingsDialog.css";
 
 /** The gear that opens the settings (also Ctrl+, / Cmd+,). */
@@ -25,7 +26,7 @@ export function SettingsButton() {
       title={`${t.common.settings} (Ctrl+,)`}
       aria-label={t.common.settings}
     >
-      ⚙
+      <Icon name="settings" />
     </button>
   );
 }

@@ -5,6 +5,7 @@ import { JobProgress } from "./JobProgress";
 import { SettingsButton } from "./SettingsDialog";
 import type { Photo } from "../types/photo";
 import { useT } from "../i18n";
+import { Icon } from "./Icon";
 import "./ScanScreen.css";
 
 /** Pair kind, for stats and labels. */
@@ -163,8 +164,8 @@ export function ScanScreen() {
                   {photos.map((p) => (
                     <tr key={p.jpgPath ?? p.arwPath}>
                       <td>{p.baseName}</td>
-                      <td>{p.jpgPath ? "✓" : "-"}</td>
-                      <td>{p.arwPath ? "✓" : "-"}</td>
+                      <td>{p.jpgPath ? <Icon name="check" /> : "-"}</td>
+                      <td>{p.arwPath ? <Icon name="check" /> : "-"}</td>
                       <td className="scan-list__dir" title={p.sourceDir}>
                         {baseName(p.sourceDir)}
                       </td>
@@ -189,7 +190,9 @@ export function ScanScreen() {
                   {videos.map((v) => (
                     <tr key={v.path}>
                       <td>{v.baseName}</td>
-                      <td>✓</td>
+                      <td>
+                        <Icon name="check" />
+                      </td>
                       <td className="scan-list__dir" title={v.sourceDir}>
                         {baseName(v.sourceDir)}
                       </td>

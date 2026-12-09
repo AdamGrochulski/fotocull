@@ -2,6 +2,7 @@ import { useAppState } from "../state/appStore";
 import { openDestFolder } from "../lib/fs";
 import { SettingsButton } from "./SettingsDialog";
 import { useT } from "../i18n";
+import { Icon } from "./Icon";
 import "./SummaryScreen.css";
 
 export function SummaryScreen() {
@@ -32,7 +33,7 @@ export function SummaryScreen() {
     <div className="summary">
       <header className="summary-head">
         <div className="summary-mark" aria-hidden>
-          ✓
+          <Icon name="check" />
         </div>
         <h1>{ts.title}</h1>
         <p className="summary-sub">

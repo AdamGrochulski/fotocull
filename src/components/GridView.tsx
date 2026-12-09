@@ -26,6 +26,7 @@ import { VERY_SLOW_SHUTTER_S, shutterLabel } from "../lib/report";
 import { useT } from "../i18n";
 import type { Decision } from "../types/review";
 import type { Photo } from "../types/photo";
+import { Icon } from "./Icon";
 import "./GridView.css";
 
 /** "all" leaves out photos copied this session and those from earlier
@@ -794,7 +795,7 @@ function GridTile({
             }}
             title={tt.burstTitle}
           >
-            ▤ {item.stack.length}
+            <Icon name="stack" /> {item.stack.length}
           </button>
         )}
         {!item.stack && item.inBurst && <span className="grid-tile__burst" title={tt.inBurstTitle} />}
