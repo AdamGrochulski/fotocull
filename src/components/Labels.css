@@ -284,3 +284,6 @@
   border-color: var(--fc-accent);
   color: var(--fc-accent);
 }
+.picker__item--new .picker__name {
+  color: var(--fc-accent);
+}

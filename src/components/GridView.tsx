@@ -19,7 +19,10 @@ import { openEventDialog } from "../state/eventDialog";
 import { useExportJob } from "../state/exportJob";
 import { faceCount, stopCountingFaces, useFaceJob } from "../state/faces";
 import { openInEditor } from "../lib/editor";
-import type { Label, OrderedCategory } from "../lib/labels";
+import { correctedMs, type Label, type OrderedCategory } from "../lib/labels";
+import { blockLabel, layoutGrid, moveRows, rowAt, timeBlocks, type Block } from "../lib/blocks";
+import { GRID_BLOCK_GAPS, type GridBlockGap } from "../lib/settingsStore";
+import { useLang } from "../i18n";
 import { useSettings } from "../state/settings";
 import { assetUrl, previewMissing, requestPreviews, usePreview } from "../lib/previews";
 import { VERY_SLOW_SHUTTER_S, shutterLabel } from "../lib/report";
@@ -55,6 +58,8 @@ const IMAGE_RATIO = 0.72;
 const CAPTION = 24;
 /** Rows rendered above and below the viewport. */
 const OVERSCAN = 2;
+/** A block's header row. */
+const HEAD_H = 40;
 
 /** Photos of one category, without any, all ("any"), or suggested for the
  * group by their faces. */
@@ -101,6 +106,7 @@ export function GridView() {
     draftFor,
     photoLabels,
     categoryList,
+    event,
     toggleLabelKey,
     resetLabels,
     groupSuggested,
@@ -185,6 +191,23 @@ export function GridView() {
     items.forEach((it, pos) => m.set(it.index, pos));
     return m;
   }, [items]);
+  // Blocks of the shoot by time, over every photo (so they don't move with
+  // the filters); the grid shows those with something in them.
+  const blockGap = settings.view.gridBlocks;
+  const times = useMemo(() => photos.map((p) => correctedMs(p.meta, event.clocks)), [photos, event.clocks]);
+  const blocking = useMemo(() => (blockGap > 0 ? timeBlocks(times, blockGap) : null), [times, blockGap]);
+  /** Photos of each block among the cells (a collapsed burst counts whole). */
+  const blockPhotos = useMemo(() => {
+    const m = new Map<number, number[]>();
+    if (!blocking) return m;
+    for (const it of items) {
+      const b = blocking.of[it.index];
+      const list = m.get(b) ?? [];
+      list.push(...(it.stack ?? [it.index]));
+      m.set(b, list);
+    }
+    return m;
+  }, [items, blocking]);
 
   // Keep the focus on a visible cell when filters or stacks change.
   useEffect(() => {
@@ -213,14 +236,28 @@ export function GridView() {
   const tileW = box.w > 0 ? (box.w - GAP * (cols - 1)) / cols : TARGET_TILE;
   const imageH = Math.round(tileW * IMAGE_RATIO);
   const rowH = imageH + CAPTION + GAP;
-  const rows = Math.ceil(items.length / cols);
-  const firstRow = Math.max(0, Math.floor(scrollTop / rowH) - OVERSCAN);
-  const lastRow = Math.min(rows - 1, Math.ceil((scrollTop + box.h) / rowH) + OVERSCAN);
-  const visible = items.slice(firstRow * cols, (lastRow + 1) * cols);
+  const layout = useMemo(
+    () =>
+      layoutGrid(items.length, cols, rowH, HEAD_H, blocking ? (pos) => blocking.of[items[pos].index] : () => undefined),
+    [items, cols, rowH, blocking],
+  );
+  const firstRow = Math.max(0, rowAt(layout.rows, scrollTop, rowH, HEAD_H) - OVERSCAN);
+  const lastRow = Math.min(layout.rows.length - 1, rowAt(layout.rows, scrollTop + box.h, rowH, HEAD_H) + OVERSCAN);
+  const shownRows = layout.rows.slice(firstRow, lastRow + 1);
+  const visible = shownRows.flatMap((r) =>
+    "head" in r ? [] : items.slice(r.from, r.to).map((it, k) => ({ it, pos: r.from + k, row: r })),
+  );
+  /** Top of the row a cell is in, or of its block's header when it opens the block. */
+  const rowTop = (pos: number) => {
+    const r = layout.rowOf[pos];
+    if (r === undefined) return 0;
+    const above = layout.rows[r - 1];
+    return above && "head" in above ? above.top : layout.rows[r].top;
+  };
 
   // Previews for what's on screen jump the background queue.
   useEffect(() => {
-    const reqs = visible.flatMap(({ index }) => {
+    const reqs = visible.flatMap(({ it: { index } }) => {
       const p = photos[index];
       return p?.hash && p.jpgPath ? [{ hash: p.hash, path: p.jpgPath }] : [];
     });
@@ -237,19 +274,21 @@ export function GridView() {
     const el = scrollRef.current;
     const pos = position.get(focus);
     if (!el || pos === undefined) return;
-    const top = Math.floor(pos / cols) * rowH;
+    const top = rowTop(pos);
+    const bottom = layout.rows[layout.rowOf[pos]].top + rowH;
     if (top < el.scrollTop) el.scrollTop = top;
-    else if (top + rowH > el.scrollTop + el.clientHeight) {
-      el.scrollTop = top + rowH - el.clientHeight;
+    else if (bottom > el.scrollTop + el.clientHeight) {
+      el.scrollTop = bottom - el.clientHeight;
     }
-  }, [focus, position, cols, rowH]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, position, layout, rowH]);
 
   // Start with the photo the single view was on in sight.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const pos = position.get(focus);
     if (el && pos !== undefined && box.h > 0) {
-      el.scrollTop = Math.max(0, Math.floor(pos / cols) * rowH - box.h / 3);
+      el.scrollTop = Math.max(0, rowTop(pos) - box.h / 3);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [box.h > 0]);
@@ -328,7 +367,22 @@ export function GridView() {
     scrollToFocus.current = true;
     select(next.index, e.shiftKey ? "range" : "only");
   };
-  const page = cols * Math.max(1, Math.floor(box.h / rowH));
+  const page = Math.max(1, Math.floor(box.h / rowH));
+  /** Select the cells of these photos (a block); false when none is shown. */
+  const selectPhotos = (indices: number[]) => {
+    const heads = items.filter((it) => (it.stack ?? [it.index]).some((i) => indices.includes(i)));
+    if (!heads.length) return false;
+    setFocus(heads[0].index);
+    anchor.current = heads[0].index;
+    setSelected(new Set(heads.map((it) => it.index)));
+    return true;
+  };
+  const moveRow = (steps: number) => (e: KeyboardEvent) => {
+    const next = items[moveRows(layout, pos, steps)];
+    if (!next) return false;
+    scrollToFocus.current = true;
+    select(next.index, e.shiftKey ? "range" : "only");
+  };
   // Moving may auto-repeat; verdicts may not (a held key would sweep).
   // Ctrl+C is the system's (copy), not compare.
   const keymap: Binding[] = [
@@ -391,10 +445,10 @@ export function GridView() {
     hintOnly(tg.keys.single, ["G"]),
     { keys: ["ArrowRight"], run: move(1), repeat: true },
     { keys: ["ArrowLeft"], run: move(-1), repeat: true },
-    { keys: ["ArrowDown"], run: move(cols), repeat: true },
-    { keys: ["ArrowUp"], run: move(-cols), repeat: true },
-    { keys: ["PageDown"], run: move(page), repeat: true },
-    { keys: ["PageUp"], run: move(-page), repeat: true },
+    { keys: ["ArrowDown"], run: moveRow(1), repeat: true },
+    { keys: ["ArrowUp"], run: moveRow(-1), repeat: true },
+    { keys: ["PageDown"], run: moveRow(page), repeat: true },
+    { keys: ["PageUp"], run: moveRow(-page), repeat: true },
     { keys: ["Home"], run: move(-pos), repeat: true },
     { keys: ["End"], run: move(items.length), repeat: true },
   ];
@@ -430,6 +484,83 @@ export function GridView() {
           <span className="is-reject">{tg.tally.rejected(rejected)}</span>
           <span>{tg.left(left)}</span>
         </div>
+        <span className="grid-top__right">
+          <button
+            className="fc-btn"
+            onClick={undoHere}
+            disabled={undoDepth.photos === 0}
+            title={tg.undoTitle}
+          >
+            {t.common.undo}
+          </button>
+          <button
+            className="fc-btn"
+            onClick={() => setNaming(true)}
+            disabled={selCount === 0}
+            title={tg.top.nameTitle}
+          >
+            {tg.top.name}
+          </button>
+          <button
+            className="fc-btn"
+            onClick={() => void openInEditor(targets().map((i) => photos[i]?.hash), t.review.editor)}
+            title={t.review.editor.buttonTitle}
+          >
+            {t.review.editor.button}
+          </button>
+          <button
+            className="fc-btn grid-top__icon"
+            onClick={() => showSingle(focus)}
+            title={tg.top.singleTitle}
+            aria-label={tg.top.single}
+          >
+            <Icon name="photo" />
+          </button>
+          <span className="grid-top__sep" aria-hidden="true" />
+          <EventButton />
+          <SettingsButton />
+          {faceJob.kind === "running" && faceJob.total > 0 && (
+            <button className="grid-export-job" onClick={stopCountingFaces} title={te.faces.jobTitle}>
+              <JobProgress key={faceJob.jobId} compact label={te.faces.job} done={faceJob.done} total={faceJob.total} />
+            </button>
+          )}
+          {exportJob.kind === "running" && (
+            <button className="grid-export-job" onClick={() => openEventDialog("export")} title={t.event.export.progress}>
+              <JobProgress
+                key={exportJob.jobId}
+                compact
+                label={tg.exporting}
+                done={exportJob.progress?.done ?? 0}
+                total={exportJob.progress?.total ?? 0}
+                bytesDone={exportJob.progress?.bytesDone}
+                bytesTotal={exportJob.progress?.bytesTotal}
+              />
+            </button>
+          )}
+          {copyStage === "copying" ? (
+            <JobProgress
+              compact
+              label={tg.copying}
+              done={copyProgress?.done ?? 0}
+              total={copyProgress?.total ?? pendingCopies}
+              bytesDone={copyProgress?.bytesDone}
+              bytesTotal={copyProgress?.bytesTotal}
+              onCancel={cancelCopy}
+              cancelling={cancelling}
+            />
+          ) : (
+            <button
+              className="fc-btn fc-btn--primary"
+              onClick={() => void copyNow()}
+              disabled={pendingCopies === 0}
+              title={pendingCopies === 0 ? tg.top.copyNothingTitle : tg.top.copyTitle}
+            >
+              {tg.top.copy(pendingCopies)}
+            </button>
+          )}
+        </span>
+      </header>
+      <div className="grid-bar">
         <div className="grid-filters" role="group" aria-label={tg.filters.label}>
           {(["all", "undecided", "accepted", "rejected"] as Filter[]).map((f) => (
             <button
@@ -473,19 +604,19 @@ export function GridView() {
           ))}
         </select>
         {filter === "rejectedEarlier" && (
-          <button className="fc-btn" onClick={() => restorePhotos(targets(), null)} disabled={selCount === 0}>
+          <button className="grid-chip" onClick={() => restorePhotos(targets(), null)} disabled={selCount === 0}>
             {tg.top.restore(selCount)}
           </button>
         )}
         {filter === "noRaw" && (
-          <button className="fc-btn" onClick={() => toggleAddRaw(targets())} disabled={selCount === 0}>
+          <button className="grid-chip" onClick={() => toggleAddRaw(targets())} disabled={selCount === 0}>
             {tg.top.addRaw(selCount)}
           </button>
         )}
         {category === "suggested" && (
           <>
             <button
-              className="fc-btn"
+              className="grid-chip"
               onClick={() => acceptGroup(targets())}
               disabled={suggestedSel === 0}
               title={te.faces.acceptTitle}
@@ -493,7 +624,7 @@ export function GridView() {
               {te.faces.acceptMany(suggestedSel)}
             </button>
             <button
-              className="fc-btn"
+              className="grid-chip"
               onClick={() => dismissGroup(targets())}
               disabled={suggestedSel === 0}
               title={te.faces.dismissTitle}
@@ -502,83 +633,34 @@ export function GridView() {
             </button>
           </>
         )}
-        <label
-          className="review-toggle grid-stack-toggle"
-          title={tg.top.stackTitle(settings.burstGapSec)}
-        >
-          <input type="checkbox" checked={stack} onChange={(e) => setStack(e.currentTarget.checked)} />
-          <span>{tg.top.stack}</span>
-        </label>
-        <span className="grid-top__right">
-          <EventButton />
-          <SettingsButton />
+        <span className="grid-bar__view">
           <button
-            className="fc-btn"
-            onClick={() => setNaming(true)}
-            disabled={selCount === 0}
-            title={tg.top.nameTitle}
+            className={`grid-chip ${stack ? "is-active" : ""}`}
+            aria-pressed={stack}
+            onClick={() => setStack(!stack)}
+            title={tg.top.stackTitle(settings.burstGapSec)}
           >
-            {tg.top.name}
+            <Icon name="stack" />
+            {tg.top.stack}
           </button>
-          <button
-            className="fc-btn"
-            onClick={undoHere}
-            disabled={undoDepth.photos === 0}
-            title={tg.undoTitle}
+          <select
+            className={`grid-category ${blockGap ? "is-active" : ""}`}
+            aria-label={tg.blocks.label}
+            title={tg.blocks.title}
+            value={blockGap}
+            onChange={(e) => {
+              updateView({ gridBlocks: Number(e.currentTarget.value) as GridBlockGap });
+              e.currentTarget.blur();
+            }}
           >
-            {t.common.undo}
-          </button>
-          <button className="fc-btn" onClick={() => showSingle(focus)} title={tg.top.singleTitle}>
-            {tg.top.single}
-          </button>
-          <button
-            className="fc-btn"
-            onClick={() => void openInEditor(targets().map((i) => photos[i]?.hash), t.review.editor)}
-            title={t.review.editor.buttonTitle}
-          >
-            {t.review.editor.button}
-          </button>
-          {faceJob.kind === "running" && faceJob.total > 0 && (
-            <button className="grid-export-job" onClick={stopCountingFaces} title={te.faces.jobTitle}>
-              <JobProgress key={faceJob.jobId} compact label={te.faces.job} done={faceJob.done} total={faceJob.total} />
-            </button>
-          )}
-          {exportJob.kind === "running" && (
-            <button className="grid-export-job" onClick={() => openEventDialog("export")} title={t.event.export.progress}>
-              <JobProgress
-                key={exportJob.jobId}
-                compact
-                label={tg.exporting}
-                done={exportJob.progress?.done ?? 0}
-                total={exportJob.progress?.total ?? 0}
-                bytesDone={exportJob.progress?.bytesDone}
-                bytesTotal={exportJob.progress?.bytesTotal}
-              />
-            </button>
-          )}
-          {copyStage === "copying" ? (
-            <JobProgress
-              compact
-              label={tg.copying}
-              done={copyProgress?.done ?? 0}
-              total={copyProgress?.total ?? pendingCopies}
-              bytesDone={copyProgress?.bytesDone}
-              bytesTotal={copyProgress?.bytesTotal}
-              onCancel={cancelCopy}
-              cancelling={cancelling}
-            />
-          ) : (
-            <button
-              className="fc-btn fc-btn--primary"
-              onClick={() => void copyNow()}
-              disabled={pendingCopies === 0}
-              title={pendingCopies === 0 ? tg.top.copyNothingTitle : tg.top.copyTitle}
-            >
-              {tg.top.copy(pendingCopies)}
-            </button>
-          )}
+            {GRID_BLOCK_GAPS.map((g) => (
+              <option key={g} value={g}>
+                {tg.blocks.option(g)}
+              </option>
+            ))}
+          </select>
         </span>
-      </header>
+      </div>
 
       {picker && selCount > 0 && <CategoryPicker indices={targets()} onClose={() => setPicker(false)} />}
 
@@ -606,13 +688,27 @@ export function GridView() {
           <div
             className="grid-canvas"
             style={{
-              height: rows * rowH - GAP + 2 * PAD.y,
+              height: layout.height - GAP + 2 * PAD.y,
               marginLeft: PAD.left,
               width: Math.max(0, box.w),
             }}
           >
-            {visible.map((it, k) => {
-              const pos = firstRow * cols + k;
+            {blocking &&
+              shownRows.map((r) =>
+                "head" in r ? (
+                  <BlockHeader
+                    key={`b${r.head}`}
+                    block={blocking.blocks[r.head]}
+                    photos={blockPhotos.get(r.head) ?? []}
+                    top={PAD.y + r.top}
+                    onSelect={selectPhotos}
+                    onPick={(indices) => {
+                      if (selectPhotos(indices)) setPicker(true);
+                    }}
+                  />
+                ) : null,
+              )}
+            {visible.map(({ it, pos, row }) => {
               return (
                 <GridTile
                   key={it.index}
@@ -632,8 +728,8 @@ export function GridView() {
                   stackDecisions={it.stack?.map((i) => decisions[i])}
                   focused={it.index === focus}
                   selected={selected.has(it.index)}
-                  left={(pos % cols) * (tileW + GAP)}
-                  top={PAD.y + Math.floor(pos / cols) * rowH}
+                  left={(pos - row.from) * (tileW + GAP)}
+                  top={PAD.y + row.top}
                   width={tileW}
                   imageH={imageH}
                   onPick={(e) =>
@@ -653,6 +749,42 @@ export function GridView() {
         lead={<span className="grid-keys__sel">{tg.top.selected(selCount)}</span>}
         bindings={keymap}
       />
+    </div>
+  );
+}
+
+/** Above each block: when it was and how many photos. A click selects
+ * them; Category… opens the category list for them. */
+function BlockHeader({
+  block,
+  photos,
+  top,
+  onSelect,
+  onPick,
+}: {
+  block: Block;
+  /** The block's photos among the cells shown. */
+  photos: number[];
+  top: number;
+  onSelect: (indices: number[]) => void;
+  onPick: (indices: number[]) => void;
+}) {
+  const tb = useT().grid.blocks;
+  const lang = useLang();
+  return (
+    <div className="grid-block" style={{ top, height: HEAD_H - 8 }}>
+      <button className="grid-block__when" onClick={() => onSelect(photos)} title={tb.selectTitle}>
+        {blockLabel(block, lang) ?? tb.noTime}
+      </button>
+      <span className="grid-block__count">{tb.photos(photos.length)}</span>
+      <span className="grid-block__tools">
+        <button className="grid-chip" onClick={() => onSelect(photos)} title={tb.selectTitle}>
+          {tb.select}
+        </button>
+        <button className="grid-chip" onClick={() => onPick(photos)} title={tb.nameTitle}>
+          {tb.name}
+        </button>
+      </span>
     </div>
   );
 }

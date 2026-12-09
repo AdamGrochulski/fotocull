@@ -12,17 +12,97 @@
   height: 100%;
 }
 
+/* Two rows: where you are and what to do on top, what is shown below.
+   Every control of a row has the same height. */
 .grid-top {
   display: flex;
   align-items: center;
   gap: var(--fc-s4);
   flex-wrap: wrap;
 }
+.grid-top .fc-btn {
+  height: 32px;
+  padding: 0 0.9em;
+  font-size: var(--fc-fs-sm);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+}
 .grid-top__right {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: var(--fc-s2);
+}
+.grid-top .grid-top__icon,
+.grid-top .settings-gear {
+  width: 36px;
+  justify-content: center;
+  padding: 0;
+}
+.grid-top .grid-top__icon .fc-icon,
+.grid-top .settings-gear .fc-icon {
+  width: 18px;
+  height: 18px;
+}
+.grid-top .fc-btn--primary {
+  font-weight: 600;
+}
+.grid-top__sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 var(--fc-s1);
+  background: var(--fc-line-hi);
+}
+
+.grid-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s2);
+  flex-wrap: wrap;
+}
+.grid-bar__view {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s2);
+}
+
+/* Small pill button: view toggles, block actions, actions on a filter. */
+.grid-chip {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0 11px;
+  border: 1px solid var(--fc-line-hi);
+  border-radius: var(--fc-r-pill);
+  background: transparent;
+  color: var(--fc-text-muted);
+  font-family: var(--fc-sans);
+  font-size: var(--fc-fs-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--fc-t), background var(--fc-t), color var(--fc-t);
+}
+.grid-chip:not(:disabled):hover {
+  border-color: var(--fc-accent-dim);
+  color: var(--fc-text);
+}
+.grid-chip.is-active {
+  background: var(--fc-line-hi);
+  color: var(--fc-text);
+}
+.grid-chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.grid-chip:focus-visible,
+.grid-category:focus-visible,
+.grid-filter:focus-visible {
+  outline: 2px solid var(--fc-accent);
+  outline-offset: 2px;
 }
 
 .grid-tally {
@@ -42,6 +122,8 @@
 
 .grid-filters {
   display: inline-flex;
+  height: 28px;
+  box-sizing: border-box;
   border: 1px solid var(--fc-line-hi);
   border-radius: var(--fc-r-pill);
   padding: 2px;
@@ -53,17 +135,21 @@
   color: var(--fc-text-muted);
   font-family: var(--fc-sans);
   font-size: var(--fc-fs-xs);
-  padding: 4px 10px;
+  padding: 0 10px;
   border-radius: var(--fc-r-pill);
   cursor: pointer;
+}
+.grid-filter:not(.is-active):hover {
+  color: var(--fc-text);
 }
 .grid-filter.is-active {
   background: var(--fc-line-hi);
   color: var(--fc-text);
 }
 .grid-category {
+  height: 28px;
   max-width: 14rem;
-  padding: 4px 22px 4px 8px;
+  padding: 0 24px 0 11px;
   border: 1px solid var(--fc-line-hi);
   border-radius: var(--fc-r-pill);
   background-color: transparent;
@@ -290,4 +376,40 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+/* Blocks of the shoot by time: the setting in the top bar, a header row over each. */
+.grid-block {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s3);
+  padding-top: 6px;
+  border-top: 1px solid var(--fc-line);
+}
+.grid-block__when {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fc-text);
+  font-family: var(--fc-sans);
+  font-size: var(--fc-fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.grid-block__when:hover {
+  color: var(--fc-accent);
+}
+.grid-block__count {
+  font-family: var(--fc-mono);
+  font-size: var(--fc-fs-xs);
+  color: var(--fc-text-faint);
+}
+.grid-block__tools {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fc-s2);
 }
