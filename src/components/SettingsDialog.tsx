@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAppState } from "../state/appStore";
 import { useSettings } from "../state/settings";
 import { cacheSize, clearCache } from "../lib/cache";
+import { forgetPreviews } from "../lib/previews";
 import { editorProgram, pickEditor, resetEditor } from "../lib/editor";
 import {
   BURST_GAP_MAX,
@@ -78,6 +79,7 @@ export function SettingsDialog() {
     setClearing(true);
     try {
       await clearCache();
+      forgetPreviews();
       setSize(await cacheSize());
     } catch (err) {
       console.error("Failed to clear the cache:", err);

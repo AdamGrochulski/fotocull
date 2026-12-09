@@ -105,8 +105,35 @@ export async function requestPreviews(reqs: PreviewRequest[]): Promise<void> {
 
 /** Forget a failed preview and try generating it again. */
 export async function retryPreview(req: PreviewRequest): Promise<void> {
-  if (errors.delete(req.hash)) notify();
+  const known = infos.delete(req.hash);
+  if (errors.delete(req.hash) || known) notify();
   await requestPreviews([req]);
+}
+
+/**
+ * Forget every preview this window knows about. After the cache was emptied
+ * their files are gone, and a remembered path would only show a blank photo:
+ * the next request or warm-up makes them again.
+ */
+export function forgetPreviews(): void {
+  infos.clear();
+  errors.clear();
+  healed.clear();
+  notify();
+}
+
+/** Photos whose cached files went missing once already. */
+const healed = new Set<string>();
+
+/**
+ * A cached preview or thumbnail didn't load: its file was removed while the
+ * app ran. Make it again, once per photo, so a file that can't be shown for
+ * another reason doesn't loop.
+ */
+export function previewMissing(hash: string | undefined, path: string | undefined): void {
+  if (!hash || !path || healed.has(hash)) return;
+  healed.add(hash);
+  void retryPreview({ hash, path });
 }
 
 let warmListener: Promise<unknown> | null = null;
