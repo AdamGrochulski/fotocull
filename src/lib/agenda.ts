@@ -22,8 +22,7 @@ export interface AgendaRow {
 
 export type AgendaWarning =
   | { kind: "overlap"; line: number; other: number }
-  | { kind: "endBeforeStart"; line: number }
-  | { kind: "noEnd"; line: number };
+  | { kind: "endBeforeStart"; line: number };
 
 export interface AgendaParse {
   rows: AgendaRow[];
@@ -37,7 +36,7 @@ export interface AgendaParse {
 const TIME = String.raw`(\d{1,2})[:.h](\d{2})`;
 /** Any dash people put between two times or before a name, or a tilde. */
 const DASHES = "-‐‑‒–—―−~";
-const HEAD = new RegExp(String.raw`^${TIME}(?:\s*(?:[${DASHES}]|do|to|until)\s*${TIME})?(?![\d.:])`, "i");
+const HEAD = new RegExp(String.raw`^${TIME}(?:\s*(?:[${DASHES}]|do|to|until)\s*${TIME})?(?![\d]|[.:]\d)`, "i");
 const BULLET = /^\s*(?:[-*•·▪◦‣]+|\d{1,2}[.)])\s+/;
 /** Between the times and the name: dashes, a colon, a bar, a comma. */
 const LEAD = new RegExp(String.raw`^[\s${DASHES}|:,;]+`);
@@ -104,6 +103,37 @@ export function looksLikePeople(s: string): boolean {
   );
 }
 
+const NAME = String.raw`\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+){1,3}`;
+/** "by Jan Kowalski", "- prowadzi: Anna Nowak", "speaker: ..." anywhere in a line. */
+const BY = new RegExp(
+  String.raw`(?:^|\s[${DASHES}]\s|[\s,;(])(?:[Bb]y|[Pp]rowadz\p{L}*|[Pp]oprowadzi|[Ss]peaker|[Pp]relegent\p{L}*)\s*:?\s+(${NAME}(?:\s*(?:,|&|\sand\s|\soraz\s|\si\s)\s*${NAME})*)\)?`,
+  "u",
+);
+
+/** A speaker named inside the text ("... by Tomasz Porożyński", "Title
+ * (Jan Kowalski)"), and the text without it. */
+export function hiddenSpeaker(s: string): { speaker?: string; rest: string } {
+  const tidy = (t: string) => t.replace(new RegExp(String.raw`[\s${DASHES}:,;]+$`), "").trim();
+  const m = BY.exec(s);
+  if (m) return { speaker: m[1].trim(), rest: tidy(s.slice(0, m.index) + s.slice(m.index + m[0].length)) };
+  const p = /\(([^)]+)\)\s*[.!]?$/.exec(s);
+  if (p && looksLikePeople(p[1])) return { speaker: p[1].trim(), rest: tidy(s.slice(0, p.index)) };
+  return { rest: s };
+}
+
+/** Whether text after a title is its description: a sentence, not a subtitle. */
+function describes(tail: string): boolean {
+  return tail.trim().split(/\s+/).length >= 5 || /[,.!?]/.test(tail);
+}
+
+/** "Hackathon - Apply your new skills in a team..." is Hackathon. */
+function headline(s: string): string {
+  const m = new RegExp(String.raw`:\s+|\s+[${DASHES}]\s+`).exec(s);
+  if (!m) return s;
+  const head = s.slice(0, m.index).trim();
+  return head.length >= 3 && describes(s.slice(m.index + m[0].length)) ? head : s;
+}
+
 /** A line under an item's time that may be its title or speaker: short, not
  * a sentence of its description. */
 function detail(s: string): string | undefined {
@@ -137,6 +167,13 @@ export function findDate(text: string): AgendaParse["date"] {
   return undefined;
 }
 
+/** Without rooms (SK108, Hol) and "parallel": they say nothing about photos. */
+function rooms(parts: string[]): string[] {
+  return parts
+    .map((p) => p.trim())
+    .filter((p) => p && !ROOM.test(p) && !PARALLEL.test(plain(p)) && !PLACE.test(plain(p)));
+}
+
 /**
  * Read an agenda from any text: a list like `10:00-10:45 Jan Kowalski - Title`
  * or an event's whole description from its website. An item starts on a line
@@ -165,8 +202,12 @@ export function parseAgenda(text: string): AgendaParse {
       const d = open && details < 2 ? detail(body) : undefined;
       if (open && d) {
         details++;
+        const h = hiddenSpeaker(d);
         if (!open.speaker && looksLikePeople(d)) open.speaker = bare(d);
-        else if (!open.title) open.title = d;
+        else if (!open.speaker && h.speaker) {
+          open.speaker = bare(h.speaker);
+          if (!open.title && h.rest) open.title = h.rest;
+        } else if (!open.title) open.title = d;
         open.name = open.speaker ?? open.title ?? open.start;
         if (open.kind === "break" && open.speaker) open.kind = "lecture";
       } else {
@@ -178,31 +219,38 @@ export function parseAgenda(text: string): AgendaParse {
     }
     const end = m[3] !== undefined ? hhmm(m[3], m[4]) : undefined;
     const rest = clean(body.slice(m[0].length).replace(LEAD, ""));
-    let parts: string[];
-    if (rest.includes("|")) {
-      parts = rest.split(/\s*\|\s*/);
-    } else {
-      const cut = SPLIT.exec(rest);
-      parts = cut ? [rest.slice(0, cut.index), rest.slice(cut.index + cut[0].length)] : [rest];
-    }
-    // A room or "parallel" says nothing about the photos.
-    parts = parts
-      .map((p) => p.trim())
-      .filter((p) => p && !ROOM.test(p) && !PARALLEL.test(plain(p)) && !PLACE.test(plain(p)));
-    // Who speaks is told by the names; with none or two names, the first
-    // part is the speaker as in "Jan Kowalski - Title".
+    // Who speaks: named in the text ("by ..."), else told by the names; with
+    // none or two names, the first part is the speaker as in "Jan Kowalski -
+    // Title", unless the second is a description.
     let speaker: string | undefined;
     let title: string | undefined;
-    const person = parts.filter(looksLikePeople);
-    if (parts.length === 1) {
-      if (person.length) speaker = bare(parts[0]);
-      else title = parts[0];
-    } else if (person.length === 1) {
-      speaker = bare(person[0]);
-      title = parts.find((p) => p !== person[0]);
-    } else if (parts.length > 1) {
-      speaker = bare(parts[0]);
-      title = parts[1];
+    const hidden = hiddenSpeaker(rest);
+    if (hidden.speaker) {
+      speaker = bare(hidden.speaker);
+      const parts = rooms(hidden.rest.split(/\s*\|\s*/));
+      title = parts.length ? headline(parts.join(" | ")) : undefined;
+    } else {
+      let parts: string[];
+      if (rest.includes("|")) {
+        parts = rest.split(/\s*\|\s*/);
+      } else {
+        const cut = SPLIT.exec(rest);
+        parts = cut ? [rest.slice(0, cut.index), rest.slice(cut.index + cut[0].length)] : [rest];
+      }
+      parts = rooms(parts);
+      const person = parts.filter(looksLikePeople);
+      if (parts.length === 1) {
+        if (person.length) speaker = bare(parts[0]);
+        else title = headline(parts[0]);
+      } else if (person.length === 1) {
+        speaker = bare(person[0]);
+        title = headline(parts.find((p) => p !== person[0])!);
+      } else if (parts.length > 1 && describes(parts[1])) {
+        title = parts[0];
+      } else if (parts.length > 1) {
+        speaker = bare(parts[0]);
+        title = parts[1];
+      }
     }
     const kind: RowKind = !speaker && BREAK_WORDS.test(plain(rest)) ? "break" : "lecture";
     open = { line, start, end, speaker, title, name: speaker ?? title ?? start, kind };
@@ -210,18 +258,19 @@ export function parseAgenda(text: string): AgendaParse {
     rows.push(open);
   });
 
-  // Open-ended items run until the next one starts.
+  // Open-ended items run until the next one starts; the last one an hour.
   const warnings: AgendaWarning[] = [];
   rows.forEach((r, i) => {
     if (r.end) return;
     const next = rows.slice(i + 1).find((n) => minutes(n.start) > minutes(r.start));
-    if (next) {
-      r.end = next.start;
-      r.endGuessed = true;
-    } else {
-      warnings.push({ kind: "noEnd", line: r.line });
-    }
+    const until = next ? minutes(next.start) : Math.min(minutes(r.start) + 60, 23 * 60 + 59);
+    r.end = `${String(Math.floor(until / 60)).padStart(2, "0")}:${String(until % 60).padStart(2, "0")}`;
+    r.endGuessed = true;
   });
+  // A speaker with several talks: each talk goes by its title.
+  const talks = new Map<string, number>();
+  for (const r of rows) if (r.kind === "lecture" && r.speaker) talks.set(plain(r.speaker), (talks.get(plain(r.speaker)) ?? 0) + 1);
+  for (const r of rows) if (r.speaker && r.title && (talks.get(plain(r.speaker)) ?? 0) > 1) r.name = r.title;
   for (const r of rows) {
     if (r.end && minutes(r.end) <= minutes(r.start)) warnings.push({ kind: "endBeforeStart", line: r.line });
   }
@@ -294,7 +343,7 @@ export function planImport(rows: AgendaRow[], existing: OrderedCategory[]): Impo
       continue;
     }
     // A name given by hand stays; one that was just the speaker follows it.
-    const renamed = c.name !== (c.speaker ?? c.title ?? c.start);
+    const renamed = c.name !== c.speaker && c.name !== c.title && c.name !== c.start;
     const category: Category = { ...fresh, name: renamed ? c.name : fresh.name, order: c.order };
     const changed = (["name", "speaker", "title", "start", "end"] as const).some((k) => category[k] !== c[k]);
     keep.push({ id: c.id, category, changed, line: r.line });

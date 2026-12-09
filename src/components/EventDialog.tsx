@@ -401,7 +401,7 @@ function Agenda() {
                     {r.start}-{r.end ? (r.endGuessed ? <span title={ta.guessedEnd}>~{r.end}</span> : r.end) : "?"}
                   </td>
                   <td>{r.speaker ?? r.name}</td>
-                  <td>{r.title && r.title !== r.name ? r.title : ""}</td>
+                  <td>{r.title && r.title !== (r.speaker ?? r.name) ? r.title : ""}</td>
                   <td>
                     <select
                       className="ev-input"
@@ -437,7 +437,7 @@ function Agenda() {
         <ul className="ev-notes is-warn">
           {parsed.warnings.map((w, i) =>
             w.kind === "overlap" ? null : (
-              <li key={i}>{w.kind === "noEnd" ? ta.noEnd(w.line) : ta.endBeforeStart(w.line)}</li>
+              <li key={i}>{ta.endBeforeStart(w.line)}</li>
             ),
           )}
         </ul>

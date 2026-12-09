@@ -37,14 +37,52 @@ describe("parseAgenda", () => {
     expect(unparsed).toEqual([{ line: 1, text: "Program" }]);
   });
 
-  it("ends an item with only a start where the next one starts", () => {
+  it("ends an item with only a start where the next one starts, the last after an hour", () => {
     const { rows, warnings } = parseAgenda("10:00 Jan Kowalski - Wstęp\n10:30 - Anna Nowak\n11:00 Ola Lis");
     expect(rows.map((r) => [r.start, r.end, r.endGuessed ?? false, r.name])).toEqual([
       ["10:00", "10:30", true, "Jan Kowalski"],
       ["10:30", "11:00", true, "Anna Nowak"],
-      ["11:00", undefined, false, "Ola Lis"],
+      ["11:00", "12:00", true, "Ola Lis"],
     ]);
-    expect(warnings).toEqual([{ kind: "noEnd", line: 3 }]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("finds a speaker named in the text and leaves the description out", () => {
+    const text = [
+      "Join us for an exciting day at our \"Build with AI: Workshops & Hackathon\" event!",
+      "",
+      "9:30: Start of the registration",
+      "",
+      "10:00 - 11:30: Google Cloud Intro with GCP: Get acquainted with the basics of Google Cloud Platform by Tomasz Porożyński",
+      "",
+      "11:45 - 12:45: Google AI Studio with GCP: Explore the power of Google AI Studio, a tool that makes AI development accessible - by Tomasz Porożyński",
+      "",
+      "12:45 - 13:30: Refreshing lunch break with pizza at no costs!",
+      "",
+      "13:30 - 16:30: Hackathon - Apply your new skills in a team environment using Google Cloud and AI - by Tomasz Porożyński",
+      "",
+      "17:00: Announcement of Results - Celebrate the achievements of all participants!  This event is a perfect opportunity.",
+      "",
+      "Call to Action: Don't miss this chance. Sign up now!",
+    ].join("\n");
+    const { rows, warnings } = parseAgenda(text);
+    expect(rows.map((r) => [r.start, r.end, r.kind, r.name, r.speaker ?? "", r.title ?? ""])).toEqual([
+      ["09:30", "10:00", "break", "Start of the registration", "", "Start of the registration"],
+      ["10:00", "11:30", "lecture", "Google Cloud Intro with GCP", "Tomasz Porożyński", "Google Cloud Intro with GCP"],
+      ["11:45", "12:45", "lecture", "Google AI Studio with GCP", "Tomasz Porożyński", "Google AI Studio with GCP"],
+      ["12:45", "13:30", "break", "Refreshing lunch break with pizza at no costs!", "", "Refreshing lunch break with pizza at no costs!"],
+      ["13:30", "16:30", "lecture", "Hackathon", "Tomasz Porożyński", "Hackathon"],
+      ["17:00", "18:00", "lecture", "Announcement of Results", "", "Announcement of Results"],
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("takes a speaker in brackets or after prowadzi", () => {
+    const { rows } = parseAgenda("10:00-11:00 Wstęp do Rusta (Jan Kowalski)\n11:00-12:00 Warsztaty z Figmy, prowadzi: Anna Nowak");
+    expect(rows.map((r) => [r.speaker, r.title])).toEqual([
+      ["Jan Kowalski", "Wstęp do Rusta"],
+      ["Anna Nowak", "Warsztaty z Figmy"],
+    ]);
   });
 
   it("marks breaks", () => {
