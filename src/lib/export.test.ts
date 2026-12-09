@@ -62,4 +62,21 @@ describe("planExport", () => {
     const plan = planExport(archive, new Map(), labels, cats, {}, "2026-10-13", { pattern: "{date}_{orig}", ascii: false });
     expect(plan.items.map((i) => i.places[0].name)).toEqual(["2026-10-13_Ania_1", "2026-10-13_DSC2"]);
   });
+
+  it("gives each place its category's correction, or the photo's own", () => {
+    const archive: ArchivePhoto[] = [
+      { hash: "a", jpg: "jpg/A.JPG", present: true, meta: at("10:05:00") },
+      { hash: "b", jpg: "jpg/B.JPG", present: true, meta: at("10:06:00") },
+    ];
+    const labels = { a: { partners: true }, b: { partners: true } };
+    const warm = { ev: 0, temp: 20, tint: 0, contrast: 0, angle: 0 };
+    const level = { ev: 0, temp: 0, tint: 0, contrast: 0, angle: 1.5 };
+    const plan = planExport(archive, new Map(), labels, cats, {}, "2026-10-13", naming, {
+      adjust: { partners: warm },
+      photoAdjust: { b: level },
+    });
+    expect(plan.items.map((i) => i.places[0].adjust)).toEqual([warm, level]);
+    const plain = planExport(archive, new Map(), labels, cats, {}, "2026-10-13", naming);
+    expect(plain.items[0].places[0]).not.toHaveProperty("adjust");
+  });
 });

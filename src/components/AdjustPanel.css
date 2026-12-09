@@ -1,0 +1,143 @@
+/* The correction panel over the photo, top right. */
+.adjust {
+  position: absolute;
+  top: var(--fc-s2);
+  right: var(--fc-s2);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: var(--fc-s1);
+  width: 19rem;
+  padding: var(--fc-s2) var(--fc-s3);
+  border: 1px solid var(--fc-line-hi);
+  border-radius: 10px;
+  background: rgba(18, 18, 18, 0.92);
+  font-size: var(--fc-fs-sm);
+}
+
+.adjust__head {
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s2);
+}
+
+.adjust__title {
+  flex: 1;
+  font-weight: 600;
+}
+
+.adjust__before,
+.adjust__close,
+.adjust__link {
+  border: 1px solid var(--fc-line-hi);
+  border-radius: var(--fc-r-pill);
+  background: transparent;
+  color: var(--fc-text);
+  font: inherit;
+  font-size: var(--fc-fs-xs);
+  cursor: pointer;
+}
+
+.adjust__before {
+  padding: 0.1em 0.7em;
+}
+
+.adjust__before.is-on {
+  border-color: var(--fc-accent);
+  color: var(--fc-accent);
+}
+
+.adjust__close {
+  width: 1.7em;
+  height: 1.7em;
+}
+
+.adjust__link {
+  padding: 0.05em 0.6em;
+}
+
+.adjust__target {
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s2);
+  color: var(--fc-text-muted);
+}
+
+.adjust__target select {
+  flex: 1;
+  min-width: 0;
+  padding: 0.15rem 0.3rem;
+  border: 1px solid var(--fc-line-hi);
+  border-radius: 6px;
+  background: var(--fc-ground-2);
+  color: var(--fc-text);
+  font: inherit;
+}
+
+.adjust__row {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr 4.2rem;
+  align-items: center;
+  gap: var(--fc-s2);
+}
+
+.adjust__row input {
+  width: 100%;
+  accent-color: var(--fc-accent);
+}
+
+.adjust__name {
+  color: var(--fc-text-muted);
+}
+
+.adjust__value {
+  font-family: var(--fc-mono);
+  font-size: var(--fc-fs-xs);
+  text-align: right;
+}
+
+.adjust__foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.adjust__note,
+.adjust__hint {
+  margin: 0;
+  color: var(--fc-text-faint);
+  font-size: var(--fc-fs-xs);
+}
+
+.adjust__note {
+  color: var(--fc-text-muted);
+}
+
+/* "Before" on the photo while the correction is hidden. */
+.pv-before {
+  position: absolute;
+  top: var(--fc-s2);
+  left: var(--fc-s2);
+  z-index: 2;
+  padding: 0.1em 0.6em;
+  border: 1px solid var(--fc-accent);
+  border-radius: var(--fc-r-pill);
+  background: rgba(18, 18, 18, 0.8);
+  color: var(--fc-accent);
+  font-size: var(--fc-fs-xs);
+  pointer-events: none;
+}
+
+.adjust-chip {
+  max-width: 14rem;
+  padding: 0.12em 0.55em;
+  border: 1px solid var(--fc-accent-dim);
+  border-radius: var(--fc-r-pill);
+  background: transparent;
+  color: var(--fc-accent);
+  font: inherit;
+  font-size: var(--fc-fs-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}

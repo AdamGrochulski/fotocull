@@ -20,6 +20,8 @@ import {
 } from "../lib/analysis";
 import { useT } from "../i18n";
 import type { FaceBox } from "../lib/faces";
+import { adjustKeyString, cropScale, type Adjust } from "../lib/adjust";
+import { tonedFrame } from "../lib/adjustFrames";
 import "./PhotoViewer.css";
 
 interface PhotoViewerProps {
@@ -50,6 +52,10 @@ interface PhotoViewerProps {
   onToggleHistogram?: () => void;
   /** Face boxes to outline (shares of the upright picture). */
   faceBoxes?: FaceBox[];
+  /** A JPG correction to show, live (none: the photo as it is). */
+  adjust?: Adjust;
+  /** Panels over the photo (the correction). */
+  children?: React.ReactNode;
 }
 
 /** Imperative controls, driven by the review screen's keyboard shortcuts. */
@@ -126,6 +132,8 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
       showHistogram,
       onToggleHistogram,
       faceBoxes,
+      adjust,
+      children,
     },
     ref,
   ) {
@@ -158,6 +166,9 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
   showHistogramRef.current = !!showHistogram;
   const facesRef = useRef(faceBoxes);
   facesRef.current = faceBoxes;
+  const adjustRef = useRef(adjust);
+  adjustRef.current = adjust;
+  const adjustKey = adjust ? adjustKeyString(adjust) : "";
   const previewSrcRef = useRef(previewSrc);
   previewSrcRef.current = previewSrc;
   const orientationRef = useRef(orientation);
@@ -203,7 +214,22 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
     // Pixel-exact when magnifying the original, smooth otherwise.
     ctx.imageSmoothingEnabled = frame !== original || scale < 1;
     ctx.imageSmoothingQuality = "high";
-    drawUpright(ctx, frame, w, h, orientation);
+    // A correction: its tone on the frame's pixels, its straightening here
+    // (turned about the centre and cut to the frame, as the export does).
+    const adj = adjustRef.current;
+    const angle = adj?.angle ?? 0;
+    if (angle) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, w, h);
+      ctx.clip();
+      const keep = cropScale(w, h, angle);
+      ctx.translate(w / 2, h / 2);
+      ctx.scale(1 / keep, 1 / keep);
+      ctx.rotate((angle * Math.PI) / 180);
+      ctx.translate(-w / 2, -h / 2);
+    }
+    drawUpright(ctx, tonedFrame(frame, adj), w, h, orientation);
 
     // Overlays are made from the preview at a capped resolution and stretched
     // over the image; until they exist the photo shows without them.
@@ -230,12 +256,13 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
       ctx.strokeStyle = FACE_STROKE;
       for (const [x, y, bw, bh] of faces) ctx.strokeRect(x * w, y * h, bw * w, bh * h);
     }
+    if (angle) ctx.restore();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orientation]);
 
   useEffect(() => {
     draw();
-  }, [faceBoxes, draw]);
+  }, [faceBoxes, adjustKey, draw]);
 
   /** The preview's pixels, upright, at most SAMPLE_MAX_SIDE on the long side. */
   function samplePreview(): Pixels | null {
@@ -651,6 +678,7 @@ export const PhotoViewer = forwardRef<PhotoViewerHandle, PhotoViewerProps>(
 
   return (
     <div className="pv" ref={containerRef}>
+      {children}
       {error ? (
         <div className="pv-msg">{tx.loadFailed}</div>
       ) : !ready && showSpinner ? (
@@ -744,7 +772,7 @@ function usable(f: Frame | undefined): Frame | undefined {
  */
 function drawUpright(
   ctx: CanvasRenderingContext2D,
-  frame: Frame,
+  frame: Frame | HTMLCanvasElement,
   w: number,
   h: number,
   orientation?: number | null,

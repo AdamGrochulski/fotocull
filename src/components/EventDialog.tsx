@@ -1,3 +1,4 @@
+import { describeAdjust, isNoAdjust } from "../lib/adjust";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useAppState } from "../state/appStore";
@@ -557,8 +558,10 @@ function usePlan(archive: ArchivePhoto[] | undefined, scanMeta: ReadonlyMap<stri
   const { pattern, ascii } = exportSettings(event.info);
   const cats = useMemo(() => Object.fromEntries(categoryList.map((c) => [c.id, c])), [categoryList]);
   return useMemo(
-    () => archive && planExport(archive, scanMeta, labels, cats, event.clocks, event.info.date, { pattern, ascii }),
-    [archive, scanMeta, labels, cats, event.clocks, event.info.date, pattern, ascii],
+    () =>
+      archive &&
+      planExport(archive, scanMeta, labels, cats, event.clocks, event.info.date, { pattern, ascii }, event),
+    [archive, scanMeta, labels, cats, event, pattern, ascii],
   );
 }
 
@@ -575,6 +578,7 @@ function Export() {
   const job = useExportJob();
   const { archive, scanMeta, error: readError } = useArchive();
   const plan = usePlan(archive, scanMeta);
+  const ownAdjusted = plan?.items.filter((i) => !isNoAdjust(event.photoAdjust[i.hash])).length ?? 0;
   const [check, setCheck] = useState<Check>({ kind: "idle" });
   const [error, setError] = useState<string | undefined>();
   const { full, web, pattern, ascii } = exportSettings(event.info);
@@ -699,12 +703,28 @@ function Export() {
                 >
                   {first}.jpg{first !== last && " …"}
                 </span>
+                <span>
+                  {event.adjust[c.id] && (
+                    <span className="ev-export__adjust" title={describeAdjust(event.adjust[c.id], t.event.adjust)}>
+                      {t.event.adjust.inExport}
+                      <button
+                        className="ev-export__unadjust"
+                        onClick={() => updateEvent({ adjust: { [c.id]: null } })}
+                        title={t.event.adjust.inExportRemove}
+                        aria-label={t.event.adjust.inExportRemove}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  )}
+                </span>
                 <span className="ev-cat__count">{t.event.clocks.photos(plan!.counts[c.id])}</span>
               </li>
             );
           })}
         </ol>
       )}
+      {ownAdjusted > 0 && <p className="ev-hint">{t.event.adjust.ownPhotos(ownAdjusted)}</p>}
       {plan && (plan.notCopied > 0 || plan.rawOnly > 0) && (
         <ul className="ev-notes">
           {plan.notCopied > 0 && <li>{tx.notCopied(plan.notCopied)}</li>}

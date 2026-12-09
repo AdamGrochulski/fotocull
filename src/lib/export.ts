@@ -1,3 +1,4 @@
+import { effectiveAdjust, isNoAdjust, type Adjust } from "./adjust";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { MediaMeta } from "../types/photo";
@@ -20,6 +21,8 @@ export interface ArchivePhoto {
 export interface Place {
   folder: string;
   name: string;
+  /** The photo's correction in this category (its own, or the category's). */
+  adjust?: Adjust;
 }
 
 /** A photo and where it goes. */
@@ -117,6 +120,7 @@ export function planExport(
   clocks: Record<string, Clock>,
   date: string | undefined,
   naming: Pick<ExportSettings, "pattern" | "ascii">,
+  corrections: { adjust: Record<string, Adjust>; photoAdjust: Record<string, Adjust> } = { adjust: {}, photoAdjust: {} },
 ): ExportPlan {
   const slots = lectureSlots(cats, date);
   const inArchive = new Set(archive.map((p) => p.hash));
@@ -146,7 +150,8 @@ export function planExport(
       const parts = { name: categoryFileName(cats[id]), nr, width: numberWidth(counts[id]), date: day, orig };
       const name = fileStem(naming.pattern, parts, naming.ascii);
       names[id] = [names[id]?.[0] ?? name, name];
-      return { folder: cats[id].name, name };
+      const { adjust } = effectiveAdjust(corrections.photoAdjust[hash], corrections.adjust[id]);
+      return isNoAdjust(adjust) ? { folder: cats[id].name, name } : { folder: cats[id].name, name, adjust };
     }),
   }));
   const notCopied = Object.entries(labels).filter(

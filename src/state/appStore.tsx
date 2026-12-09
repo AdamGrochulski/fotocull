@@ -29,6 +29,7 @@ import { warmPreviews } from "../lib/previews";
 import { withRecent } from "../lib/settingsStore";
 import { useSettings } from "./settings";
 import { countFaces, faceCount, stopCountingFaces, subscribeFaces } from "./faces";
+import { clampAdjust, normalizeAdjust, type Adjust } from "../lib/adjust";
 import { GROUP_ID, suggestsGroup } from "../lib/faces";
 import { useT } from "../i18n";
 import {
@@ -287,8 +288,9 @@ interface AppState {
   event: EventSetup;
   /** The categories in list order; the first nine have keys. */
   categoryList: OrderedCategory[];
-  /** Change the event's categories, date or clocks (saved right away). */
-  updateEvent: (delta: Omit<EventDelta, "labels">) => void;
+  /** Change the event's categories, date, clocks or corrections (saved right
+   * away, or after a pause with `soon`). */
+  updateEvent: (delta: Omit<EventDelta, "labels">, soon?: boolean) => void;
   /** Labels set or taken off by hand, per photo hash. */
   labels: Record<string, LabelOverrides>;
   /** Each photo's labels (by hand and by time), aligned to `photos`. */
@@ -309,14 +311,28 @@ interface AppState {
   dismissGroup: (indices: number[]) => void;
 }
 
-/** The event's own values, categories and camera clocks. */
+/** The event's own values, categories, camera clocks and JPG corrections. */
 export interface EventSetup {
   info: EventInfo;
   categories: Record<string, Category>;
   clocks: Record<string, Clock>;
+  /** Per category id. */
+  adjust: Record<string, Adjust>;
+  /** A photo's own, per hash. */
+  photoAdjust: Record<string, Adjust>;
 }
 
-const NO_EVENT: EventSetup = { info: {}, categories: {}, clocks: {} };
+const NO_EVENT: EventSetup = { info: {}, categories: {}, clocks: {}, adjust: {}, photoAdjust: {} };
+
+/** Corrections as read: in range; a category's without empty ones. */
+function cleanAdjusts(map: Record<string, unknown> | undefined, keepEmpty = false): Record<string, Adjust> {
+  const out: Record<string, Adjust> = {};
+  for (const [k, v] of Object.entries(map ?? {})) {
+    const a = keepEmpty ? clampAdjust(v) : normalizeAdjust(v);
+    if (a) out[k] = a;
+  }
+  return out;
+}
 
 /** A map with changes applied (`null` deletes). */
 function patched<T>(map: Record<string, T>, changes: Record<string, T | null> | undefined): Record<string, T> {
@@ -337,6 +353,8 @@ function mergeEventDeltas(a: EventDelta, b: EventDelta): EventDelta {
     event: { ...a.event, ...b.event },
     categories: { ...a.categories, ...b.categories },
     clocks: { ...a.clocks, ...b.clocks },
+    adjust: { ...a.adjust, ...b.adjust },
+    photoAdjust: { ...a.photoAdjust, ...b.photoAdjust },
     labels,
   };
 }
@@ -802,7 +820,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Categories, labels and clocks of the event this destination holds.
       const ev = await eventOpen(destDir);
       setLabels(ev.labels);
-      setEventStored({ info: ev.event, categories: ev.categories, clocks: ev.clocks });
+      setEventStored({
+        info: ev.event,
+        categories: ev.categories,
+        clocks: ev.clocks,
+        adjust: cleanAdjusts(ev.adjust),
+        photoAdjust: cleanAdjusts(ev.photoAdjust, true),
+      });
       pendingEvent.current = {};
       savedRef.current = {
         dest: destDir,
@@ -1303,15 +1327,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** Names of the built-in categories in the language shown now. */
   const builtinNames = t.event.builtin;
 
-  function updateEvent(delta: Omit<EventDelta, "labels">) {
+  /** `soon`: save after a pause, for changes that come in a stream (sliders). */
+  function updateEvent(delta: Omit<EventDelta, "labels">, soon = false) {
     const cur = eventRef.current;
     setEventStored({
       info: patched(cur.info as Record<string, unknown>, delta.event) as EventInfo,
       categories: patched(cur.categories, delta.categories),
       clocks: patched(cur.clocks, delta.clocks),
+      adjust: patched(cur.adjust, delta.adjust),
+      photoAdjust: patched(cur.photoAdjust, delta.photoAdjust),
     });
     pendingEvent.current = mergeEventDeltas(pendingEvent.current, delta);
-    void flushSession();
+    if (soon) saveSession();
+    else void flushSession();
   }
 
   /** Label changes for photos, undoable like decisions. The built-in
