@@ -1,6 +1,7 @@
 import { AppProvider, useAppState } from "./state/appStore";
 import { SettingsProvider } from "./state/settings";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { EventDialog } from "./components/EventDialog";
 import { StartScreen } from "./components/StartScreen";
 import { ScanScreen } from "./components/ScanScreen";
 import { ReviewScreen } from "./components/ReviewScreen";
@@ -67,6 +68,7 @@ function App() {
         <Router />
         <SaveWarning />
         <SettingsDialog />
+        <EventDialog />
       </AppProvider>
     </SettingsProvider>
   );

@@ -14,8 +14,46 @@ const accept = { kind: "accept" as const, includeArw: false, newName: "" };
 const reject = { kind: "reject" as const, includeArw: false, newName: "" };
 
 function empty(n: number): DecisionState {
-  return { decisions: Array(n).fill(undefined), earlier: {}, reviewed: {}, drafts: {} };
+  return { decisions: Array(n).fill(undefined), earlier: {}, reviewed: {}, drafts: {}, labels: {} };
 }
+
+describe("labels", () => {
+  it("are applied per category and undone", () => {
+    const one = applyChanges(empty(2), [{ index: 0, hash: "a", decision: undefined, labels: { group: true } }]);
+    expect(one.state.labels).toEqual({ a: { group: true } });
+    const two = applyChanges(one.state, [
+      { index: 0, hash: "a", decision: undefined, labels: { group: null, kow: false } },
+      { index: 1, hash: "b", decision: undefined, labels: { group: true } },
+    ]);
+    expect(two.state.labels).toEqual({ a: { kow: false }, b: { group: true } });
+    const back = revert(two.state, two.entry!);
+    expect(back.state.labels).toEqual({ a: { group: true } });
+    expect(back.indices).toEqual([0, 1]);
+  });
+
+  it("change nothing when already so", () => {
+    const one = applyChanges(empty(1), [{ index: 0, hash: "a", decision: undefined, labels: { group: true } }]);
+    expect(applyChanges(one.state, [{ index: 0, hash: "a", decision: undefined, labels: { group: true } }]).entry).toBeNull();
+  });
+
+  it("go back on a photo copied meanwhile, its decision stays", () => {
+    const start = { ...empty(1), decisions: [accept], reviewed: { a: accept } };
+    const { state, entry } = applyChanges(start, [
+      { index: 0, hash: "a", decision: reject, labels: { partners: true } },
+    ]);
+    const back = revert(state, entry!, () => true);
+    expect(back.state.labels).toEqual({});
+    expect(back.state.decisions[0]).toEqual(reject);
+    expect(back.indices).toEqual([0]);
+  });
+
+  it("leave the decision and its draft alone", () => {
+    const start = { ...empty(1), drafts: { a: { includeArw: true, newName: "Ania" } } };
+    const { state } = applyChanges(start, [{ index: 0, hash: "a", decision: undefined, labels: { group: true } }]);
+    expect(state.drafts.a).toEqual({ includeArw: true, newName: "Ania" });
+    expect(state.decisions[0]).toBeUndefined();
+  });
+});
 
 describe("applyChanges + revert", () => {
   it("undoes an accept back to undecided", () => {
@@ -42,6 +80,7 @@ describe("applyChanges + revert", () => {
       earlier: { a: "rejected" },
       reviewed: { a: reject },
       drafts: {},
+      labels: {},
     };
     const { state, entry } = applyChanges(start, [
       { index: 0, hash: "a", decision: accept, earlier: null },
@@ -57,6 +96,7 @@ describe("applyChanges + revert", () => {
       earlier: { a: "rejected" },
       reviewed: { a: reject },
       drafts: {},
+      labels: {},
     };
     const { state } = applyChanges(start, [
       { index: 0, hash: "a", decision: undefined, earlier: null },
@@ -65,13 +105,13 @@ describe("applyChanges + revert", () => {
   });
 
   it("an earlier reject keeps its record while still hidden", () => {
-    const start: DecisionState = { decisions: [undefined], earlier: { a: "rejected" }, reviewed: { a: reject }, drafts: {} };
+    const start: DecisionState = { decisions: [undefined], earlier: { a: "rejected" }, reviewed: { a: reject }, drafts: {}, labels: {} };
     const { entry } = applyChanges(start, [{ index: 0, hash: "a", decision: undefined }]);
     expect(entry).toBeNull();
   });
 
   it("unqueuing an added RAW drops the session record but keeps the group", () => {
-    const start: DecisionState = { decisions: [undefined], earlier: { a: "noRaw" }, reviewed: {}, drafts: {} };
+    const start: DecisionState = { decisions: [undefined], earlier: { a: "noRaw" }, reviewed: {}, drafts: {}, labels: {} };
     const add = { kind: "accept" as const, includeArw: true, newName: "" };
     const queued = applyChanges(start, [{ index: 0, hash: "a", decision: add }]).state;
     expect(queued.reviewed.a).toEqual(add);
@@ -154,7 +194,7 @@ describe("pushUndo", () => {
     let stack = [] as ReturnType<typeof pushUndo>;
     for (let i = 0; i < UNDO_MAX + 3; i++) {
       stack = pushUndo(stack, {
-        items: [{ index: i, hash: undefined, decision: undefined, earlier: undefined, reviewed: undefined, draft: undefined }],
+        items: [{ index: i, hash: undefined, decision: undefined, earlier: undefined, reviewed: undefined, draft: undefined, labels: undefined }],
       });
     }
     expect(stack).toHaveLength(UNDO_MAX);

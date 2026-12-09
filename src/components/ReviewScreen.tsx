@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useAppState, COMPARE_MAX } from "../state/appStore";
 import { sanitizeName } from "../lib/names";
-import { hintOnly, type Binding } from "../lib/keys";
+import { digitOf, hintOnly, SHIFT_DIGITS, type Binding } from "../lib/keys";
 import { KeyLegend, useKeymap } from "./KeyLegend";
 import { useSettings } from "../state/settings";
 import { attrsFor, type Attrs } from "../state/decisions";
@@ -30,6 +30,10 @@ import { PhotoViewer, type PhotoViewerHandle } from "./PhotoViewer";
 import { GridView } from "./GridView";
 import { JobProgress } from "./JobProgress";
 import { SettingsButton } from "./SettingsDialog";
+import { EventButton } from "./EventDialog";
+import { CategoryPicker, LabelChips } from "./Labels";
+import { CaptureTime, ClockFix } from "./ClockFix";
+import { openEventDialog } from "../state/eventDialog";
 import { useT } from "../i18n";
 import type { MediaMeta, Photo } from "../types/photo";
 import "./ReviewScreen.css";
@@ -128,10 +132,17 @@ function ReviewCard({ photo }: { photo: Photo }) {
     undoDepth,
     draftFor,
     keepDraft,
+    toggleLabelKey,
+    resetLabels,
   } = useAppState();
   const t = useT();
   const lbl = t.review.keys;
   const tx = t.review.single;
+  const te = t.event;
+  /** The list of every category (K) is open. */
+  const [picker, setPicker] = useState(false);
+  /** The camera clock correction (T) is open. */
+  const [clockFix, setClockFix] = useState(false);
   const selecting = reviewMode === "select";
   // Copied (or being copied) this session: shown, but its decision is final.
   const copyStatus = photo.hash ? copyState[photo.hash] : undefined;
@@ -257,6 +268,15 @@ function ReviewCard({ photo }: { photo: Photo }) {
     { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo, keys: ["U"] } },
     { keys: ["G"], run: () => (selecting ? false : showGrid()), hint: { label: lbl.grid } },
     { keys: ["1"], run: () => viewer()?.actual(), hint: { label: "100%" } },
+    {
+      keys: SHIFT_DIGITS,
+      run: (e) => toggleLabelKey([reviewIndex], digitOf(e) ?? 0),
+      hint: { label: te.keys.categories, keys: ["Shift+1-9"] },
+    },
+    { keys: ["Shift+0"], run: () => resetLabels([reviewIndex]), hint: { label: te.keys.resetAuto, more: true } },
+    { keys: ["K"], run: () => setPicker(true), hint: { label: te.keys.pick, more: true } },
+    { keys: ["E"], run: () => openEventDialog(), hint: { label: te.keys.event, more: true } },
+    { keys: ["T"], run: () => setClockFix(true), hint: { label: te.clock.key, more: true } },
     hintOnly(lbl.accept, ["Space"]),
     hintOnly(lbl.undo, ["Backspace", "Mod+Z"]),
     hintOnly(lbl.previousNext, ["[", "]"]),
@@ -344,6 +364,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
           >
             {t.common.undo}
           </button>
+          <EventButton />
           <SettingsButton />
         </span>
       </header>
@@ -410,7 +431,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
 
       <div className="review-info">
         <span className="review-name">{photo.baseName}</span>
+        <CaptureTime photo={photo} onFix={() => setClockFix(true)} />
         <ExifReadout exif={photo.meta} />
+        <LabelChips index={reviewIndex} onAdd={() => setPicker(true)} />
         <span className="review-meta__right">
           <QualityReadout preview={preview} hasJpg={hasJpg} />
           <span className="review-chips">
@@ -475,6 +498,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
             </button>
           </>
         )}
+        {!selecting && earlierStatus === "copied" && <span className="review-copied">{tx.copiedEarlier}</span>}
         {!selecting && earlierStatus === "noRaw" && (
           <>
             <span className="review-copied">{tx.copiedNoRaw}</span>
@@ -508,6 +532,8 @@ function ReviewCard({ photo }: { photo: Photo }) {
       </div>
 
       <KeyLegend bindings={keymap} />
+      {picker && <CategoryPicker indices={[reviewIndex]} onClose={() => setPicker(false)} />}
+      {clockFix && <ClockFix photo={photo} onClose={() => setClockFix(false)} />}
     </div>
   );
 }
@@ -895,8 +921,10 @@ function ExifReadout({ exif }: { exif?: MediaMeta | null }) {
  * peaking) with its own ARW toggle, rename and accept/reject. Decisions apply to
  * that specific frame and don't advance the main review. */
 function CompareView() {
-  const { compareSet, cancelCompare, finishCompare, undo, decideMany } = useAppState();
+  const { compareSet, cancelCompare, finishCompare, undo, decideMany, toggleLabelKey, resetLabels } = useAppState();
   const t = useT();
+  const te = t.event;
+  const [picker, setPicker] = useState(false);
   const lbl = t.review.keys;
   const tx = t.review.compare;
   const indices = [...compareSet].sort((a, b) => a - b);
@@ -921,6 +949,11 @@ function CompareView() {
     { keys: ["A"], run: () => cell()?.accept(), hint: { label: lbl.accept } },
     { keys: ["X", "Delete"], run: () => cell()?.reject(), hint: { label: lbl.reject, keys: ["X"] } },
     { keys: ["R"], run: () => cell()?.toggleArw(), hint: { label: "ARW" } },
+    {
+      keys: SHIFT_DIGITS,
+      run: (e) => toggleLabelKey([indices[active]], digitOf(e) ?? 0),
+      hint: { label: te.keys.categories, keys: ["Shift+1-9"] },
+    },
     { keys: ["Enter"], run: finishCompare, hint: { label: lbl.done } },
     { keys: ["Escape"], run: cancelCompare, hint: { label: lbl.back } },
     {
@@ -930,6 +963,8 @@ function CompareView() {
     },
     { keys: ["N"], run: () => cell()?.rename(), hint: { label: lbl.rename, more: true } },
     { keys: ["0"], run: () => decideMany([indices[active]], null), hint: { label: lbl.clear, more: true } },
+    { keys: ["Shift+0"], run: () => resetLabels([indices[active]]), hint: { label: te.keys.resetAuto, more: true } },
+    { keys: ["K"], run: () => setPicker(true), hint: { label: te.keys.pick, more: true } },
     { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo, keys: ["U"], more: true } },
     { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: lbl.syncZoom, more: true } },
     { keys: ["P"], run: () => cell()?.viewer()?.togglePeaking(), hint: { label: lbl.peaking, more: true } },
@@ -974,6 +1009,10 @@ function CompareView() {
             sync={sync}
             active={k === active}
             onActivate={() => setActive(k)}
+            onPick={() => {
+              setActive(k);
+              setPicker(true);
+            }}
             handle={(h) => {
               cells.current[k] = h;
             }}
@@ -981,6 +1020,7 @@ function CompareView() {
         ))}
       </div>
       <KeyLegend bindings={keymap} />
+      {picker && <CategoryPicker indices={[indices[active]]} onClose={() => setPicker(false)} />}
     </div>
   );
 }
@@ -1000,6 +1040,7 @@ function CompareCell({
   sync,
   active,
   onActivate,
+  onPick,
   handle,
 }: {
   index: number;
@@ -1007,6 +1048,8 @@ function CompareCell({
   sync: boolean;
   active: boolean;
   onActivate: () => void;
+  /** Open the list of every category for this frame. */
+  onPick: () => void;
   handle: Ref<CellHandle>;
 }) {
   const { photos, decisions, nameSuggestions, decideAt, draftFor } = useAppState();
@@ -1098,6 +1141,9 @@ function CompareCell({
           )}
         </span>
         <ExifReadout exif={photo.meta} />
+      </div>
+      <div className="compare-cell__labels">
+        <LabelChips index={index} onAdd={onPick} />
       </div>
 
       <div className="compare-cell__controls">

@@ -38,6 +38,30 @@ import {
   type LegacyRecord,
   type StoredDecision,
 } from "../lib/session";
+import {
+  diffLabels,
+  eventOpen,
+  eventPut,
+  isEmptyEventDelta,
+  type Category,
+  type Clock,
+  type EventDelta,
+  type EventInfo,
+  type LabelOverrides,
+} from "../lib/event";
+import {
+  autoCategory,
+  correctedMs,
+  effectiveLabels,
+  lectureSlots,
+  missingBuiltins,
+  orderCategories,
+  resetAutoPatch,
+  togglePatch,
+  withBuiltins,
+  type Label,
+  type OrderedCategory,
+} from "../lib/labels";
 import type { DirStatus, FolderRole } from "../types/fs";
 import { identityPath, type Photo } from "../types/photo";
 import type { Video } from "../types/video";
@@ -51,6 +75,7 @@ import {
   type Change,
   type DecisionState,
   type EarlierStatus,
+  type LabelPatch,
   type UndoEntry,
 } from "./decisions";
 
@@ -253,6 +278,59 @@ interface AppState {
   toggleArwMany: (indices: number[]) => void;
   /** Give several photos one new name ("" keeps the original names). */
   renameMany: (indices: number[], name: string) => void;
+
+  // --- event: categories and labels ---
+  /** The destination's event: its date, categories (built-ins included) and
+   * camera clock offsets. */
+  event: EventSetup;
+  /** The categories in list order; the first nine have keys. */
+  categoryList: OrderedCategory[];
+  /** Change the event's categories, date or clocks (saved right away). */
+  updateEvent: (delta: Omit<EventDelta, "labels">) => void;
+  /** Labels set or taken off by hand, per photo hash. */
+  labels: Record<string, LabelOverrides>;
+  /** Each photo's labels (by hand and by time), aligned to `photos`. */
+  photoLabels: Label[][];
+  /** The category the clock gives each photo, aligned to `photos`. */
+  autoLabels: (string | undefined)[];
+  /** Put category `id` on the photos, or take it off when all have it. */
+  toggleLabel: (indices: number[], id: string) => void;
+  /** The same for the category with key 1-9. */
+  toggleLabelKey: (indices: number[], key: number) => void;
+  /** Give the photos' lecture and break back to the clock. */
+  resetLabels: (indices: number[]) => void;
+}
+
+/** The event's own values, categories and camera clocks. */
+export interface EventSetup {
+  info: EventInfo;
+  categories: Record<string, Category>;
+  clocks: Record<string, Clock>;
+}
+
+const NO_EVENT: EventSetup = { info: {}, categories: {}, clocks: {} };
+
+/** A map with changes applied (`null` deletes). */
+function patched<T>(map: Record<string, T>, changes: Record<string, T | null> | undefined): Record<string, T> {
+  if (!changes) return map;
+  const next = { ...map };
+  for (const [k, v] of Object.entries(changes)) {
+    if (v === null) delete next[k];
+    else next[k] = v;
+  }
+  return next;
+}
+
+/** Two unsaved event deltas as one (the later wins). */
+function mergeEventDeltas(a: EventDelta, b: EventDelta): EventDelta {
+  const labels = { ...a.labels };
+  for (const [h, cats] of Object.entries(b.labels ?? {})) labels[h] = { ...labels[h], ...cats };
+  return {
+    event: { ...a.event, ...b.event },
+    categories: { ...a.categories, ...b.categories },
+    clocks: { ...a.clocks, ...b.clocks },
+    labels,
+  };
 }
 
 /** Index results keyed by file path. */
@@ -321,7 +399,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     photos: DecisionMap;
     videos: DecisionMap;
     names: Set<string>;
-  }>({ dest: null, photos: {}, videos: {}, names: new Set() });
+    labels: Record<string, LabelOverrides>;
+  }>({ dest: null, photos: {}, videos: {}, names: new Set(), labels: {} });
+  /** Labels set by hand, per photo hash (the latest, for saving). */
+  const labelsRef = useRef<Record<string, LabelOverrides>>({});
+  const [labels, setLabelsValue] = useState<Record<string, LabelOverrides>>({});
+  function setLabels(next: Record<string, LabelOverrides>) {
+    labelsRef.current = next;
+    setLabelsValue(next);
+  }
+  /** The event as stored (built-ins are added for showing). */
+  const [eventStored, setEventStoredValue] = useState<EventSetup>(NO_EVENT);
+  const eventRef = useRef<EventSetup>(NO_EVENT);
+  function setEventStored(next: EventSetup) {
+    eventRef.current = next;
+    setEventStoredValue(next);
+  }
+  /** Event changes not saved yet (categories, date, clocks). */
+  const pendingEvent = useRef<EventDelta>({});
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The save in progress; saves run one after another. */
   const saving = useRef<Promise<void>>(Promise.resolve());
@@ -542,15 +637,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
         videos: diffDecisions(saved.videos, videos),
         names,
       };
-      if (isEmptyDelta(delta)) return;
+      const labels = { ...labelsRef.current };
+      const eventDelta: EventDelta = { ...pendingEvent.current, labels: diffLabels(saved.labels, labels) };
+      if (isEmptyDelta(delta) && isEmptyEventDelta(eventDelta)) return;
       try {
-        await sessionPut(saved.dest, delta);
-        savedRef.current = {
-          dest: saved.dest,
-          photos,
-          videos,
-          names: new Set([...saved.names, ...names]),
-        };
+        if (!isEmptyDelta(delta)) {
+          await sessionPut(saved.dest, delta);
+          savedRef.current = {
+            ...savedRef.current,
+            photos,
+            videos,
+            names: new Set([...saved.names, ...names]),
+          };
+        }
+        if (!isEmptyEventDelta(eventDelta)) {
+          const sent = pendingEvent.current;
+          pendingEvent.current = {};
+          try {
+            await eventPut(saved.dest, eventDelta);
+          } catch (err) {
+            // Changes made meanwhile are newer than the ones that failed.
+            pendingEvent.current = mergeEventDeltas(sent, pendingEvent.current);
+            throw err;
+          }
+          savedRef.current = { ...savedRef.current, labels };
+        }
         setSessionError(null);
       } catch (err) {
         // Kept in memory; the next decision or "Try again" saves it.
@@ -680,11 +791,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         a.localeCompare(b),
       );
       setNames(pool);
+      // Categories, labels and clocks of the event this destination holds.
+      const ev = await eventOpen(destDir);
+      setLabels(ev.labels);
+      setEventStored({ info: ev.event, categories: ev.categories, clocks: ev.clocks });
+      pendingEvent.current = {};
       savedRef.current = {
         dest: destDir,
         photos: { ...rev },
         videos: { ...vrev },
         names: new Set(pool),
+        labels: ev.labels,
       };
       setSessionError(null);
 
@@ -722,8 +839,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const c = copied.get(hash);
         if (c) {
           skipped++;
-          if (c.hasArw || !p.jpgPath || !p.arwPath) continue;
-          earlierNow[hash] = "noRaw";
+          // Listed for its labels; a pair whose ARW stayed behind can still get it.
+          earlierNow[hash] = c.hasArw || !p.jpgPath || !p.arwPath ? "copied" : "noRaw";
         } else if (rev[hash]?.kind === "reject") {
           skipped++;
           earlierNow[hash] = "rejected";
@@ -801,8 +918,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Copied this session: its accept left the session record for the
       // manifest, but the review still shows it as kept.
       if (p.hash && copyStateRef.current[p.hash]) return decisionsRef.current[i];
-      // Rejected earlier: stays out of this session's numbers until restored.
-      if (p.hash && earlierRef.current[p.hash] === "rejected") return undefined;
+      // Rejected or copied earlier: out of this session's numbers.
+      const before = p.hash ? earlierRef.current[p.hash] : undefined;
+      if (before === "rejected" || before === "copied") return undefined;
       const r = p.hash ? reviewed[p.hash] : undefined;
       return r ? { kind: r.kind, includeArw: r.includeArw, newName: r.newName } : undefined;
     });
@@ -979,8 +1097,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           earlier: earlierRef.current,
           reviewed: reviewedRef.current,
           drafts: draftsRef.current,
+          labels: labelsRef.current,
         }
-      : { decisions: videoDecisionsRef.current, earlier: {}, reviewed: videoReviewedRef.current, drafts: {} };
+      : {
+          decisions: videoDecisionsRef.current,
+          earlier: {},
+          reviewed: videoReviewedRef.current,
+          drafts: {},
+          labels: {},
+        };
   }
 
   function setStateOf(media: MediaTab, state: DecisionState) {
@@ -989,6 +1114,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setPhotoDecisions(state.decisions);
       setEarlier(state.earlier);
       reviewedRef.current = state.reviewed;
+      setLabels(state.labels);
     } else {
       setClipDecisions(state.decisions);
       videoReviewedRef.current = state.reviewed;
@@ -1163,6 +1289,81 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   function toggleAddRaw(all: number[]) {
     commit("photos", addRawChanges(all));
+  }
+
+  // --- event: categories and labels ---
+  /** Names of the built-in categories in the language shown now. */
+  const builtinNames = t.event.builtin;
+
+  function updateEvent(delta: Omit<EventDelta, "labels">) {
+    const cur = eventRef.current;
+    setEventStored({
+      info: patched(cur.info as Record<string, string>, delta.event) as EventInfo,
+      categories: patched(cur.categories, delta.categories),
+      clocks: patched(cur.clocks, delta.clocks),
+    });
+    pendingEvent.current = mergeEventDeltas(pendingEvent.current, delta);
+    void flushSession();
+  }
+
+  /** Label changes for photos, undoable like decisions. The built-in
+   * categories are saved with the first label, named in this language. */
+  function labelPhotos(patches: { index: number; patch: LabelPatch }[]) {
+    const changes = patches
+      .filter((p) => photos[p.index]?.hash && Object.keys(p.patch).length)
+      .map(({ index, patch }) => ({
+        index,
+        hash: photos[index].hash,
+        decision: decisionsRef.current[index],
+        labels: patch,
+      }));
+    if (!changes.length) return;
+    const builtins = missingBuiltins(eventRef.current.categories, builtinNames);
+    if (Object.keys(builtins).length) updateEvent({ categories: builtins });
+    commit("photos", changes);
+  }
+
+  const categories = useMemo(
+    () => withBuiltins(eventStored.categories, builtinNames),
+    [eventStored.categories, builtinNames],
+  );
+  const categoryList = useMemo(() => orderCategories(categories), [categories]);
+  const event = useMemo(() => ({ ...eventStored, categories }), [eventStored, categories]);
+  const slots = useMemo(() => lectureSlots(categories, eventStored.info.date), [categories, eventStored.info.date]);
+  const autoLabels = useMemo(
+    () => photos.map((p) => autoCategory(correctedMs(p.meta, eventStored.clocks), slots, eventStored.info.date)),
+    [photos, eventStored.clocks, eventStored.info.date, slots],
+  );
+  const photoLabels = useMemo(
+    () => photos.map((p, i) => effectiveLabels(p.hash ? labels[p.hash] : undefined, autoLabels[i], categories)),
+    [photos, labels, autoLabels, categories],
+  );
+
+  function toggleLabel(all: number[], id: string) {
+    const cat = categories[id];
+    const indices = all.filter((i) => photos[i]?.hash);
+    if (!cat || !indices.length) return;
+    const has = (i: number) => photoLabels[i]?.some((l) => l.id === id) ?? false;
+    const on = !indices.every(has);
+    labelPhotos(
+      indices
+        .filter((i) => has(i) !== on)
+        .map((index) => ({ index, patch: togglePatch(on, id, categories) })),
+    );
+  }
+
+  function toggleLabelKey(all: number[], key: number) {
+    const cat = categoryList.find((c) => c.key === key);
+    if (cat) toggleLabel(all, cat.id);
+  }
+
+  function resetLabels(all: number[]) {
+    labelPhotos(
+      all.map((index) => {
+        const h = photos[index]?.hash;
+        return { index, patch: resetAutoPatch(h ? labelsRef.current[h] : undefined, categories) };
+      }),
+    );
   }
 
   function decideCurrent(
@@ -1382,6 +1583,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     keepDraft,
     toggleArwMany,
     renameMany,
+    event,
+    categoryList,
+    updateEvent,
+    labels,
+    photoLabels,
+    autoLabels,
+    toggleLabel,
+    toggleLabelKey,
+    resetLabels,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

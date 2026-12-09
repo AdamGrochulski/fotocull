@@ -20,14 +20,31 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 /**
  * A key press as keymaps name it: "A", "Space", "ArrowRight", "[", "Mod+Z".
  * Mod is Ctrl, or Cmd on a Mac. Shift is left out: it already shapes the key
- * ("?" or "+"), and the few bindings that care read `e.shiftKey`.
+ * ("?" or "+"), and the few bindings that care read `e.shiftKey`. Except with
+ * a digit of the top row: Shift+1 is "Shift+1" on every layout (the key would
+ * be "!" on a Polish or US one), taken from `e.code`.
  */
-export function combo(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">): string {
+export function combo(
+  e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey"> & Partial<Pick<KeyboardEvent, "code" | "shiftKey">>,
+): string {
   let key = e.key;
-  if (key === " ") key = "Space";
+  const digit = /^Digit(\d)$/.exec(e.code ?? "");
+  if (e.shiftKey && digit) key = `Shift+${digit[1]}`;
+  else if (key === " ") key = "Space";
   else if (key.length === 1) key = key.toUpperCase();
   return (e.altKey ? "Alt+" : "") + (e.ctrlKey || e.metaKey ? "Mod+" : "") + key;
 }
+
+/** The digit 0-9 of a key press, from the top row (also with Shift) or as typed. */
+export function digitOf(e: Pick<KeyboardEvent, "key"> & Partial<Pick<KeyboardEvent, "code">>): number | undefined {
+  const m = /^Digit(\d)$/.exec(e.code ?? "") ?? /^(\d)$/.exec(e.key);
+  return m ? Number(m[1]) : undefined;
+}
+
+/** Shift+1 .. Shift+9, as `combo()` names them. */
+export const SHIFT_DIGITS = Array.from({ length: 9 }, (_, i) => `Shift+${i + 1}`);
+/** 1 .. 9. */
+export const DIGITS = Array.from({ length: 9 }, (_, i) => `${i + 1}`);
 
 /** One shortcut of a view. The same table handles the keys and draws the legend. */
 export interface Binding {
@@ -74,10 +91,12 @@ const KEY_NAMES: Record<string, string> = {
   "-": "−",
 };
 
-/** How a combo is written in the legend: "Ctrl+Z" (or "⌘Z"), "→", "Del". */
+/** How a combo is written in the legend: "Ctrl+Z" (or "⌘Z"), "→", "Del",
+ * "Shift+1" (or "⇧1"). */
 export function keyLabel(k: string): string {
-  const [, alt, mod, key] = /^(Alt\+)?(Mod\+)?(.+)$/.exec(k) ?? ["", "", "", k];
-  const prefix = (alt ? (isMac ? "⌥" : "Alt+") : "") + (mod ? (isMac ? "⌘" : "Ctrl+") : "");
+  const [, alt, mod, shift, key] = /^(Alt\+)?(Mod\+)?(Shift\+)?(.+)$/.exec(k) ?? ["", "", "", "", k];
+  const prefix =
+    (alt ? (isMac ? "⌥" : "Alt+") : "") + (mod ? (isMac ? "⌘" : "Ctrl+") : "") + (shift ? (isMac ? "⇧" : "Shift+") : "");
   return prefix + (KEY_NAMES[key] ?? key);
 }
 

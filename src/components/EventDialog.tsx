@@ -1,0 +1,669 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { useAppState } from "../state/appStore";
+import { closeEventDialog, openEventDialog, useEventDialog, type EventSection } from "../state/eventDialog";
+import { addCategories, cameraKey, missingBuiltins, renumber, strip, type OrderedCategory } from "../lib/labels";
+import {
+  archiveMeta,
+  exportCategories,
+  onExportProgress,
+  planExport,
+  type ArchivePhoto,
+  type ExportProgress,
+  type ExportReport,
+} from "../lib/export";
+import { cancelJob, isCancelled, newJobId } from "../lib/jobs";
+import { openDestFolder } from "../lib/fs";
+import type { MediaMeta } from "../types/photo";
+import { JobProgress } from "./JobProgress";
+import { formatOffset, parseOffset } from "../lib/clock";
+import { commonDate, parseAgenda, planImport, type RowKind } from "../lib/agenda";
+import type { Category } from "../lib/event";
+import { useT } from "../i18n";
+import "./SettingsDialog.css";
+import "./EventDialog.css";
+
+/** Opens the event window (also E in the review). */
+export function EventButton() {
+  const t = useT().event;
+  return (
+    <button className="fc-btn" onClick={() => openEventDialog()} title={t.buttonTitle}>
+      {t.button}
+    </button>
+  );
+}
+
+/** A new id for a category: random, so renaming never loses its labels. */
+export function newCategoryId(prefix: string): string {
+  const rand =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  return `${prefix}-${rand}`;
+}
+
+const TABS = ["categories", "agenda", "clocks", "export"] as const satisfies readonly EventSection[];
+
+/** The event window: categories, the agenda (and, later, clocks and export). */
+export function EventDialog() {
+  const section = useEventDialog();
+  const { phase } = useAppState();
+  const t = useT().event;
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    const open = section !== null && phase === "review";
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [section, phase]);
+
+  return (
+    <dialog ref={ref} className="settings event-dialog" onClose={closeEventDialog}>
+      <div className="settings__body">
+        <h2>{t.dialog.title}</h2>
+        <nav className="ev-tabs grid-filters" role="tablist">
+          {TABS.map((s) => (
+            <button
+              key={s}
+              role="tab"
+              aria-selected={section === s}
+              className={`grid-filter ${section === s ? "is-active" : ""}`}
+              onClick={() => openEventDialog(s)}
+            >
+              {t.tabs[s]}
+            </button>
+          ))}
+        </nav>
+        {section === "categories" && <Categories />}
+        {section === "agenda" && <Agenda />}
+        {section === "clocks" && <Clocks />}
+        {section === "export" && <Export />}
+        <div className="settings__actions">
+          <button className="fc-btn" onClick={closeEventDialog}>
+            {t.dialog.close}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+function Categories() {
+  const { categoryList, photoLabels, photos, labels, updateEvent } = useAppState();
+  const t = useT().event;
+  const td = t.dialog;
+  const [adding, setAdding] = useState("");
+
+  const counts = useMemo(() => {
+    const out = new Map<string, { auto: number; manual: number }>();
+    for (const list of photoLabels) {
+      for (const l of list) {
+        const c = out.get(l.id) ?? { auto: 0, manual: 0 };
+        if (l.auto) c.auto++;
+        else c.manual++;
+        out.set(l.id, c);
+      }
+    }
+    return out;
+  }, [photoLabels]);
+
+  function move(k: number, step: -1 | 1) {
+    const next = [...categoryList];
+    const j = k + step;
+    if (j < 0 || j >= next.length) return;
+    [next[k], next[j]] = [next[j], next[k]];
+    updateEvent({ categories: renumber(next) });
+  }
+
+  function rename(c: OrderedCategory, name: string) {
+    const clean = name.trim();
+    if (!clean || clean === c.name) return;
+    updateEvent({ categories: { [c.id]: { ...strip(c), name: clean } } });
+  }
+
+  async function remove(c: OrderedCategory) {
+    // Labels set by hand on any photo of this destination, not just the listed ones.
+    const byHand = Object.values(labels).filter((l) => l[c.id] === true).length;
+    if (byHand > 0) {
+      const ok = await ask(td.removeConfirm(c.name, byHand), { title: "fotocull", kind: "warning" });
+      if (!ok) return;
+    }
+    updateEvent({ categories: { [c.id]: null } });
+  }
+
+  function add() {
+    const name = adding.trim();
+    if (!name) return;
+    updateEvent({
+      categories: addCategories(categoryList, [
+        { id: newCategoryId("c"), category: { kind: "custom", name, order: 0 } },
+      ]),
+    });
+    setAdding("");
+  }
+
+  return (
+    <section className="ev-section">
+      <h3>{td.categories}</h3>
+      <p className="ev-hint">{td.categoriesHint}</p>
+      {!categoryList.some((c) => c.kind === "lecture") && (
+        <p className="ev-hint">
+          <button className="fc-btn" onClick={() => openEventDialog("agenda")}>
+            {t.tabs.agenda} →
+          </button>{" "}
+          {td.noAgenda}
+        </p>
+      )}
+      <ol className="ev-cats">
+        {categoryList.map((c, k) => {
+          const n = counts.get(c.id) ?? { auto: 0, manual: 0 };
+          const builtin = c.kind === "partners" || c.kind === "group" || c.kind === "breaks";
+          return (
+            <li key={c.id} className="ev-cat">
+              <kbd className="ev-cat__key">{c.key ? `⇧${c.key}` : ""}</kbd>
+              <NameInput value={c.name} title={td.nameTitle} onCommit={(name) => rename(c, name)} />
+              <span className="ev-cat__meta">
+                {!builtin && (
+                  <span className="ev-cat__kind">
+                    {t.kinds[c.kind]}
+                    {c.kind === "lecture" && c.start ? ` ${c.start}-${c.end ?? "?"}` : ""}
+                  </span>
+                )}
+                <span className="ev-cat__count">{td.counts(n.auto, n.manual)}</span>
+              </span>
+              <span className="ev-cat__tools">
+                <button className="fc-btn ev-icon" onClick={() => move(k, -1)} disabled={k === 0} title={td.moveUp}>
+                  ↑
+                </button>
+                <button
+                  className="fc-btn ev-icon"
+                  onClick={() => move(k, 1)}
+                  disabled={k === categoryList.length - 1}
+                  title={td.moveDown}
+                >
+                  ↓
+                </button>
+                <button
+                  className="fc-btn ev-icon"
+                  onClick={() => void remove(c)}
+                  disabled={builtin}
+                  title={builtin ? td.builtinTitle : td.removeTitle}
+                >
+                  ×
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="ev-add">
+        <input
+          className="ev-input"
+          value={adding}
+          placeholder={td.addPlaceholder}
+          onChange={(e) => setAdding(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }}
+        />
+        <button className="fc-btn" onClick={add} disabled={!adding.trim() || photos.length === 0}>
+          {td.add}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** A name edited in place, saved on Enter or when leaving the field. */
+function NameInput({ value, title, onCommit }: { value: string; title: string; onCommit: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      className="ev-input ev-cat__name"
+      value={draft}
+      title={title}
+      onChange={(e) => setDraft(e.currentTarget.value)}
+      onBlur={() => (draft.trim() ? onCommit(draft) : setDraft(value))}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          // Esc puts the name back; the next one closes the window.
+          if (draft !== value) {
+            e.preventDefault();
+            setDraft(value);
+          }
+        }
+      }}
+    />
+  );
+}
+
+/** Paste the agenda; lectures become categories, matched to the ones there
+ * are so their labels stay. Shows what was recognised before saving. */
+function Agenda() {
+  const { event, categoryList, photos, labels, updateEvent } = useAppState();
+  const t = useT().event;
+  const ta = t.agenda;
+  const [text, setText] = useState("");
+  const [swap, setSwap] = useState(false);
+  const storedDate = event.info.date ?? "";
+  const [date, setDate] = useState(() => storedDate || commonDate(photos.map((p) => p.meta?.capturedAt)) || "");
+  /** Kinds changed in the preview, per line (and its start, so edits above don't shift them). */
+  const [kinds, setKinds] = useState<Record<string, RowKind>>({});
+
+  const parsed = useMemo(() => parseAgenda(text, swap), [text, swap]);
+  const rowKey = (r: { line: number; start: string }) => `${r.line}:${r.start}`;
+  const rows = useMemo(
+    () => parsed.rows.map((r) => ({ ...r, kind: kinds[rowKey(r)] ?? r.kind })),
+    [parsed, kinds],
+  );
+  const plan = useMemo(() => planImport(rows, categoryList), [rows, categoryList]);
+  const lectures = rows.filter((r) => r.kind === "lecture");
+  const open = lectures.filter((r) => !r.end);
+  const removedLabels = useMemo(() => {
+    const ids = new Set(plan.remove.map((c) => c.id));
+    return Object.values(labels).filter((l) => Object.keys(l).some((id) => ids.has(id))).length;
+  }, [plan, labels]);
+  const status = (line: number) => {
+    const k = plan.keep.find((x) => x.line === line);
+    if (k) return k.changed ? ta.status.changed : ta.status.kept;
+    return plan.add.some((x) => x.line === line) ? ta.status.added : "";
+  };
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date);
+  const canSave = validDate && (lectures.length > 0 ? open.length === 0 : date !== storedDate);
+
+  function save() {
+    if (!canSave) return;
+    const delta: { event: { date: string }; categories?: Record<string, Category | null> } = { event: { date } };
+    if (lectures.length > 0) {
+      // Lectures in order of time, placed among the other categories.
+      const base = categoryList.filter((c) => c.kind !== "lecture");
+      const all = [
+        ...plan.keep.map((k) => ({ id: k.id, category: k.category })),
+        ...plan.add.map((a) => ({ id: newCategoryId("l"), category: a.category })),
+      ].sort((a, b) => (a.category.start ?? "").localeCompare(b.category.start ?? ""));
+      const categories: Record<string, Category | null> = addCategories(base, all);
+      for (const c of plan.remove) categories[c.id] = null;
+      delta.categories = categories;
+    }
+    updateEvent(delta);
+    setText("");
+    setKinds({});
+    openEventDialog("categories");
+  }
+
+  const lineOf = (n: number) => ta.line(n);
+  return (
+    <section className="ev-section">
+      <label className="ev-row" title={ta.dateTitle}>
+        <span className="ev-row__label">{ta.date}</span>
+        <input className="ev-input" type="date" value={date} onChange={(e) => setDate(e.currentTarget.value)} />
+      </label>
+      <h3>{ta.text}</h3>
+      <textarea
+        className="ev-input ev-agenda"
+        rows={8}
+        value={text}
+        placeholder={ta.placeholder}
+        spellCheck={false}
+        onChange={(e) => setText(e.currentTarget.value)}
+      />
+      <label className="settings__choice">
+        <input type="checkbox" checked={swap} onChange={(e) => setSwap(e.currentTarget.checked)} />
+        <span>{ta.swap}</span>
+      </label>
+
+      {rows.length > 0 && (
+        <>
+          <h3>{ta.preview}</h3>
+          <table className="ev-table">
+            <thead>
+              <tr>
+                <th>{ta.time}</th>
+                <th>{ta.name}</th>
+                <th>{ta.title}</th>
+                <th>{ta.as}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.line} className={r.kind === "lecture" ? "" : "is-muted"}>
+                  <td className="ev-mono" title={lineOf(r.line)}>
+                    {r.start}-{r.end ? (r.endGuessed ? <span title={ta.guessedEnd}>~{r.end}</span> : r.end) : "?"}
+                  </td>
+                  <td>{r.speaker ?? r.name}</td>
+                  <td>{r.title ?? ""}</td>
+                  <td>
+                    <select
+                      className="ev-input"
+                      value={r.kind}
+                      onChange={(e) => {
+                        const kind = e.currentTarget.value as RowKind;
+                        setKinds((k) => ({ ...k, [rowKey(r)]: kind }));
+                      }}
+                    >
+                      {(["lecture", "break", "skip"] as const).map((k) => (
+                        <option key={k} value={k}>
+                          {ta.kinds[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="ev-status">{r.kind === "lecture" ? status(r.line) : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {parsed.warnings.length > 0 && (
+        <ul className="ev-notes is-warn">
+          {parsed.warnings.map((w, i) => (
+            <li key={i}>
+              {w.kind === "overlap"
+                ? ta.overlap(w.line, w.other)
+                : w.kind === "noEnd"
+                  ? ta.noEnd(w.line)
+                  : ta.endBeforeStart(w.line)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {parsed.unparsed.length > 0 && (
+        <div className="ev-notes">
+          {ta.unparsed(parsed.unparsed.length)}
+          <ul>
+            {parsed.unparsed.slice(0, 8).map((u) => (
+              <li key={u.line}>
+                <span className="ev-mono">{lineOf(u.line)}</span> {u.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {lectures.length > 0 && plan.remove.length > 0 && (
+        <p className="ev-notes is-warn">
+          {ta.removed(plan.remove.map((c) => c.name).join(", "))}
+          {removedLabels > 0 && ` ${ta.removedLabels(removedLabels)}`}
+        </p>
+      )}
+
+      <p className="ev-hint">{ta.hint}</p>
+      <div className="ev-add">
+        <span />
+        <button className="fc-btn fc-btn--primary" onClick={save} disabled={!canSave}>
+          {lectures.length > 0 ? ta.save(lectures.length) : ta.saveDate}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Every camera in the photos (and any with an offset saved), with its offset. */
+function Clocks() {
+  const { event, photos, updateEvent } = useAppState();
+  const t = useT().event;
+  const cameras = useMemo(() => {
+    const out = new Map<string, { model?: string; serial?: string; count: number }>();
+    for (const p of photos) {
+      if (!p.meta?.capturedAt) continue;
+      const key = cameraKey(p.meta);
+      const c = out.get(key) ?? { model: p.meta.model ?? undefined, serial: p.meta.serial ?? undefined, count: 0 };
+      c.count++;
+      out.set(key, c);
+    }
+    for (const [key, clock] of Object.entries(event.clocks)) {
+      if (!out.has(key)) out.set(key, { model: clock.model, serial: clock.serial, count: 0 });
+    }
+    return [...out.entries()].sort((a, b) => b[1].count - a[1].count);
+  }, [photos, event.clocks]);
+
+  function set(key: string, info: { model?: string; serial?: string }, text: string) {
+    const v = text.trim() ? parseOffset(text) : 0;
+    if (v === undefined) return false;
+    const clock = v === 0 ? null : { offsetSec: v, ...(info.model ? { model: info.model } : {}), ...(info.serial ? { serial: info.serial } : {}) };
+    updateEvent({ clocks: { [key]: clock } });
+    return true;
+  }
+
+  return (
+    <section className="ev-section">
+      <p className="ev-hint">{t.clocks.hint}</p>
+      {cameras.length === 0 ? (
+        <p className="ev-hint">{t.clocks.none}</p>
+      ) : (
+        <ol className="ev-cats">
+          {cameras.map(([key, c]) => {
+            const offset = event.clocks[key]?.offsetSec ?? 0;
+            return (
+              <li key={key} className="ev-cat ev-clock">
+                <span>
+                  {c.model?.trim() || t.clock.unknown}
+                  {c.serial && <span className="ev-cat__kind"> {t.clock.serial(c.serial)}</span>}
+                </span>
+                <span className="ev-cat__count">{t.clocks.photos(c.count)}</span>
+                <OffsetInput
+                  value={offset === 0 ? "" : formatOffset(offset)}
+                  placeholder={t.clocks.placeholder}
+                  title={t.clocks.offsetTitle}
+                  onCommit={(text) => set(key, c, text)}
+                />
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** An offset edited in place, saved on Enter or when leaving the field;
+ * something that isn't one goes back to the saved value. */
+function OffsetInput({
+  value,
+  placeholder,
+  title,
+  onCommit,
+}: {
+  value: string;
+  placeholder: string;
+  title: string;
+  onCommit: (v: string) => boolean;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      className="ev-input ev-mono ev-offset"
+      value={draft}
+      placeholder={placeholder}
+      title={title}
+      onChange={(e) => setDraft(e.currentTarget.value)}
+      onBlur={() => {
+        if (draft !== value && !onCommit(draft)) setDraft(value);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+type ExportStep =
+  | { kind: "reading" }
+  | { kind: "idle"; dry?: ExportReport }
+  | { kind: "checking" }
+  | { kind: "running"; jobId: string; progress?: ExportProgress; cancelling?: boolean }
+  | { kind: "done"; report: ExportReport };
+
+/** Lay the archive out into `export/<category>/full/`: a dry run first, then
+ * the copy as a background job. */
+function Export() {
+  const { destDir, photos, labels, categoryList, event, updateEvent } = useAppState();
+  const t = useT();
+  const tx = t.event.export;
+  const [archive, setArchive] = useState<ArchivePhoto[]>();
+  const [step, setStep] = useState<ExportStep>({ kind: "reading" });
+  const [error, setError] = useState<string>();
+
+  const scanMeta = useMemo(() => {
+    const m = new Map<string, MediaMeta | null | undefined>();
+    for (const p of photos) if (p.hash && p.meta) m.set(p.hash, p.meta);
+    return m;
+  }, [photos]);
+  const cats = useMemo(() => Object.fromEntries(categoryList.map((c) => [c.id, c])), [categoryList]);
+  const plan = useMemo(
+    () => archive && planExport(archive, scanMeta, labels, cats, event.clocks, event.info.date),
+    [archive, scanMeta, labels, cats, event.clocks, event.info.date],
+  );
+
+  async function check(items = plan?.items) {
+    if (!destDir || !items) return;
+    setStep({ kind: "checking" });
+    try {
+      setStep({ kind: "idle", dry: await exportCategories(destDir, newJobId("export"), items, true) });
+    } catch (e) {
+      setError(String(e));
+      setStep({ kind: "idle" });
+    }
+  }
+
+  useEffect(() => {
+    if (!destDir) return;
+    let live = true;
+    archiveMeta(destDir, [...scanMeta.keys()])
+      .then((a) => live && (setArchive(a), setStep({ kind: "idle" })))
+      .catch((e) => live && (setError(String(e)), setStep({ kind: "idle" })));
+    return () => {
+      live = false;
+    };
+    // The archive is read once per opening; labels and clocks only re-plan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destDir]);
+
+  // The first check runs by itself once the archive is read.
+  const checked = useRef(false);
+  useEffect(() => {
+    if (plan && !checked.current && plan.items.length) {
+      checked.current = true;
+      void check(plan.items);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan]);
+
+  async function run() {
+    if (!destDir || !plan) return;
+    // Built-ins get their name saved, so every computer makes the same folder.
+    const builtins = missingBuiltins(event.categories, t.event.builtin);
+    if (Object.keys(builtins).length) updateEvent({ categories: builtins });
+    const jobId = newJobId("export");
+    setError(undefined);
+    setStep({ kind: "running", jobId });
+    const stop = await onExportProgress((p) => {
+      if (p.jobId === jobId) setStep((s) => (s.kind === "running" ? { ...s, progress: p } : s));
+    });
+    try {
+      setStep({ kind: "done", report: await exportCategories(destDir, jobId, plan.items, false) });
+    } catch (e) {
+      if (!isCancelled(e)) setError(String(e));
+      setStep({ kind: "idle" });
+    } finally {
+      stop();
+    }
+  }
+
+  const busy = step.kind === "reading" || step.kind === "checking" || step.kind === "running";
+  const shown = categoryList.filter((c) => plan?.counts[c.id]);
+  return (
+    <section className="ev-section">
+      <p className="ev-hint">{tx.hint}</p>
+      {step.kind === "reading" && <p className="ev-hint">{tx.reading}</p>}
+      {plan && plan.items.length === 0 && <p className="ev-hint">{tx.empty}</p>}
+      {shown.length > 0 && (
+        <ol className="ev-cats">
+          {shown.map((c) => (
+            <li key={c.id} className="ev-cat ev-export">
+              <span className="ev-mono">export/{c.name}/full</span>
+              <span className="ev-cat__count">{t.event.clocks.photos(plan!.counts[c.id])}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {plan && (plan.notCopied > 0 || plan.rawOnly > 0) && (
+        <ul className="ev-notes">
+          {plan.notCopied > 0 && <li>{tx.notCopied(plan.notCopied)}</li>}
+          {plan.rawOnly > 0 && <li>{tx.rawOnly(plan.rawOnly)}</li>}
+        </ul>
+      )}
+      {step.kind === "idle" && step.dry && <Outcome report={step.dry} dry />}
+      {step.kind === "done" && <Outcome report={step.report} />}
+      {error && <p className="ev-notes is-warn">{error}</p>}
+      {step.kind === "running" && (
+        <JobProgress
+          label={tx.progress}
+          done={step.progress?.done ?? 0}
+          total={step.progress?.total ?? 0}
+          bytesDone={step.progress?.bytesDone}
+          bytesTotal={step.progress?.bytesTotal}
+          current={step.progress?.current}
+          cancelling={step.cancelling}
+          onCancel={() => {
+            setStep((s) => (s.kind === "running" ? { ...s, cancelling: true } : s));
+            void cancelJob(step.jobId);
+          }}
+        />
+      )}
+      <div className="ev-add">
+        <button className="fc-btn" onClick={() => void openDestFolder().catch((e) => setError(String(e)))}>
+          {tx.open}
+        </button>
+        <span className="ev-actions">
+          <button className="fc-btn" onClick={() => void check()} disabled={busy || !plan?.items.length}>
+            {tx.check}
+          </button>
+          <button className="fc-btn fc-btn--primary" onClick={() => void run()} disabled={busy || !plan?.items.length}>
+            {tx.run}
+          </button>
+        </span>
+      </div>
+    </section>
+  );
+}
+
+function Outcome({ report, dry }: { report: ExportReport; dry?: boolean }) {
+  const tx = useT().event.export;
+  const warn = report.errors.length > 0;
+  return (
+    <div className={`ev-notes ${warn ? "is-warn" : ""}`}>
+      {dry ? tx.plan(report.added, report.removed, report.kept) : tx.done(report.added, report.removed)}
+      {report.missing > 0 && <> {tx.missing(report.missing)}</>}
+      {report.changed > 0 && <> {tx.changed(report.changed)}</>}
+      {report.foreign > 0 && <> {tx.foreign(report.foreign)}</>}
+      {report.cancelled && <> {tx.cancelled}</>}
+      {warn && (
+        <>
+          {" "}
+          {tx.errors(report.errors.length)}
+          <ul>
+            {report.errors.slice(0, 8).map((e, i) => (
+              <li key={i}>{e}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

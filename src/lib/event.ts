@@ -1,0 +1,92 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/** What a category is for. Lectures come from the agenda; partners, group
+ * photos and breaks are always there; custom ones are added by hand. */
+export type CategoryKind = "lecture" | "partners" | "group" | "breaks" | "custom";
+
+export interface Category {
+  kind: CategoryKind;
+  /** Shown in the app and used as the folder name. */
+  name: string;
+  /** Lectures: who gives it, what about, and when (`HH:MM`, local time). */
+  speaker?: string;
+  title?: string;
+  start?: string;
+  end?: string;
+  /** Position in the list; the first nine get Shift+1-9. */
+  order: number;
+}
+
+/** How far one camera's clock is off. */
+export interface Clock {
+  offsetSec: number;
+  model?: string;
+  serial?: string;
+}
+
+/** Labels given to one photo by hand, per category: true added, false taken
+ * off (an automatic one too). Categories not listed follow the automatic
+ * assignment. */
+export type LabelOverrides = Record<string, boolean>;
+
+/** The event's own values. */
+export interface EventInfo {
+  /** `YYYY-MM-DD`; lectures are matched on this day only. */
+  date?: string;
+}
+
+/** Every computer's event data for one destination, merged (latest wins). */
+export interface EventView {
+  event: EventInfo;
+  categories: Record<string, Category>;
+  labels: Record<string, LabelOverrides>;
+  clocks: Record<string, Clock>;
+}
+
+/** Changes since the last save; `null` clears a value on every computer. */
+export interface EventDelta {
+  event?: Partial<Record<keyof EventInfo, string | null>>;
+  categories?: Record<string, Category | null>;
+  labels?: Record<string, Record<string, boolean | null>>;
+  clocks?: Record<string, Clock | null>;
+}
+
+/** Open a destination's event (`.fotocull/event-*.json`). */
+export async function eventOpen(destDir: string): Promise<EventView> {
+  return invoke<EventView>("event_open", { destDir });
+}
+
+/** Save changes to this computer's event file in the destination. */
+export async function eventPut(destDir: string, delta: EventDelta): Promise<void> {
+  await invoke("event_put", { destDir, delta });
+}
+
+/** What changed from `saved` to `now`, per photo and category: the new state
+ * or `null` (back to automatic). */
+export function diffLabels(
+  saved: Record<string, LabelOverrides>,
+  now: Record<string, LabelOverrides>,
+): Record<string, Record<string, boolean | null>> {
+  const out: Record<string, Record<string, boolean | null>> = {};
+  const put = (hash: string, cat: string, v: boolean | null) => {
+    (out[hash] ??= {})[cat] = v;
+  };
+  for (const [hash, cats] of Object.entries(now)) {
+    const before = saved[hash] ?? {};
+    for (const [cat, v] of Object.entries(cats)) {
+      if (before[cat] !== v) put(hash, cat, v);
+    }
+    for (const cat of Object.keys(before)) {
+      if (!(cat in cats)) put(hash, cat, null);
+    }
+  }
+  for (const [hash, cats] of Object.entries(saved)) {
+    if (hash in now) continue;
+    for (const cat of Object.keys(cats)) put(hash, cat, null);
+  }
+  return out;
+}
+
+export function isEmptyEventDelta(d: EventDelta): boolean {
+  return [d.event, d.categories, d.labels, d.clocks].every((m) => !m || Object.keys(m).length === 0);
+}

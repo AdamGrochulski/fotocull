@@ -19,6 +19,12 @@ use crate::roots::Roots;
 /// only new files instead of every byte again. Lives in the app cache dir.
 const CACHE_FILE: &str = "index-cache.json";
 const CACHE_VERSION: u32 = 1;
+/// What reading the EXIF gives: 2 added the camera's serial number. Files
+/// cached by an older version get their EXIF read again, from the head of the
+/// file only, never hashed again.
+const META_VERSION: u32 = 2;
+/// Enough of a JPG to hold its EXIF (an APP1 segment is at most 64 KiB).
+const META_HEAD: usize = 256 * 1024;
 /// Entries not seen for this long are dropped on save.
 const CACHE_MAX_AGE_SECS: i64 = 365 * 24 * 3600;
 
@@ -38,6 +44,9 @@ struct CachedFile {
     meta: Option<MediaMeta>,
     /// Unix seconds of the last scan that saw the file.
     seen: i64,
+    /// `META_VERSION` of the EXIF read (0 before there was one).
+    #[serde(default)]
+    meta_v: u32,
 }
 
 static CACHE: Mutex<Option<IndexCache>> = Mutex::new(None);
@@ -172,6 +181,15 @@ fn hash_and_meta(
     Ok((format!("{:x}", hasher.finalize()), meta))
 }
 
+/// EXIF only, from the head of the file (the whole file for RAW containers
+/// that keep it further in).
+fn read_meta(path: &str) -> Option<MediaMeta> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut buf = vec![0u8; META_HEAD];
+    let n = read_full(&mut file, &mut buf).ok()?;
+    parse_meta(&buf[..n]).or_else(|| parse_meta_file(path))
+}
+
 /// Hash the given files (photo identity files or MP4 clips), read their EXIF,
 /// and mark which ones the destination's manifest already holds.
 ///
@@ -279,10 +297,13 @@ fn index_files(
     let mut results: Vec<Option<IndexResult>> = vec![None; total];
     let mut learned: Vec<(String, CachedFile)> = Vec::new();
     let mut misses: Vec<Miss> = Vec::new();
+    // Known, but with EXIF read by an older version.
+    let mut stale: Vec<(usize, String, CachedFile)> = Vec::new();
     for (pos, path) in paths.iter().enumerate() {
         token.check()?;
         match file_key(path) {
             Ok((key, size)) => match cached(&key) {
+                Some(hit) if photos && hit.meta_v < META_VERSION => stale.push((pos, key, hit)),
                 Some(hit) => {
                     results[pos] = Some(result_for(path, Ok(&hit)));
                     learned.push((key, hit));
@@ -294,7 +315,7 @@ fn index_files(
     }
 
     let bytes_total: u64 = misses.iter().map(|m| m.size).sum();
-    let done = AtomicUsize::new(total - misses.len());
+    let done = AtomicUsize::new(total - misses.len() - stale.len());
     let bytes_done = AtomicU64::new(0);
     let progress = || IndexProgress {
         job_id: job_id.to_string(),
@@ -305,6 +326,26 @@ fn index_files(
         bytes_total,
     };
     on_progress(progress());
+
+    // EXIF read again for files cached by an older version: a small read each.
+    let refreshed: Vec<(usize, String, CachedFile)> = stale
+        .into_par_iter()
+        .map(|(pos, key, mut file)| {
+            if token.check().is_ok() {
+                if let Some(meta) = read_meta(&paths[pos]) {
+                    file.meta = Some(meta);
+                }
+                file.meta_v = META_VERSION;
+            }
+            done.fetch_add(1, Ordering::Relaxed);
+            on_progress(progress());
+            (pos, key, file)
+        })
+        .collect();
+    for (pos, key, file) in refreshed {
+        results[pos] = Some(result_for(&paths[pos], Ok(&file)));
+        learned.push((key, file));
+    }
 
     // Pass 2: card reads dominate; rayon overlaps them with hashing across cores.
     let on_chunk = |n: u64| {
@@ -319,7 +360,9 @@ fn index_files(
             let path = &paths[m.pos];
             let outcome = token.check().and_then(|_| {
                 hash_and_meta(path, photos, &on_chunk)
-                    .map(|(hash, meta)| (m.key.clone(), CachedFile { hash, meta, seen: 0 }))
+                    .map(|(hash, meta)| {
+                        (m.key.clone(), CachedFile { hash, meta, seen: 0, meta_v: META_VERSION })
+                    })
             });
             done.fetch_add(1, Ordering::Relaxed);
             on_progress(progress());
@@ -447,6 +490,32 @@ mod tests {
         assert_eq!(results[0].copied, Some(Copied { has_arw: false, renamed: false }));
         assert_eq!(results[1].copied, Some(Copied { has_arw: true, renamed: true }));
         assert_eq!(results[2].copied, None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn old_cache_entry_reads_exif_again_without_hashing() {
+        let dir = std::env::temp_dir().join(format!("fotocull-index-stale-{}", std::process::id()));
+        let dest = dir.join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+        let p = dir.join("DSC1.JPG");
+        std::fs::write(&p, b"no exif in here").unwrap();
+        let path = p.to_string_lossy().to_string();
+        let (key, _) = file_key(&path).unwrap();
+        // Cached by an older version: a hash it would never compute again.
+        let cache_file = dir.join("index-cache.json");
+        let old = CachedFile { hash: "cafe".into(), meta: None, seen: 1, meta_v: 0 };
+        let entries = HashMap::from([(key.clone(), old)]);
+        save_cache(&cache_file, &IndexCache { version: CACHE_VERSION, entries });
+        *CACHE.lock().unwrap() = None;
+        let token = CancelToken::default();
+        let dest_dir = dest.to_string_lossy().to_string();
+        let results =
+            index_files(Some(&cache_file), &dest_dir, vec![path], "photo", "j", &token, |_| {}).unwrap();
+        assert_eq!(results[0].hash.as_deref(), Some("cafe"), "not hashed again");
+        let entry = CACHE.lock().unwrap().as_ref().unwrap().entries[&key].clone();
+        assert_eq!(entry.meta_v, META_VERSION);
+        *CACHE.lock().unwrap() = None;
         std::fs::remove_dir_all(dir).unwrap();
     }
 
