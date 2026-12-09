@@ -7,7 +7,17 @@ import { useSettings } from "../state/settings";
 import { useT } from "../i18n";
 import logotype from "../assets/fotocull-logotyp.svg";
 import { Icon } from "./Icon";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { version } from "../../package.json";
 import "./StartScreen.css";
+
+const GITHUB = "https://github.com/AdamGrochulski";
+
+/** In the system browser: the app's own window never leaves the app. */
+function openLink(e: React.MouseEvent<HTMLAnchorElement>) {
+  e.preventDefault();
+  openUrl(e.currentTarget.href).catch((err) => console.warn("Link not opened:", err));
+}
 
 /**
  * Start screen (Stage 1): source and destination folder selection + validation.
@@ -47,6 +57,16 @@ export function StartScreen() {
       >
         {ts.scan} →
       </button>
+
+      <footer className="start-screen__foot">
+        <a href={`${GITHUB}/fotocull/releases/tag/v${version}`} title={ts.release} onClick={openLink}>
+          v{version}
+        </a>
+        <span aria-hidden="true">·</span>
+        <a href={GITHUB} title={ts.author} onClick={openLink}>
+          GitHub <Icon name="external" />
+        </a>
+      </footer>
     </div>
   );
 }

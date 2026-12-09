@@ -7,6 +7,8 @@ const plNum = (x: number, digits: number) => x.toFixed(digits).replace(".", ",")
 export const en = {
   start: {
     tagline: "Fast photo culling from your SD card: keep, reject, copy.",
+    release: "What's new in this version",
+    author: "Adam Grochulski on GitHub",
     pickSource: "Choose the source card or folder",
     pickDest: "Choose the destination folder",
     scanError: (err: string) => `Scan error: ${err}`,
@@ -211,6 +213,8 @@ const zZdjec = (n: number) => plPlural(n, "zdjęcia", "zdjęć", "zdjęć");
 export const pl: Shape<typeof en> = {
   start: {
     tagline: "Szybka selekcja zdjęć z karty SD: zostaw, odrzuć, skopiuj.",
+    release: "Co nowego w tej wersji",
+    author: "Adam Grochulski na GitHubie",
     pickSource: "Wybierz kartę lub folder źródłowy",
     pickDest: "Wybierz folder docelowy",
     scanError: (err) => `Błąd skanowania: ${err}`,
