@@ -12,6 +12,9 @@ export default defineConfig(async () => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+  // Every asset as a file of its own: the app's CSP allows no data: images,
+  // and a small SVG (the logotype) would otherwise be inlined as one.
+  build: { assetsInlineLimit: 0 },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,
