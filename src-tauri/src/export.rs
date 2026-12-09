@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::adjust::Adjust;
 use crate::copy::{candidate_name, copy_verified, part_path, write_verified, OnChunk, PART_SUFFIX};
 use crate::exif::{parse_meta, MediaMeta};
 use crate::jobs::{CancelToken, Jobs, Throttle, PROGRESS_EVERY};
@@ -104,11 +105,14 @@ impl Variant {
         }
     }
 
-    /// How a file of this variant is made: a change makes every such file again.
-    fn recipe(self) -> &'static str {
-        match self {
-            Variant::Full => "",
-            Variant::Web => web::RECIPE,
+    /// How a file of this variant is made: a change makes every such file
+    /// again. A plain copy has none; a correction adds its values.
+    fn recipe(self, adjust: Option<&Adjust>) -> String {
+        match (self, adjust) {
+            (Variant::Full, None) => String::new(),
+            (Variant::Full, Some(a)) => format!("{}:{}", web::FULL_RECIPE, a.key()),
+            (Variant::Web, None) => web::RECIPE.to_string(),
+            (Variant::Web, Some(a)) => format!("{}:{}", web::RECIPE, a.key()),
         }
     }
 }
@@ -135,6 +139,9 @@ impl Variants {
 pub struct Place {
     pub folder: String,
     pub name: String,
+    /// The category's (or the photo's own) JPG correction.
+    #[serde(default)]
+    pub adjust: Option<Adjust>,
 }
 
 /// A photo and where it goes.
@@ -331,12 +338,33 @@ struct Slot {
     src: PathBuf,
     src_sha: String,
     size: u64,
+    /// None for a retouched version: it is used as it is.
+    adjust: Option<Adjust>,
 }
 
 impl Slot {
+    fn recipe(&self) -> String {
+        self.variant.recipe(self.adjust.as_ref())
+    }
+
+    /// A copy of the source file, not a picture made from it.
+    fn copies(&self) -> bool {
+        self.variant == Variant::Full && self.adjust.is_none()
+    }
+
+    /// The file's bytes when it is made rather than copied.
+    fn render(&self) -> Result<Vec<u8>, String> {
+        let src = std::fs::read(&self.src).map_err(|e| format!("cannot read {}: {e}", self.src.display()))?;
+        let made = match (self.variant, &self.adjust) {
+            (Variant::Full, Some(a)) => web::render_full(&src, a),
+            (_, a) => web::render(&src, a.as_ref()),
+        };
+        made.map_err(|e| format!("{}: {e}", self.src.display()))
+    }
+
     /// `w` was made the way this slot's file is made now.
     fn made_by(&self, w: &Written) -> bool {
-        w.source() == self.src_sha && w.recipe == self.variant.recipe()
+        w.source() == self.src_sha && w.recipe == self.recipe()
     }
 
     fn written(&self, sha: String) -> Written {
@@ -344,7 +372,7 @@ impl Slot {
             photo: self.photo.clone(),
             sha,
             src: (self.src_sha != self.photo).then(|| self.src_sha.clone()),
-            recipe: self.variant.recipe().to_string(),
+            recipe: self.recipe(),
         }
     }
 
@@ -354,10 +382,7 @@ impl Slot {
             return None;
         }
         let sha = hash_file(&file.to_string_lossy()).ok()?;
-        let want = match self.variant {
-            Variant::Full => self.src_sha.clone(),
-            Variant::Web => sha_of(&web::render(&std::fs::read(&self.src).ok()?).ok()?),
-        };
+        let want = if self.copies() { self.src_sha.clone() } else { sha_of(&self.render().ok()?) };
         (sha == want).then_some(sha)
     }
 }
@@ -418,29 +443,32 @@ fn plan(
     let mut missing: HashSet<&str> = HashSet::new();
     for item in items {
         token.check()?;
-        let places: Vec<(String, String)> = item
+        let places: Vec<(String, String, Option<Adjust>)> = item
             .places
             .iter()
-            .filter_map(|p| Some((sanitize_name(&p.folder)?, sanitize_name(&p.name)?)))
+            .filter_map(|p| {
+                let adjust = p.adjust.map(Adjust::clamped).filter(|a| !a.is_none());
+                Some((sanitize_name(&p.folder)?, sanitize_name(&p.name)?, adjust))
+            })
             .collect();
         if places.is_empty() {
             continue;
         }
         let stored = manifest.entries.get(&item.hash).and_then(|e| e.target_jpg_path.as_deref());
         let original = stored.and_then(|p| archive_file(dest, p)).filter(|f| f.is_file());
-        let (src, src_sha) = match (retouched.by_photo.get(&item.hash), original) {
+        let (src, src_sha, retouch) = match (retouched.by_photo.get(&item.hash), original) {
             (Some(r), _) => {
                 report.retouched += 1;
-                (r.path.clone(), r.sha.clone())
+                (r.path.clone(), r.sha.clone(), true)
             }
-            (None, Some(file)) => (file, item.hash.clone()),
+            (None, Some(file)) => (file, item.hash.clone(), false),
             (None, None) => {
                 missing.insert(&item.hash);
                 continue;
             }
         };
         let size = std::fs::metadata(&src).map(|m| m.len()).unwrap_or(0);
-        for (category, stem) in places {
+        for (category, stem, adjust) in places {
             for variant in variants.list() {
                 let folder = folder_rel(&category, variant);
                 let key = (folder.to_lowercase(), item.hash.clone());
@@ -456,6 +484,7 @@ fn plan(
                     src: src.clone(),
                     src_sha: src_sha.clone(),
                     size,
+                    adjust: if retouch { None } else { adjust },
                 });
             }
         }
@@ -773,7 +802,8 @@ fn run(
         (s.on_progress)(p);
     };
     let write_photo = |group: &Vec<(usize, String)>| {
-        let mut rendered: Option<Result<Vec<u8>, String>> = None;
+        // Made once per recipe: categories with the same correction share it.
+        let mut rendered: HashMap<String, Result<Vec<u8>, String>> = HashMap::new();
         for (i, rel) in group {
             if token.is_cancelled() {
                 return;
@@ -787,30 +817,24 @@ fn run(
                 if dst.exists() {
                     return Err(format!("{rel} already exists"));
                 }
-                match slot.variant {
-                    Variant::Full => {
-                        let mut on_chunk = |n: u64| {
-                            token.check()?;
-                            moved(n, rel);
-                            Ok(())
-                        };
-                        let chunk: OnChunk = &mut on_chunk;
-                        copy_verified(&slot.src, &dst, machine, chunk)
-                    }
-                    Variant::Web => {
-                        let bytes = rendered
-                            .get_or_insert_with(|| {
-                                let src = std::fs::read(&slot.src)
-                                    .map_err(|e| format!("cannot read {}: {e}", slot.src.display()))?;
-                                web::render(&src).map_err(|e| format!("{}: {e}", slot.src.display()))
-                            })
-                            .as_ref()
-                            .map_err(Clone::clone)?;
+                if slot.copies() {
+                    let mut on_chunk = |n: u64| {
                         token.check()?;
-                        let sha = write_verified(bytes, &dst, machine)?;
-                        moved(slot.size, rel);
-                        Ok(sha)
-                    }
+                        moved(n, rel);
+                        Ok(())
+                    };
+                    let chunk: OnChunk = &mut on_chunk;
+                    copy_verified(&slot.src, &dst, machine, chunk)
+                } else {
+                    let bytes = rendered
+                        .entry(slot.recipe())
+                        .or_insert_with(|| slot.render())
+                        .as_ref()
+                        .map_err(Clone::clone)?;
+                    token.check()?;
+                    let sha = write_verified(bytes, &dst, machine)?;
+                    moved(slot.size, rel);
+                    Ok(sha)
                 }
             })();
             let mut s = lock();
@@ -899,11 +923,15 @@ mod tests {
                 .iter()
                 .map(|(h, places)| ExportItem {
                     hash: h.to_string(),
-                    places: places.iter().map(|(f, n)| Place { folder: f.to_string(), name: n.to_string() }).collect(),
+                    places: places.iter().map(|(f, n)| Place { folder: f.to_string(), name: n.to_string(), adjust: None }).collect(),
                 })
                 .collect();
+            self.go_items(machine, &items, variants, dry_run)
+        }
+
+        fn go_items(&self, machine: &str, items: &[ExportItem], variants: Variants, dry_run: bool) -> ExportReport {
             let opts = Opts { variants, dry_run, threads: 2 };
-            run(&self.s(), machine, &items, &opts, &CancelToken::default(), |_| {}).unwrap()
+            run(&self.s(), machine, items, &opts, &CancelToken::default(), |_| {}).unwrap()
         }
 
         fn has(&self, rel: &str) -> bool {
@@ -1034,6 +1062,52 @@ mod tests {
     }
 
     #[test]
+    fn a_correction_makes_both_versions_and_a_change_makes_them_again() {
+        let d = Dest::new("adjust");
+        let h = d.archive(&[("jpg/DSC1.JPG", &jpeg(1))]);
+        let item = |folder: &str, adjust: Option<Adjust>| ExportItem {
+            hash: h[0].clone(),
+            places: vec![Place { folder: folder.into(), name: format!("{folder}_001"), adjust }],
+        };
+        let warm = Adjust { ev: 0.3, temp: 20.0, angle: 2.0, ..Default::default() };
+        let r = d.go_items("m", &[item("A", Some(warm)), item("B", None)], BOTH, false);
+        assert_eq!(r.added, 4, "{r:?}");
+        let original = std::fs::read(d.dir.join("jpg/DSC1.JPG")).unwrap();
+        let full_a = std::fs::read(d.dir.join("export/A/full/A_001.jpg")).unwrap();
+        let full_b = std::fs::read(d.dir.join("export/B/full/B_001.jpg")).unwrap();
+        // B is a copy; A is made again, a little smaller from straightening.
+        assert_eq!(full_b, original);
+        assert_ne!(full_a, original);
+        let (w, _) = crate::imaging::size(&full_a).unwrap();
+        assert!(w < crate::imaging::size(&original).unwrap().0);
+
+        // Unchanged: nothing to do. A new correction for A: only A's files.
+        let r = d.go_items("m", &[item("A", Some(warm)), item("B", None)], BOTH, true);
+        assert_eq!((r.added, r.removed, r.kept), (0, 0, 4), "{r:?}");
+        let cooler = Adjust { temp: -10.0, ..warm };
+        let r = d.go_items("m", &[item("A", Some(cooler)), item("B", None)], BOTH, false);
+        assert_eq!((r.added, r.removed, r.kept), (2, 2, 2), "{r:?}");
+        // A correction of nothing at all is no correction: A becomes a copy again.
+        let r = d.go_items("m", &[item("A", Some(Adjust::default())), item("B", None)], FULL, false);
+        assert_eq!(std::fs::read(d.dir.join("export/A/full/A_001.jpg")).unwrap(), original, "{r:?}");
+    }
+
+    #[test]
+    fn a_retouched_version_is_used_as_it_is() {
+        let d = Dest::new("adjust-retouch");
+        let h = d.archive(&[("jpg/DSC1.JPG", &jpeg(1))]);
+        std::fs::create_dir_all(d.dir.join("retouched")).unwrap();
+        std::fs::write(d.dir.join("retouched/DSC1.jpg"), jpeg(2)).unwrap();
+        let item = ExportItem {
+            hash: h[0].clone(),
+            places: vec![Place { folder: "A".into(), name: "A_001".into(), adjust: Some(Adjust { ev: 1.0, ..Default::default() }) }],
+        };
+        let r = d.go_items("m", &[item], FULL, false);
+        assert_eq!(r.retouched, 1);
+        assert_eq!(std::fs::read(d.dir.join("export/A/full/A_001.jpg")).unwrap(), jpeg(2));
+    }
+
+    #[test]
     fn removed_label_deletes_own_file_only() {
         let d = Dest::new("remove");
         let h = d.archive(&[("jpg/DSC1.JPG", b"one"), ("jpg/DSC2.JPG", b"two")]);
@@ -1082,7 +1156,7 @@ mod tests {
         std::fs::write(d.dir.join("export/G/full/G_1.jpg"), "card one").unwrap();
         std::fs::write(d.dir.join("export/G/full/G_2.jpg"), "something else").unwrap();
         std::fs::create_dir_all(d.dir.join("export/W/web")).unwrap();
-        std::fs::write(d.dir.join("export/W/web/W_1.jpg"), web::render(&web_one).unwrap()).unwrap();
+        std::fs::write(d.dir.join("export/W/web/W_1.jpg"), web::render(&web_one, None).unwrap()).unwrap();
         let items: &[(&str, &[(&str, &str)])] = &[(&h[0], &[("G", "G_1")]), (&h[1], &[("G", "G_2")]), (&h[2], &[("W", "W_1")])];
         let r = d.go("m", items, Variants { full: true, web: false }, false);
         assert_eq!((r.added, r.kept), (2, 1), "{r:?}");
@@ -1107,7 +1181,7 @@ mod tests {
         let items: Vec<ExportItem> = h
             .iter()
             .enumerate()
-            .map(|(i, h)| ExportItem { hash: h.clone(), places: vec![Place { folder: "G".into(), name: format!("G_{i}") }] })
+            .map(|(i, h)| ExportItem { hash: h.clone(), places: vec![Place { folder: "G".into(), name: format!("G_{i}"), adjust: None }] })
             .collect();
         let token = CancelToken::default();
         let opts = Opts { variants: FULL, dry_run: false, threads: 1 };

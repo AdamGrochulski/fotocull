@@ -1,8 +1,9 @@
 //! What the app knows about the event a destination holds: its categories
 //! (lectures from the agenda, partners, group photos, breaks, own ones), the
 //! labels given to photos by hand, each camera's clock offset and the event's
-//! own values (its date). `.fotocull/event-<machine>.json`, one file per
-//! computer, all of them read, like the sessions.
+//! own values (its date), and the JPG corrections per category and per photo.
+//! `.fotocull/event-<machine>.json`, one file per computer, all of them read,
+//! like the sessions.
 //!
 //! Every value is a register: per key the latest write wins, and clearing one
 //! writes a tombstone that wins over older values written elsewhere. Labels are
@@ -45,6 +46,12 @@ struct Shard {
     labels: HashMap<String, Regs>,
     #[serde(default)]
     clocks: Regs,
+    /// Category id → its JPG correction.
+    #[serde(default)]
+    adjust: Regs,
+    /// Photo hash → a correction of its own, in place of its categories'.
+    #[serde(default)]
+    photo_adjust: Regs,
     /// Sections written by later versions, kept as they are.
     #[serde(flatten)]
     other: serde_json::Map<String, Value>,
@@ -58,6 +65,8 @@ pub struct EventView {
     pub categories: HashMap<String, Value>,
     pub labels: HashMap<String, HashMap<String, Value>>,
     pub clocks: HashMap<String, Value>,
+    pub adjust: HashMap<String, Value>,
+    pub photo_adjust: HashMap<String, Value>,
 }
 
 /// Changes since the last save: a value, or `None` to clear one.
@@ -72,6 +81,10 @@ pub struct EventDelta {
     pub labels: HashMap<String, HashMap<String, Option<Value>>>,
     #[serde(default)]
     pub clocks: HashMap<String, Option<Value>>,
+    #[serde(default)]
+    pub adjust: HashMap<String, Option<Value>>,
+    #[serde(default)]
+    pub photo_adjust: HashMap<String, Option<Value>>,
 }
 
 fn own_path(dest_dir: &str, machine: &str) -> PathBuf {
@@ -112,6 +125,8 @@ fn merge(shards: &[Shard]) -> EventView {
         categories: values(latest(shards.iter().map(|s| &s.categories))),
         labels,
         clocks: values(latest(shards.iter().map(|s| &s.clocks))),
+        adjust: values(latest(shards.iter().map(|s| &s.adjust))),
+        photo_adjust: values(latest(shards.iter().map(|s| &s.photo_adjust))),
     }
 }
 
@@ -158,6 +173,8 @@ impl Open {
         put(&mut self.shard.event, "event", delta.event);
         put(&mut self.shard.categories, "categories", delta.categories);
         put(&mut self.shard.clocks, "clocks", delta.clocks);
+        put(&mut self.shard.adjust, "adjust", delta.adjust);
+        put(&mut self.shard.photo_adjust, "photoAdjust", delta.photo_adjust);
         for (hash, changes) in delta.labels {
             let map = self.shard.labels.entry(hash.clone()).or_default();
             put(map, &format!("labels\u{1f}{hash}"), changes);
@@ -191,6 +208,8 @@ impl Open {
             note("event", &s.event);
             note("categories", &s.categories);
             note("clocks", &s.clocks);
+            note("adjust", &s.adjust);
+            note("photoAdjust", &s.photo_adjust);
             for (hash, map) in &s.labels {
                 note(&format!("labels\u{1f}{hash}"), map);
             }
@@ -295,6 +314,25 @@ mod tests {
         put_in(&a, &dest, "a", cat(Some(json!({"name": "Kowalski"}))), 100).unwrap();
         put_in(&b, &dest, "b", cat(None), 150).unwrap();
         assert!(open_in(&a, &dest, "a").categories.is_empty());
+        std::fs::remove_dir_all(dest).unwrap();
+    }
+
+    #[test]
+    fn corrections_per_category_and_photo_latest_wins_and_clear() {
+        let dest = scratch("adjust");
+        let (a, b) = (Events::default(), Events::default());
+        let delta = |cat: Option<Value>, photo: Option<Value>| EventDelta {
+            adjust: HashMap::from([("c1".to_string(), cat)]),
+            photo_adjust: HashMap::from([("p1".to_string(), photo)]),
+            ..Default::default()
+        };
+        put_in(&a, &dest, "a", delta(Some(json!({"ev": 0.5})), Some(json!({"angle": 1.2}))), 100).unwrap();
+        put_in(&b, &dest, "b", delta(Some(json!({"ev": -0.3})), None), 200).unwrap();
+        let view = open_in(&a, &dest, "a");
+        assert_eq!(view.adjust["c1"]["ev"], json!(-0.3));
+        assert!(view.photo_adjust.is_empty());
+        let saved = std::fs::read_to_string(own_path(&dest, "b")).unwrap();
+        assert!(saved.contains("\"photoAdjust\""));
         std::fs::remove_dir_all(dest).unwrap();
     }
 
