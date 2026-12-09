@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Category } from "./event";
 import { missingBuiltins, orderCategories, withBuiltins } from "./labels";
-import { TEMPLATES, templateCategories, usesAgenda, type TemplateCategoryId } from "./templates";
-import { en } from "../i18n/sections/event";
+import { TEMPLATES, templateCategories, unusedFromOthers, usesAgenda, type TemplateCategoryId } from "./templates";
+import { en, pl } from "../i18n/sections/event";
 
 const names = en.templates.categories as Record<TemplateCategoryId, string>;
 const builtin = en.builtin;
@@ -41,6 +41,21 @@ describe("event templates", () => {
     expect(Object.keys(withBuiltins(stored, builtin, "trip"))).toEqual(["group"]);
     expect(missingBuiltins(stored, builtin, "trip")).toEqual({});
     expect(Object.keys(missingBuiltins(stored, builtin))).toEqual(["partners", "breaks"]);
+  });
+
+  it("switching kinds drops only the other kind's untouched categories", () => {
+    const plNames = pl.templates.categories as Record<TemplateCategoryId, string>;
+    const stored: Record<string, Category> = {
+      ...templateCategories("smallEvent", [], plNames),
+      moments: { kind: "custom", name: "Moments", order: 5 },
+      merch: { kind: "custom", name: "Koszulki", order: 6 },
+      "c-1": { kind: "custom", name: "Ania", order: 7 },
+    };
+    const list = orderCategories(stored);
+    const drop = unusedFromOthers("trip", list, [names, plNames], (id) => id === "audience");
+    // talk: unused, from the other kind. audience: has photos. group: trip has it too.
+    // moments: unused. merch: renamed. Ania: own.
+    expect(drop.sort()).toEqual(["moments", "talk"]);
   });
 
   it("only events with talks show the agenda prompt", () => {

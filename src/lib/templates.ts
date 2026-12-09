@@ -69,3 +69,19 @@ export function templateCategories(
     .map((id) => ({ id, category: { kind: KINDS[id], name: names[id], order: 0 } as Category }));
   return added.length ? addCategories(list, added) : {};
 }
+
+/** Categories of other kinds of event that can go when `template` is picked:
+ * made by a kind, still under the name it gave them (in either language), and
+ * never used, by hand or by time. Own ones and lectures always stay. */
+export function unusedFromOthers(
+  template: TemplateId,
+  list: OrderedCategory[],
+  names: readonly Record<TemplateCategoryId, string>[],
+  used: (id: string) => boolean,
+): string[] {
+  const keep = new Set<string>(TEMPLATES[template]);
+  return list
+    .filter((c) => c.id in KINDS && !keep.has(c.id) && c.kind !== "lecture")
+    .filter((c) => names.some((n) => n[c.id as TemplateCategoryId] === c.name) && !used(c.id))
+    .map((c) => c.id);
+}

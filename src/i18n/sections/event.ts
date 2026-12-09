@@ -5,7 +5,7 @@ export const en = {
   /** Kinds of event, each with its own starting categories. */
   templates: {
     label: "Kind of event",
-    hint: "Picking one adds its categories and removes nothing. Delete what you don't need below.",
+    hint: "Picking one adds its categories. Those another kind added go again while no photo is in them; your own always stay.",
     names: { bigEvent: "Big event", smallEvent: "Small event", party: "Party", trip: "Trip" },
     about: {
       bigEvent: "A whole day: several talks and speakers, partners' stands, posters, merch.",
@@ -266,7 +266,7 @@ export const en = {
 export const pl: Shape<typeof en> = {
   templates: {
     label: "Rodzaj wydarzenia",
-    hint: "Wybór dodaje jego kategorie i niczego nie usuwa. Zbędne usuń poniżej.",
+    hint: "Wybór dodaje jego kategorie. Te dodane przez inny rodzaj znikają, dopóki nie ma w nich zdjęć; własne zostają zawsze.",
     names: { bigEvent: "Duże wydarzenie", smallEvent: "Małe wydarzenie", party: "Impreza", trip: "Wyjazd" },
     about: {
       bigEvent: "Cały dzień: kilka prelekcji i prelegentów, stanowiska partnerów, plakaty, merch.",

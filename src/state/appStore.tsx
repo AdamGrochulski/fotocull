@@ -65,7 +65,8 @@ import {
   type Label,
   type OrderedCategory,
 } from "../lib/labels";
-import { templateCategories, type TemplateId } from "../lib/templates";
+import { templateCategories, unusedFromOthers, type TemplateId } from "../lib/templates";
+import { en as eventEn, pl as eventPl } from "../i18n/sections/event";
 import type { DirStatus, FolderRole } from "../types/fs";
 import { identityPath, type Photo } from "../types/photo";
 import type { Video } from "../types/video";
@@ -1350,9 +1351,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   function pickTemplate(id: TemplateId) {
     const cur = eventRef.current;
     // Built-ins never saved (never used) don't come along: the kind picked says
-    // which categories there are now.
-    const list = orderCategories(cur.categories);
-    updateEvent({ event: { template: id }, categories: templateCategories(id, list, t.event.templates.categories) });
+    // which categories there are now. A kind picked by mistake leaves nothing
+    // behind: its categories go again while no photo is in them.
+    const used = new Set<string>();
+    for (const o of Object.values(labelsRef.current)) for (const k of Object.keys(o)) used.add(k);
+    for (const ls of photoLabels) for (const l of ls) used.add(l.id);
+    const drop = unusedFromOthers(
+      id,
+      orderCategories(cur.categories),
+      [eventEn.templates.categories, eventPl.templates.categories],
+      (c) => used.has(c),
+    );
+    const kept = Object.fromEntries(Object.entries(cur.categories).filter(([k]) => !drop.includes(k)));
+    const added = templateCategories(id, orderCategories(kept), t.event.templates.categories);
+    const removed = Object.fromEntries(drop.map((k) => [k, null]));
+    updateEvent({ event: { template: id }, categories: { ...removed, ...added } });
   }
 
   function deleteCategory(id: string) {
