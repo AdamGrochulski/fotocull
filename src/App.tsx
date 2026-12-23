@@ -9,6 +9,7 @@ import { VideoReviewScreen } from "./components/VideoReviewScreen";
 import { MediaTabs } from "./components/MediaTabs";
 import { SummaryScreen } from "./components/SummaryScreen";
 import { useEffect } from "react";
+import { releaseClickedControls } from "./lib/keys";
 import { useLang, useT } from "./i18n";
 import "./App.css";
 
@@ -61,6 +62,7 @@ function LangSync() {
 }
 
 function App() {
+  useEffect(releaseClickedControls, []);
   return (
     <SettingsProvider>
       <AppProvider>

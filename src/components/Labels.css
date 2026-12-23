@@ -90,18 +90,14 @@
 }
 
 /* K: every category, filtered as you type. */
-.picker-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
+.picker::backdrop {
   background: rgba(0, 0, 0, 0.45);
 }
 
 .picker {
-  position: absolute;
-  top: 14vh;
-  left: 50%;
+  inset: 14vh auto auto 50%;
   width: min(420px, calc(100vw - 2rem));
+  margin: 0;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -110,6 +106,7 @@
   border: 1px solid var(--fc-line-hi);
   border-radius: var(--fc-r-lg);
   background: var(--fc-panel);
+  color: var(--fc-text);
   box-shadow: var(--fc-shadow);
 }
 

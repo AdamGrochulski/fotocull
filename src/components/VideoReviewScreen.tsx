@@ -5,7 +5,7 @@ import { openDestFolder } from "../lib/fs";
 import { hintOnly, type Binding } from "../lib/keys";
 import { JobProgress } from "./JobProgress";
 import { KeyLegend, useKeymap } from "./KeyLegend";
-import { RenameField, releaseButtonFocus } from "./ReviewScreen";
+import { RenameField } from "./ReviewScreen";
 import { useT } from "../i18n";
 import type { Video } from "../types/video";
 import "./VideoReviewScreen.css";
@@ -51,11 +51,9 @@ function VideoCard({ clip }: { clip: Video }) {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   function accept() {
-    releaseButtonFocus();
     decideVideoCurrent("accept", { newName });
   }
   function reject() {
-    releaseButtonFocus();
     decideVideoCurrent("reject", { newName });
   }
   function togglePlay() {
@@ -75,8 +73,7 @@ function VideoCard({ clip }: { clip: Video }) {
     { keys: ["]"], run: () => goToVideo(videoIndex + 1), repeat: true },
     {
       keys: ["Space"],
-      // A focused <video> handles Space itself; anywhere else Space would
-      // press whatever button was clicked last.
+      // A focused <video> handles Space itself.
       run: (e) => ((e.target as HTMLElement | null)?.tagName === "VIDEO" ? false : togglePlay()),
       hint: { label: k.playPause },
     },

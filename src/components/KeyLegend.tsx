@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { isTypingTarget, keyLabel, runKeymap, type Binding } from "../lib/keys";
+import { keyLabel, runKeymap, shortcutsOff, type Binding } from "../lib/keys";
 import { useT } from "../i18n";
 
 /** Listen to the keyboard with a view's keymap. The latest bindings are used,
@@ -36,7 +36,7 @@ export function KeyLegend({
   const toggle = () => setAll((v) => (showAllKeysPref = !v));
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (isTypingTarget(e.target)) return;
+      if (shortcutsOff(e)) return;
       if (e.key === "?" && !e.repeat) toggle();
     }
     window.addEventListener("keydown", onKey);

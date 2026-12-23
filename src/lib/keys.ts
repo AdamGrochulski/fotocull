@@ -8,14 +8,55 @@ const NON_TEXT_INPUTS = new Set([
  * suspended there; a checkbox (the ARW toggle) is not such a field. A slider
  * is: its arrow keys move it, not the review.
  */
-export function isTypingTarget(target: EventTarget | null): boolean {
+function isTypingTarget(target: EventTarget | null): boolean {
   if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
-  // An open dialog (settings) takes every key; the review behind it doesn't.
-  if (target.closest("dialog[open]")) return true;
   if (target.isContentEditable) return true;
   if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
   if (target instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(target.type);
   return false;
+}
+
+/** Controls that Space or Enter press while they have the focus. */
+const CONTROLS = 'button, a[href], summary, input[type="checkbox"], input[type="radio"]';
+
+function isControl(target: EventTarget | null): boolean {
+  return typeof HTMLElement !== "undefined" && target instanceof HTMLElement && target.matches(CONTROLS);
+}
+
+/**
+ * Whether shortcuts leave this key press alone: something handled it already,
+ * it is typed into a field, or a modal window is open. The modal has every
+ * key wherever the focus is: it falls to the page when the focused element
+ * goes away or plain text is clicked.
+ */
+export function shortcutsOff(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented || isTypingTarget(e.target)) return true;
+  return typeof document !== "undefined" && document.querySelector("dialog[open]") !== null;
+}
+
+/**
+ * Take the focus off a button, link or checkbox clicked with the mouse, so
+ * the next Space or Enter is a shortcut again. A control reached with Tab
+ * keeps it. WebKit doesn't focus clicked buttons at all, WebView2 does. In a
+ * modal the focus stays. Returns the function that stops it.
+ */
+export function releaseClickedControls(): () => void {
+  let byPointer = false;
+  const onPointer = () => void (byPointer = true);
+  const onKey = () => void (byPointer = false);
+  const onClick = () => {
+    const el = document.activeElement;
+    if (byPointer && isControl(el) && !el?.closest("dialog")) (el as HTMLElement).blur();
+  };
+  // Capture: before a handler opens a modal, which returns the focus later.
+  document.addEventListener("pointerdown", onPointer, true);
+  document.addEventListener("keydown", onKey, true);
+  document.addEventListener("click", onClick, true);
+  return () => {
+    document.removeEventListener("pointerdown", onPointer, true);
+    document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("click", onClick, true);
+  };
 }
 
 /**
@@ -68,7 +109,12 @@ export function findBinding(bindings: Binding[], e: KeyboardEvent): Binding | un
 
 /** Handle a key press with a keymap. Returns whether it was taken. */
 export function runKeymap(bindings: Binding[], e: KeyboardEvent): boolean {
-  if (isTypingTarget(e.target)) return false;
+  if (shortcutsOff(e)) return false;
+  if ((e.key === " " || e.key === "Enter") && isControl(e.target)) {
+    // Held Enter would press the button again and again.
+    if (e.repeat) e.preventDefault();
+    return false;
+  }
   const b = findBinding(bindings, e);
   if (!b) return false;
   if (e.repeat && !b.repeat) {
