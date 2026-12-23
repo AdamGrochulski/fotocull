@@ -2,7 +2,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { openApp, openReview, shownPhoto } from "./test/app";
+import { openApp, openReview, scanFolder, shownPhoto } from "./test/app";
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const step = (name: RegExp) => within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name });
@@ -28,8 +28,8 @@ function focus(el: HTMLElement) {
 describe("a review from start to copy", () => {
   it("scans the card, takes decisions, undoes one and copies", async () => {
     const { backend, user } = await openApp();
-    await user.click(await screen.findByRole("button", { name: /^Scan/ }));
-    await user.click(await screen.findByRole("button", { name: /^Start review/ }));
+    await scanFolder(user);
+    await user.click(button("Start choosing"));
     expect(shownPhoto()).toBe("DSC00001");
 
     await user.keyboard("a");
@@ -40,7 +40,7 @@ describe("a review from start to copy", () => {
     expect(shownPhoto()).toBe("DSC00002");
     await user.click(button("Reject"));
     await user.click(button("Keep"));
-    expect(screen.getByRole("heading", { name: "Review complete" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /^2\sphotos to copy$/ })).toBeTruthy();
 
     await user.keyboard("{Enter}");
     await waitFor(() => expect(backend.count("copy_media")).toBe(1));
@@ -55,9 +55,9 @@ describe("a review from start to copy", () => {
     const { user } = await openReview();
     await user.keyboard("g");
     await user.keyboard("a");
-    expect(screen.getByText("1 kept")).toBeTruthy();
+    expect(button("Kept 1")).toBeTruthy();
     await user.keyboard("{ArrowRight}x");
-    expect(screen.getByText("1 rejected")).toBeTruthy();
+    expect(button("Rejected 1")).toBeTruthy();
     await user.keyboard("{Enter}");
     expect(inGrid()).toBe(false);
     expect(shownPhoto()).toBe("DSC00002");
@@ -149,7 +149,7 @@ describe("keys on a focused control", () => {
     await user.keyboard(" ");
     expect(shownPhoto()).toBe("DSC00002");
     await user.keyboard("g");
-    expect(screen.getByText("1 kept")).toBeTruthy();
+    expect(button("Kept 1")).toBeTruthy();
   });
 
   it("a key held during the click changes nothing", async () => {
@@ -160,8 +160,8 @@ describe("keys on a focused control", () => {
     fireEvent.keyDown(reject, { key: "Shift", repeat: true });
     await user.pointer({ keys: "[/MouseLeft]", target: reject });
     await user.keyboard("{/Shift} g");
-    expect(screen.getByText("1 rejected")).toBeTruthy();
-    expect(screen.getByText("1 kept")).toBeTruthy();
+    expect(button("Rejected 1")).toBeTruthy();
+    expect(button("Kept 1")).toBeTruthy();
   });
 
   it("Enter does nothing on a button clicked with the mouse", async () => {
@@ -177,17 +177,17 @@ describe("keys on a focused control", () => {
     focus(button("Reject"));
     await user.click(button("Reject"));
     await user.keyboard(" g");
-    expect(screen.getByText("1 rejected")).toBeTruthy();
-    expect(screen.getByText("1 kept")).toBeTruthy();
+    expect(button("Rejected 1")).toBeTruthy();
+    expect(button("Kept 1")).toBeTruthy();
   });
 
   it("Enter pressed on past the last photo doesn't copy", async () => {
     const { backend, user } = await openReview();
     focus(button("Keep"));
     await user.keyboard("{Enter}{Enter}{Enter}");
-    expect(document.activeElement).toBe(button(/Back to last photo/));
+    expect(document.activeElement).toBe(button("Look over"));
     await user.keyboard("{Enter}");
-    expect(shownPhoto()).toBe("DSC00003");
+    expect(inGrid()).toBe(true);
     await user.keyboard("{Enter}{Enter}");
     expect(backend.count("copy_media")).toBe(0);
   });
@@ -224,7 +224,7 @@ describe("keys on a focused control", () => {
   it("moving in the grid takes Enter over from a filter", async () => {
     const { user } = await openReview();
     await user.keyboard("g");
-    focus(button("Undecided"));
+    focus(button(/^Undecided/));
     await user.keyboard("{ArrowRight}{Enter}");
     expect(inGrid()).toBe(false);
     expect(shownPhoto()).toBe("DSC00002");
@@ -233,26 +233,26 @@ describe("keys on a focused control", () => {
   it("Enter on a grid filter filters", async () => {
     const { user } = await openReview();
     await user.keyboard("g");
-    focus(button("Rejected"));
+    focus(button(/^Rejected/));
     await user.keyboard("{Enter}");
     expect(inGrid()).toBe(true);
-    expect(button("Rejected").getAttribute("aria-pressed")).toBe("true");
+    expect(button(/^Rejected/).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("Enter opens the photo after a mouse click on a filter", async () => {
     const { user } = await openReview();
     await user.keyboard("g");
-    await user.click(button("Undecided"));
+    await user.click(button(/^Undecided/));
     await user.keyboard("{Enter}");
     expect(shownPhoto()).toBe("DSC00001");
   });
 
-  it("Enter on Back to last photo goes back without copying", async () => {
+  it("Enter on Look over goes back without copying", async () => {
     const { backend, user } = await openReview({ photos: 1 });
     await user.keyboard("a");
-    focus(button(/Back to last photo/));
+    focus(button("Look over"));
     await user.keyboard("{Enter}");
-    expect(shownPhoto()).toBe("DSC00001");
+    expect(inGrid()).toBe(true);
     expect(backend.count("copy_media")).toBe(0);
   });
 
@@ -522,9 +522,11 @@ describe("the videos", () => {
     const { backend, user } = await openVideos(1);
     focus(button("Keep"));
     await user.keyboard("{Enter}{Enter}");
-    expect(shownPhoto()).toBe("C0001");
-    expect(playing()).toBe(0);
-    await user.keyboard("a{Enter}");
+    // On to the first photo without a decision.
+    expect(shownPhoto()).toBe("DSC00001");
+    expect(backend.count("copy_media")).toBe(0);
+    await user.click(step(/^Done/));
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(backend.count("copy_media")).toBe(1));
     expect(backend.calls.find((c) => c.cmd === "copy_media")!.args.videos).toMatchObject([{ path: "/card/C0001.MP4" }]);
   });

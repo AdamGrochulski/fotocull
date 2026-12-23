@@ -78,16 +78,14 @@ describe("only this one", () => {
     await user.keyboard("{ArrowRight}{ArrowUp}");
     await user.click(within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name: /^Done/ }));
     await user.click(button(/^Copy 1/));
-    await screen.findByText(/^Copied 1 photo/);
+    await screen.findByRole("heading", { name: /^1\sphoto copied$/ });
     await user.click(within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name: /^Choose/ }));
-    fireEvent.click(document.querySelectorAll(".frame")[1]);
-    expect(shownPhoto()).toBe("DSC00003");
-    await user.keyboard("{Enter}");
-    expect(frames()).toEqual([]);
-    await user.keyboard("{ArrowLeft}");
-    fireEvent.click(screen.queryByRole("button", { name: /^Frame 1/ }) ?? document.body);
-    expect(document.querySelectorAll(".frame.is-accept").length).toBeGreaterThanOrEqual(1);
-    expect(frames()[0]).toBe("Frame 1, DSC00002, kept");
+    await user.click(button(/^Frame 2/));
+    await user.keyboard("{Enter}{ArrowLeft}");
+    expect(frames()).toEqual(["Frame 1, DSC00002, kept", "Frame 2, DSC00003, kept", "Frame 3, DSC00004, rejected"]);
+    await user.click(button(/^Frame 1/));
+    expect(screen.getByText("Copied")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
   });
 
   it("after the last burst comes Done", async () => {
@@ -171,6 +169,15 @@ describe("the session line", () => {
     fireEvent.click(line, { clientX: 750 });
     expect(shownPhoto()).toBe("DSC00008");
     expect(summary()).toBe(session(0, 0, 10));
+  });
+
+  it("is there in the grid too, and moves it", async () => {
+    const { user } = await openReview({ photos: 10 });
+    await user.keyboard("g");
+    const line = screen.getByRole("img", { name: /^Session/ });
+    vi.spyOn(line, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 6));
+    fireEvent.click(line, { clientX: 350 });
+    expect(document.querySelector(".grid-tile.is-current")?.getAttribute("title")).toContain("DSC00004");
   });
 
   it("stays a few elements with thousands of photos", async () => {

@@ -1,4 +1,5 @@
 import { useAppState, type MediaTab } from "../state/appStore";
+import { useExportJob } from "../state/exportJob";
 import { useT } from "../i18n";
 import { Menu } from "../ui/Menu";
 import { Progress } from "../ui/Progress";
@@ -15,8 +16,9 @@ export function TopBar({ toolsRef }: { toolsRef: (el: HTMLElement | null) => voi
   const step = stepOf(phase);
   const clips = step === "choose" && videos.length > 0;
   const copying = copyStage === "copying" && step !== "done";
+  const exporting = useExportJob().kind === "running" && step !== "done";
   return (
-    <header className={`top ${clips || copying ? "is-full" : ""}`}>
+    <header className={`top ${clips || copying || exporting ? "is-full" : ""}`}>
       <Mark />
       <nav className="top__steps" aria-label={t.shell.steps}>
         {STEPS.map((s) => (
@@ -26,6 +28,7 @@ export function TopBar({ toolsRef }: { toolsRef: (el: HTMLElement | null) => voi
       {clips && <MediaSwitch />}
       <span className="top__space" />
       {copying && <CopyNote />}
+      {exporting && <ExportNote />}
       <div className="top__tools" ref={toolsRef} />
       <MoreMenu />
     </header>
@@ -86,6 +89,27 @@ function CopyNote() {
         total={copyProgress?.total ?? 0}
         bytesDone={copyProgress?.bytesDone}
         bytesTotal={copyProgress?.bytesTotal}
+      />
+    </button>
+  );
+}
+
+/** The same for an export. */
+function ExportNote() {
+  const t = useT().done.send;
+  const { showDone } = useAppState();
+  const job = useExportJob();
+  if (job.kind !== "running") return null;
+  return (
+    <button type="button" className="top__copy" onClick={showDone} title={t.progressTitle}>
+      <Progress
+        key={job.jobId}
+        compact
+        label={t.progress}
+        done={job.progress?.done ?? 0}
+        total={job.progress?.total ?? 0}
+        bytesDone={job.progress?.bytesDone}
+        bytesTotal={job.progress?.bytesTotal}
       />
     </button>
   );

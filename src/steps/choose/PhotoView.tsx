@@ -27,7 +27,6 @@ import { CopyNote, EarlierPhoto, OpenPhoto } from "./PhotoActions";
 import { Categories, GroupQuestion, PhotoInfo } from "./PhotoInfo";
 import { photoKeys } from "./photoKeys";
 import { PhotoStage } from "./PhotoStage";
-import { SessionLine } from "./SessionLine";
 import { useNeighbourPrefetch } from "./useNeighbourPrefetch";
 import { usePhotoAttrs } from "./usePhotoAttrs";
 import { useStable } from "./useStable";
@@ -81,11 +80,6 @@ export function PhotoView({ photo }: { photo: Photo }) {
   const signTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(signTimer.current), []);
 
-  /** The photos the session line and the numbers stand for. */
-  const session = useMemo(
-    () => photos.flatMap((p, i) => (p.hash && earlier[p.hash] ? [] : [i])),
-    [photos, earlier],
-  );
   const group = groups[burstOf[index]];
   const burst = useMemo(
     () => (group ?? []).filter((i) => i === index || !earlier[photos[i]?.hash ?? ""]),
@@ -262,7 +256,6 @@ export function PhotoView({ photo }: { photo: Photo }) {
         </aside>
       )}
 
-      <SessionLine items={session} decisions={decisions} current={index} onGo={goTo} />
       <Bar
         info={
           picking ? (

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import "../test/app";
 import { createRef, useState } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsProvider } from "../state/settings";
 import { mockBackend } from "../test/backend";
 import { Button, IconButton } from "./Button";
@@ -207,6 +207,56 @@ describe("PhotoRows", () => {
     expect(move(3, "down")).toBe(5);
     expect(move(5, "down")).toBe(9);
     expect(move(9, "pageUp")).toBe(3);
+  });
+
+  describe("with a real size", () => {
+    // jsdom has none: 1000 x 700, scrolled as told.
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1020);
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
+    });
+    afterEach(() => void vi.restoreAllMocks());
+    const scroller = () => document.querySelector(".ui-rows")!;
+    const topOf = (pos: number) => parseFloat(document.querySelector(`[data-pos="${pos}"]`)!.parentElement!.style.top);
+    const inSight = (pos: number) => {
+      fireEvent.scroll(scroller()); // jsdom sends none for a new scrollTop
+      return topOf(pos) >= scroller().scrollTop && topOf(pos) + 128 <= scroller().scrollTop + 700;
+    };
+    const sections = [{ key: "a", items: many }];
+
+    it("starts in the middle, or where it was left if that photo is in sight there", () => {
+      const place = { current: null as number | null };
+      draw(sections, { place, startAt: 3000 });
+      const middle = scroller().scrollTop;
+      expect(inSight(3000)).toBe(true);
+      expect(middle).toBeGreaterThan(10_000);
+      scroller().scrollTop = middle + 100;
+      fireEvent.scroll(scroller());
+      expect(place.current).toBe(middle + 100);
+      cleanup();
+      draw(sections, { place, startAt: 3000 });
+      expect(scroller().scrollTop).toBe(middle + 100);
+      cleanup();
+      draw(sections, { place, startAt: 0 });
+      expect(scroller().scrollTop).toBe(0);
+    });
+
+    it("keeps the current photo in sight when proportions arrive", () => {
+      const rows = (r: number, current: number) => (
+        <PhotoRows label="Photos" sections={sections} itemKey={(i) => i} ratio={r === 1.5 ? ratio : () => r}
+          renderItem={(_, pos) => <span data-pos={pos} />} startAt={3000} current={current} />
+      );
+      const { rerender } = render(rows(1.5, 3000));
+      fireEvent.scroll(scroller());
+      rerender(rows(2 / 3, 3000));
+      expect(inSight(3000)).toBe(true);
+      // One far from the screen doesn't pull the view to it.
+      fireEvent.scroll(scroller());
+      rerender(rows(2 / 3, 10));
+      const before = scroller().scrollTop;
+      rerender(rows(1, 10));
+      expect(scroller().scrollTop).toBeGreaterThan(before / 3);
+    });
   });
 
   it("shows what stands for nothing", () => {

@@ -40,6 +40,15 @@ describe("layoutRows", () => {
     expect(height).toBe(276);
   });
 
+  it("adds room under the pictures without widening them", () => {
+    const { rows, height } = layoutRows([{ ratios: [1.5, 1.5, 1.5], bare: true }], 320, { ...options, foot: 5 });
+    expect(rows.map((r) => [r.top, r.height, (r as TileRow).width])).toEqual([
+      [0, 105, [157, 157]],
+      [111, 105, [150]],
+    ]);
+    expect(height).toBe(216);
+  });
+
   it("takes proportions that make no sense for a usual frame", () => {
     for (const r of [0, -1, NaN, Infinity]) expect((lay([r], 800).rows[0] as TileRow).width).toEqual([DEFAULT_RATIO * 100]);
   });

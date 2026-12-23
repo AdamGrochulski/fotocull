@@ -46,7 +46,7 @@ export function LabelBadges({
 
 /**
  * Every category, to put on the photos or take off (K). Type to filter,
- * ↑/↓ and Enter to toggle, Esc to close. Stays open for several at once.
+ * Up, Down and Enter to toggle, Esc to close. Stays open for several at once.
  */
 export function CategoryPicker({ indices, onClose }: { indices: number[]; onClose: () => void }) {
   const { categoryList, photoLabels, toggleLabel, labelWithName } = useAppState();

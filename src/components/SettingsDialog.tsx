@@ -28,17 +28,6 @@ import "./SettingsDialog.css";
 
 const GITHUB = "https://github.com/AdamGrochulski";
 
-/** The gear that opens the settings, on the screens from before 2.0. */
-export function SettingsButton() {
-  const { openSettings } = useSettings();
-  const t = useT();
-  return (
-    <button className="fc-btn settings-gear" onClick={openSettings} title={`${t.common.settings} (Ctrl+,)`} aria-label={t.common.settings}>
-      <Icon name="settings" />
-    </button>
-  );
-}
-
 /** The settings, saved as they change. */
 export function SettingsDialog() {
   const { dialogOpen, closeSettings } = useSettings();
@@ -128,10 +117,10 @@ function Settings({ onClose }: { onClose: () => void }) {
 
       <Group title={ts.about}>
         <p className="settings-about">
-          <a href={`${GITHUB}/fotocull/releases/tag/v${version}`} title={t.screens.start.release} onClick={openLink}>
+          <a href={`${GITHUB}/fotocull/releases/tag/v${version}`} title={t.card.release} onClick={openLink}>
             fotocull {version}
           </a>
-          <a href={GITHUB} title={t.screens.start.author} onClick={openLink}>
+          <a href={GITHUB} title={t.card.author} onClick={openLink}>
             GitHub <Icon name="external" />
           </a>
         </p>

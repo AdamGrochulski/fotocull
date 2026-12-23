@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useT } from "../../i18n";
 import { sanitizeName } from "../../lib/names";
+import { matching } from "./grid/NameField";
 import "./RenameField.css";
 
 /**
@@ -37,11 +38,7 @@ export function RenameField({
   const ownRef = useRef<HTMLInputElement>(null);
   const inputRef = givenRef ?? ownRef;
 
-  const matches = useMemo(() => {
-    const q = value.trim().toLowerCase();
-    if (!q) return [];
-    return suggestions.filter((s) => s.toLowerCase().startsWith(q) && s.toLowerCase() !== q).slice(0, 6);
-  }, [value, suggestions]);
+  const matches = useMemo(() => matching(value, suggestions), [value, suggestions]);
   const showList = open && matches.length > 0;
   // Characters a file name can't hold are replaced on save; say so up front.
   const typed = value.trim();

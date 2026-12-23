@@ -1,0 +1,53 @@
+.grid-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--fc-s2);
+  min-width: 0;
+}
+.grid-name > * {
+  flex: none;
+}
+.grid-name__field {
+  position: relative;
+}
+.grid-name__field .ui-field {
+  flex-wrap: nowrap;
+}
+.grid-name__field .ui-field__input {
+  width: 240px;
+}
+.grid-name > .grid-name__hint {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+  text-overflow: ellipsis;
+}
+/* Upwards: the bar is at the foot of the window. */
+.grid-name__list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: var(--fc-z-menu);
+  width: 240px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid #4a4a4a;
+  border-radius: var(--fc-radius-l);
+  background: var(--fc-raise);
+  box-shadow: var(--fc-shadow-menu);
+  list-style: none;
+}
+.grid-name__list li {
+  overflow: hidden;
+  padding: 5px 10px;
+  border-radius: 5px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.grid-name__list li:hover,
+.grid-name__list li[aria-selected="true"] {
+  background: var(--fc-hot-raise);
+}

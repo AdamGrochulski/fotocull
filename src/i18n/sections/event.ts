@@ -52,8 +52,6 @@ export const en = {
     breaks: "breaks",
     custom: "own",
   },
-  button: "Event",
-  buttonTitle: "Categories, agenda and camera clocks (E)",
   keys: {
     categories: "Categories",
     pick: "All categories",
@@ -89,10 +87,6 @@ export const en = {
     keyDismiss: "Group: no",
     keyBoxes: "Face boxes",
     filter: "Group suggestions",
-    acceptMany: (n: number) => `Group: yes (${n})`,
-    dismissMany: (n: number) => `Group: no (${n})`,
-    job: "Counting faces",
-    jobTitle: "Faces are counted on the previews in the background. Click to stop.",
   },
   adjust: {
     key: "Correction",
@@ -126,7 +120,6 @@ export const en = {
     categories: "Categories",
     agenda: "Agenda",
     clocks: "Camera clocks",
-    export: "Export",
     report: "Summary",
   },
   report: {
@@ -150,49 +143,13 @@ export const en = {
       end: "End",
       photos: "Photos",
     },
+    reading: "Reading the archive...",
     copy: "Copy text",
     copied: "Copied.",
-    save: "Save CSV…",
+    save: "Save CSV...",
     saved: (path: string) => `Saved: ${path}`,
     onSource: "Nothing is saved on the source card, choose another place.",
     fileName: (date?: string) => (date ? `event-${date}.csv` : "event.csv"),
-  },
-  export: {
-    summary: "Photos with a category go to export/<category>/, web/ to send and full/ in full size.",
-    hint: "Every archived photo with a category goes to export/<category>/: web/ to send and full/ in full size (a photo with two categories goes into both). A category's correction (D in the single view) is applied to both; without one, full/ is the original. Numbers follow the time the photos were taken. The source is the destination's archive, so the card isn't needed. Files deleted or edited there by hand are left alone.",
-    web: "For the web (2048 px, sRGB, JPEG 85, no GPS)",
-    full: "Full resolution",
-    pattern: "File names",
-    tokens: "{name} the name below, {nr} the photo's number in its category (by time), {date} the day it was taken, {orig} its name in the archive.",
-    ascii: "Plain names (no Polish letters or spaces)",
-    noNumber: "Without {nr} or {orig} every photo of a category gets the same name, and the app adds _1, _2, ...",
-    noVariant: "Pick at least one version.",
-    nameTitle: "{name} for this category. Empty: back to the default",
-    retouchHint: "Retouched photos: save them as JPG in retouched/ in the destination, under the photo's name in the archive (DSC01234.jpg, or DSC01234-final.jpg). They take the original's place in web/ and full/, without the correction.",
-    openRetouched: "Open retouched/",
-    retouched: (n: number) => `${n} ${enPlural(n, "photo goes", "photos go")} out in the retouched version.`,
-    unmatched: (n: number) =>
-      `${n} ${enPlural(n, "file", "files")} in retouched/ ${enPlural(n, "matches", "match")} no photo by name:`,
-    older: (n: number) => `Older retouched versions left out for a newer one: ${n}.`,
-    reading: "Reading the archive…",
-    empty: "No archived photo has a category yet.",
-    run: "Export",
-    plan: (add: number, renamed: number, remove: number, kept: number) =>
-      `To write: ${add}, to rename: ${renamed}, to delete: ${remove}, already there: ${kept}.`,
-    notCopied: (n: number) =>
-      `${n} ${enPlural(n, "photo", "photos")} labelled by hand ${enPlural(n, "isn't", "aren't")} in the archive yet: left out.`,
-    rawOnly: (n: number) => `${n} labelled ${enPlural(n, "photo is", "photos are")} RAW only: left out.`,
-    missing: (n: number) =>
-      `${n} ${enPlural(n, "photo isn't", "photos aren't")} on this disk yet (copied on another computer, not synced): left out.`,
-    progress: "Exporting",
-    done: (add: number, renamed: number, remove: number) =>
-      `Done: ${add} written, ${renamed} renamed, ${remove} deleted.`,
-    changed: (n: number) => `${n} ${enPlural(n, "file was", "files were")} edited since and stayed in place.`,
-    cancelled: "Stopped. What was written stays; export again to finish.",
-    foreign: (n: number) =>
-      `${n} ${enPlural(n, "file", "files")} put there by another computer no longer ${enPlural(n, "matches", "match")} (category, number or version): that computer updates ${enPlural(n, "it", "them")} when it exports again.`,
-    errors: (n: number) => `${n} ${enPlural(n, "error", "errors")}:`,
-    open: "Open export/",
   },
   clock: {
     title: "Camera clock",
@@ -245,12 +202,10 @@ export const en = {
   },
   dialog: {
     title: "Event",
-    close: "Close",
     categories: "Categories",
     counts: (auto: number, manual: number) => `${auto} by time, ${manual} by hand`,
     moveUp: "Move up",
     moveDown: "Move down",
-    remove: "Delete",
     removeTitle: "Delete the category (photos keep their other labels)",
     removeConfirm: (name: string, n: number) =>
       `Delete "${name}"? ${n} ${enPlural(n, "photo has", "photos have")} it set by hand.`,
@@ -309,8 +264,6 @@ export const pl: Shape<typeof en> = {
     breaks: "przerwy",
     custom: "własna",
   },
-  button: "Wydarzenie",
-  buttonTitle: "Kategorie, agenda i zegary aparatów (E)",
   keys: {
     categories: "Kategorie",
     pick: "Wszystkie kategorie",
@@ -346,10 +299,6 @@ export const pl: Shape<typeof en> = {
     keyDismiss: "Grupowe: nie",
     keyBoxes: "Ramki twarzy",
     filter: "Podpowiedzi: grupowe",
-    acceptMany: (n) => `Grupowe: tak (${n})`,
-    dismissMany: (n) => `Grupowe: nie (${n})`,
-    job: "Liczę twarze",
-    jobTitle: "Twarze są liczone na podglądach w tle. Kliknij, żeby przerwać.",
   },
   adjust: {
     key: "Korekta",
@@ -383,7 +332,6 @@ export const pl: Shape<typeof en> = {
     categories: "Kategorie",
     agenda: "Agenda",
     clocks: "Zegary aparatów",
-    export: "Eksport",
     report: "Podsumowanie",
   },
   report: {
@@ -407,50 +355,13 @@ export const pl: Shape<typeof en> = {
       end: "Koniec",
       photos: "Zdjęcia",
     },
+    reading: "Czytam archiwum...",
     copy: "Kopiuj tekst",
     copied: "Skopiowano.",
-    save: "Zapisz CSV…",
+    save: "Zapisz CSV...",
     saved: (path) => `Zapisano: ${path}`,
     onSource: "Na karcie źródłowej nic nie jest zapisywane, wybierz inne miejsce.",
     fileName: (date) => (date ? `wydarzenie-${date}.csv` : "wydarzenie.csv"),
-  },
-  export: {
-    summary: "Zdjęcia z kategorią trafiają do export/<kategoria>/: web/ do wysłania i full/ w pełnym rozmiarze.",
-    hint: "Każde zarchiwizowane zdjęcie z kategorią trafia do export/<kategoria>/: web/ do wysłania i full/ w pełnej rozdzielczości (zdjęcie z dwiema kategoriami trafia do obu). Korekta kategorii (D w widoku pojedynczym) trafia do obu; bez niej full/ to oryginał. Numery idą według czasu zrobienia. Źródłem jest archiwum w folderze docelowym, więc karta nie jest potrzebna. Pliki usunięte albo zmienione tam ręcznie zostają w spokoju.",
-    web: "Do internetu (2048 px, sRGB, JPEG 85, bez GPS)",
-    full: "Pełna rozdzielczość",
-    pattern: "Nazwy plików",
-    tokens: "{name} nazwa poniżej, {nr} numer zdjęcia w kategorii (według czasu), {date} dzień zrobienia, {orig} nazwa w archiwum.",
-    ascii: "Proste nazwy (bez polskich znaków i spacji)",
-    noNumber: "Bez {nr} albo {orig} wszystkie zdjęcia kategorii dostaną tę samą nazwę, a aplikacja dopisze _1, _2, ...",
-    noVariant: "Zaznacz co najmniej jedną wersję.",
-    nameTitle: "{name} dla tej kategorii. Puste: domyślna",
-    retouchHint: "Retusze: zapisz je jako JPG w folderze retouched/ w folderze docelowym, pod nazwą zdjęcia z archiwum (DSC01234.jpg albo DSC01234-final.jpg). Zastępują oryginał w web/ i full/, bez korekty.",
-    openRetouched: "Otwórz retouched/",
-    retouched: (n) => `${n} ${plPlural(n, "zdjęcie idzie", "zdjęcia idą", "zdjęć idzie")} w wersji po retuszu.`,
-    unmatched: (n) =>
-      `${n} ${plPlural(n, "plik", "pliki", "plików")} w retouched/ nie ${plPlural(n, "pasuje", "pasują", "pasuje")} po nazwie do żadnego zdjęcia:`,
-    older: (n) => `Starsze wersje retuszu pominięte, bo jest nowsza: ${n}.`,
-    reading: "Czytam archiwum…",
-    empty: "Żadne zarchiwizowane zdjęcie nie ma jeszcze kategorii.",
-    run: "Eksportuj",
-    plan: (add, renamed, remove, kept) =>
-      `Do zapisania: ${add}, do zmiany nazwy: ${renamed}, do usunięcia: ${remove}, już na miejscu: ${kept}.`,
-    notCopied: (n) =>
-      `${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")} z ręczną kategorią ${plPlural(n, "nie jest", "nie są", "nie jest")} jeszcze w archiwum: pominięte.`,
-    rawOnly: (n) =>
-      `${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")} z kategorią ${plPlural(n, "jest", "są", "jest")} tylko w RAW: pominięte.`,
-    missing: (n) =>
-      `${n} ${plPlural(n, "zdjęcia", "zdjęć", "zdjęć")} nie ma jeszcze na tym dysku (skopiowane na innym komputerze, niezsynchronizowane): pominięte.`,
-    progress: "Eksportuję",
-    done: (add, renamed, remove) => `Gotowe: zapisano ${add}, zmieniono nazwę ${renamed}, usunięto ${remove}.`,
-    changed: (n) =>
-      `${n} ${plPlural(n, "plik zmieniony", "pliki zmienione", "plików zmienionych")} od tamtej pory ${plPlural(n, "został", "zostały", "zostało")} na miejscu.`,
-    cancelled: "Zatrzymano. Zapisane pliki zostają, wyeksportuj jeszcze raz, żeby dokończyć.",
-    foreign: (n) =>
-      `${n} ${plPlural(n, "plik", "pliki", "plików")} z innego komputera już nie ${plPlural(n, "pasuje", "pasują", "pasuje")} (kategoria, numer albo wersja): ${plPlural(n, "zaktualizuje się", "zaktualizują się", "zaktualizuje się")}, gdy tamten komputer wyeksportuje jeszcze raz.`,
-    errors: (n) => `${n} ${plPlural(n, "błąd", "błędy", "błędów")}:`,
-    open: "Otwórz export/",
   },
   clock: {
     title: "Zegar aparatu",
@@ -503,12 +414,10 @@ export const pl: Shape<typeof en> = {
   },
   dialog: {
     title: "Wydarzenie",
-    close: "Zamknij",
     categories: "Kategorie",
     counts: (auto, manual) => `${auto} wg czasu, ${manual} ręcznie`,
     moveUp: "Wyżej",
     moveDown: "Niżej",
-    remove: "Usuń",
     removeTitle: "Usuń kategorię (zdjęcia zachowują inne etykiety)",
     removeConfirm: (name, n) =>
       `Usunąć „${name}”? ${n} ${plPlural(n, "zdjęcie ma", "zdjęcia mają", "zdjęć ma")} ją ustawioną ręcznie.`,

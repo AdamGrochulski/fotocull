@@ -37,3 +37,9 @@
 .info__categories {
   flex: 0 1 auto;
 }
+.info__line.info__categories button {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -10,13 +10,14 @@ import {
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { checkFolders, pickDirectory } from "../lib/fs";
+import { checkFolders } from "../lib/fs";
 import { scanSource, onScanProgress, type ScanProgress } from "../lib/scan";
 import { renamedTargets } from "../lib/manifest";
 import { indexMedia, onIndexProgress, type IndexProgress, type IndexResult } from "../lib/index";
 import {
   copyMedia,
   emptyReport,
+  mergeReports,
   onCopyProgress,
   type CopyJob,
   type VideoJob,
@@ -27,6 +28,7 @@ import { cancelJob, cancellableWait, cancelWhile, isCancelled, newJobId } from "
 import { sanitizeName } from "../lib/names";
 import { warmPreviews } from "../lib/previews";
 import { withRecent } from "../lib/settingsStore";
+import { newCardSession, type CardSession } from "./cardSession";
 import { folderChoice, NO_FOLDERS, scanFolders, type Folders } from "./folderChoice";
 import { mayQuit, mayScan, saveAll, savedWithin } from "./leaving";
 import { progressSaver, withUnsaved, type Progress } from "./saving";
@@ -83,6 +85,7 @@ import {
   type LabelPatch,
   type UndoEntry,
 } from "./decisions";
+import { rawForAllChange } from "./rawForAll";
 
 const KEY_SOURCE = "sourceDir";
 const KEY_DEST = "destDir";
@@ -118,12 +121,17 @@ interface AppState {
   /** The destination of the running review. A folder picked later counts only
    * from the next scan. */
   destDir: string | null;
+  /** The source of the last scan. */
+  sourceDir: string | null;
+  /** Scans begun so far: tells one from the next. */
+  scanCount: number;
+  /** What the Card step knows about cards; it changes this in place. */
+  cardSession: CardSession;
   /** The remembered folders are being loaded. */
   loading: boolean;
-  /** Open the dialog and pick a folder for the given role. */
-  selectFolder: (role: FolderRole) => Promise<void>;
-  /** Use a folder without the picker (a recent one). */
-  chooseFolder: (role: FolderRole, path: string) => Promise<void>;
+  /** Use a folder for the next scan. A card (`isCard`) is found
+   * again by itself, so it isn't remembered as the last or a recent folder. */
+  chooseFolder: (role: FolderRole, path: string, isCard?: boolean) => Promise<void>;
   /** Both folders selected and checked, and no scan about to start. */
   canProceed: boolean;
 
@@ -257,8 +265,9 @@ interface AppState {
   /** Copy everything accepted so far in the background; review goes on. */
   copyNow: () => Promise<void>;
   /** Copy everything kept from Done; `copyStage` is "done" at the end, unless
-   * the user went back to the review meanwhile. */
-  finish: () => Promise<void>;
+   * the user went back to the review meanwhile. With hashes, only those (the
+   * failed ones again). */
+  finish: (only?: readonly string[]) => Promise<void>;
   /** Decisions saved (or given up) and no copy running, so the app may restart
    * for an update. */
   mayRestart: () => Promise<boolean>;
@@ -285,6 +294,8 @@ interface AppState {
   /** Undo the last change of photo or clip decisions. Returns the indices
    * put back, or null when there was nothing to undo. */
   undo: (media: MediaTab) => number[] | null;
+  /** Undo whichever was last, of photos and clips. */
+  undoLast: () => void;
   /** How many changes can be undone, per tab. */
   undoDepth: Record<MediaTab, number>;
   /** ARW choice and name typed for a photo that was left undecided. */
@@ -296,6 +307,10 @@ interface AppState {
   keepClipDraft: (index: number, newName: string) => void;
   /** Turn the ARW on (or off, when all have it) for several photos. */
   toggleArwMany: (indices: number[]) => void;
+  /** The ARW of every kept photo not copied yet. Off takes away only what On
+   * gave; photos where it was chosen one by one lose it when there is nothing
+   * else to take. */
+  rawForAll: (on: boolean) => void;
   /** Give several photos one new name ("" keeps the original names). */
   renameMany: (indices: number[], name: string) => void;
 
@@ -400,19 +415,6 @@ function pruneCopied(
   return next;
 }
 
-/** Add up the reports of several copy runs of one session. */
-function mergeReports(a: CopyReport | null, b: CopyReport): CopyReport {
-  if (!a) return b;
-  return {
-    copied: a.copied + b.copied,
-    filesCopied: a.filesCopied + b.filesCopied,
-    errors: [...a.errors, ...b.errors],
-    copiedHashes: [...a.copiedHashes, ...b.copiedHashes],
-    alreadyCopied: [...a.alreadyCopied, ...b.alreadyCopied],
-    failed: [...a.failed, ...b.failed],
-  };
-}
-
 const AppContext = createContext<AppState | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -462,6 +464,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [folders, setFolders] = useState<Folders>(NO_FOLDERS);
   const [choice] = useState(() => folderChoice(checkFolders, setFolders));
   const [destDir, setDestDir] = useState<string | null>(null);
+  const [sourceDir, setSourceDir] = useState<string | null>(null);
+  const [scanCount, setScanCount] = useState(0);
+  const [cardSession] = useState(newCardSession);
+  /** The source picked last, when it is a card. */
+  const cardPath = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [phase, setPhase] = useState<Phase>("setup");
@@ -526,6 +533,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     undoStack.current = { ...undoStack.current, [media]: stack };
     setUndoDepth({ photos: undoStack.current.photos.length, videos: undoStack.current.videos.length });
   }
+  /** Order of the changes across both tabs, which were made in Done, and
+   * `rawByAll` before each. */
+  const undoNotes = useRef(new WeakMap<UndoEntry, { seq: number; inDone: boolean; byAll: ReadonlySet<string> }>());
+  const undoSeq = useRef(0);
+  /** Hashes whose ARW comes from the switch in Done, not from a choice. */
+  const rawByAll = useRef<ReadonlySet<string>>(new Set());
   /** Per hash: ARW choice and name typed for a photo left undecided. */
   const draftsRef = useRef<Record<string, Attrs>>({});
 
@@ -636,19 +649,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  async function selectFolder(role: FolderRole) {
-    const title =
-      role === "source"
-        ? t.screens.start.pickSource
-        : t.screens.start.pickDest;
-    const picked = await pickDirectory(title);
-    if (!picked) return; // cancelled
-    await chooseFolder(role, picked);
-  }
-
   /** Use a folder (picked, or one of the recent ones). */
-  async function chooseFolder(role: FolderRole, path: string) {
+  async function chooseFolder(role: FolderRole, path: string, isCard = false) {
     void choice.choose(role, path);
+    if (role === "source") cardPath.current = isCard ? path : null;
+    if (isCard) return;
     await store?.set(role === "source" ? KEY_SOURCE : KEY_DEST, path);
   }
 
@@ -728,7 +733,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function runScan(sourceDir: string, destDir: string) {
     // Folders count as recent once they are used, not when picked by mistake.
     updateSettings({
-      recentSources: withRecent(settings.recentSources, sourceDir),
+      ...(sourceDir !== cardPath.current && { recentSources: withRecent(settings.recentSources, sourceDir) }),
       recentDests: withRecent(settings.recentDests, destDir),
     });
     scanCancelled.current = false;
@@ -736,6 +741,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     cancelScanWait.current = cancel;
     setCancelling(false);
     setPhase("scanning");
+    setSourceDir(sourceDir);
+    setScanCount((n) => n + 1);
     setScanError(null);
     setScanProgress(null);
     setIndexProgress(null);
@@ -751,6 +758,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUndo("photos", []);
     setUndo("videos", []);
     draftsRef.current = {};
+    rawByAll.current = new Set();
     setCopyStage("idle");
     setCopyProgress(null);
     setCopyReport(null);
@@ -1085,11 +1093,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /**
    * Copy every accepted item not copied yet. Runs in the background: the
    * review stays usable, and the copied items are locked as they finish.
+   * `only` leaves the others waiting.
    */
-  async function copyNow() {
+  async function copyNow(only?: ReadonlySet<string>) {
     const dest = saver.dest();
     if (!dest || copyJob.current) return;
-    const pending = pendingJobs();
+    const all = pendingJobs();
+    const known = new Set([...all.photos, ...all.videos].map((j) => j.hash));
+    const pending = only
+      ? { photos: all.photos.filter((j) => only.has(j.hash)), videos: all.videos.filter((j) => only.has(j.hash)) }
+      : all;
     const hashes = [...pending.photos, ...pending.videos].map((j) => j.hash);
     if (hashes.length === 0) {
       if (finishAfterCopy.current) showSummary();
@@ -1162,17 +1175,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Photos accepted while that copy ran get their turn before the summary
       // (failed ones once more with them, but never in a loop).
       const more = pendingJobs();
-      const fresh = [...more.photos, ...more.videos].some((j) => !hashes.includes(j.hash));
-      if (!cancelled && fresh) void copyNow();
+      const fresh = [...more.photos, ...more.videos].map((j) => j.hash).filter((h) => !known.has(h));
+      if (!cancelled && fresh.length > 0) void copyNow(only && new Set(fresh));
       else showSummary();
     }
   }
 
-  async function finish() {
+  async function finish(only?: readonly string[]) {
     finishAfterCopy.current = true;
     showDone();
     // A running copy sums up when it ends.
-    if (!copyJob.current) await copyNow();
+    if (!copyJob.current) await copyNow(only && new Set(only));
   }
 
   function stopCopy() {
@@ -1223,12 +1236,44 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * recorded for undo. `at`: the photo undo goes back to, when it isn't the
    * one changed last. */
   function commit(media: MediaTab, changes: Change[], at?: number) {
+    const before = stateOf(media).decisions;
     const { state, entry } = applyChanges(stateOf(media), changes);
     if (!entry) return;
     if (at !== undefined) entry.at = at;
+    undoNotes.current.set(entry, { seq: ++undoSeq.current, inDone: phase === "summary", byAll: rawByAll.current });
+    if (media === "photos") rawChosen(before, state.decisions, entry.items.map((s) => s.index));
     setStateOf(media, state);
     setUndo(media, pushUndo(undoStack.current[media], entry));
     void saveSession();
+  }
+
+  /** The ARW of these photos was changed: it is their own choice from now on. */
+  function rawChosen(before: (Decision | undefined)[], after: (Decision | undefined)[], indices: number[]) {
+    const own = new Set(
+      indices.filter((i) => before[i]?.includeArw !== after[i]?.includeArw).map((i) => photos[i]?.hash),
+    );
+    if (own.size > 0) rawByAll.current = new Set([...rawByAll.current].filter((h) => !own.has(h)));
+  }
+
+  function rawForAll(on: boolean) {
+    const kept = photos.flatMap((p, index) => {
+      const d = decisionsRef.current[index];
+      return d?.kind === "accept" && p.hash && p.jpgPath && p.arwPath && !isLocked(p.hash)
+        ? [{ index, hash: p.hash, raw: d.includeArw }]
+        : [];
+    });
+    const { indices, byAll } = rawForAllChange(on, kept, rawByAll.current);
+    commit("photos", indices.map((i) => attrsChange(i, { ...attrsAt(i), includeArw: on })));
+    rawByAll.current = byAll;
+  }
+
+  function undoLast() {
+    const seq = (media: MediaTab) => {
+      const stack = undoStack.current[media];
+      const last = stack[stack.length - 1];
+      return last ? (undoNotes.current.get(last)?.seq ?? 0) : -1;
+    };
+    undo(seq("videos") > seq("photos") ? "videos" : "photos");
   }
 
   function undo(media: MediaTab): number[] | null {
@@ -1250,9 +1295,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       }
     }
+    const note = undoNotes.current.get(entry);
+    if (media === "photos" && note) rawByAll.current = note.byAll;
     setStateOf(media, state);
     void saveSession();
-    // Undone in Done: back to where the decision was taken.
+    // Undone in Done: back to where the decision was taken, unless that was
+    // Done itself.
+    if (phase === "summary" && note?.inDone) return indices;
     const fromDone = phase === "summary";
     if (fromDone) {
       setMediaTab(media);
@@ -1753,8 +1802,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value: AppState = {
     folders,
     destDir,
+    sourceDir,
+    scanCount,
+    cardSession,
     loading,
-    selectFolder,
     chooseFolder,
     canProceed,
     phase,
@@ -1814,7 +1865,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     videoReport,
     copyState,
     pendingCopies: countPending(),
-    copyNow,
+    copyNow: () => copyNow(),
     finish,
     mayRestart,
     cancelCopy,
@@ -1828,11 +1879,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     restorePhotos,
     toggleAddRaw,
     undo,
+    undoLast,
     undoDepth,
     draftFor,
     keepDraft,
     keepClipDraft,
     toggleArwMany,
+    rawForAll,
     renameMany,
     event,
     categoryList,

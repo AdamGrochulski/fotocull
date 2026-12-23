@@ -5,14 +5,8 @@ import { exposureLabel, type PreviewInfo } from "../../lib/previews";
 import { useAppState } from "../../state/appStore";
 import { useFaces } from "../../state/faces";
 import { useSettings } from "../../state/settings";
-import type { MediaMeta } from "../../types/photo";
+import { exposureText } from "./grid/words";
 import "./PhotoInfo.css";
-
-/** Aperture, shutter, ISO and focal length, those the EXIF has. */
-export function exposureOf(m: MediaMeta | null | undefined): string {
-  if (!m) return "";
-  return [m.aperture, m.shutter, m.iso && `ISO ${m.iso}`, m.focalLength].filter(Boolean).join(", ");
-}
 
 /** The photo's categories, beside its name: they must be seen to change in
  * any window. They lead to the list of all (K). */
@@ -72,7 +66,7 @@ export function PhotoInfo({
   const time = taken === undefined ? undefined : formatLocal(taken + offset * 1000);
 
   const parts: { key: string; text?: string | false | null; title?: string; onClick?: () => void }[] = [
-    { key: "exif", text: exposureOf(m) },
+    { key: "exif", text: exposureText(photo, t.grid.photo.slow) },
     {
       key: "exposure",
       text: exposure && exposure !== "ok" && tx[exposure],

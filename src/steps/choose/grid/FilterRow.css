@@ -1,0 +1,77 @@
+.grid-filters {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s1);
+  height: 40px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+.grid-filters > * {
+  flex: none;
+}
+.grid-filters .ui-segmented {
+  flex-wrap: nowrap;
+}
+.grid-filters__space {
+  flex: 1 0 0;
+}
+/* What is chosen can have a long name: that gives way, the short ones stay. */
+.grid-filters > .grid-filters__choice.is-active {
+  flex: 0 1 auto;
+}
+.grid-filters__choice {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 60px;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 1.5rem 0 10px;
+  border-radius: var(--fc-radius);
+  background: url("../../../assets/chevron.svg") no-repeat right 0.55rem center / 0.6rem;
+  color: var(--fc-soft);
+  font-weight: var(--fc-w-control);
+  transition: background-color var(--fc-fast), color var(--fc-fast);
+}
+.grid-filters__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grid-filters__choice select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font: inherit;
+}
+.grid-filters__choice:hover {
+  background-color: var(--fc-hot-raise);
+  color: var(--fc-ink);
+}
+.grid-filters__choice.is-active {
+  background-color: #474747;
+  color: #ffffff;
+}
+.grid-filters__choice:has(:focus-visible) {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: 1px;
+}
+.grid-filters .ui-switch {
+  min-height: 28px;
+  padding: 0 var(--fc-s2);
+  font-weight: var(--fc-w-control);
+}
+@media (max-width: 1000px) {
+  .grid-filters .ui-segmented__option {
+    padding: 0 7px;
+  }
+  .grid-filters__choice {
+    padding: 0 1.25rem 0 7px;
+    background-position: right 0.4rem center;
+  }
+  .grid-filters .ui-switch {
+    padding: 0 2px;
+  }
+}

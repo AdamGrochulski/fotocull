@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaCopyReport } from "../lib/copy";
 import type { Binding } from "../lib/keys";
 import { saveNow, saveWith } from "../state/saveNow";
-import { openApp, openReview, shownPhoto } from "../test/app";
+import { openApp, openReview, scanFolder, shownPhoto } from "../test/app";
 import { RootBoundary } from "./ErrorBoundary";
 import { menuItems } from "./keymap";
 import { canOpen, stepOf } from "./steps";
@@ -50,8 +50,7 @@ describe("steps", () => {
     expect(current()).toBe("Card");
     expect(step("Choose").disabled).toBe(true);
     expect(step("Done").disabled).toBe(true);
-    await user.click(await screen.findByRole("button", { name: /^Scan/ }));
-    await screen.findByRole("button", { name: /^Start review/ });
+    await scanFolder(user);
     await user.click(step("Choose"));
     expect(current()).toBe("Choose3 left");
     await user.keyboard("a");
@@ -85,8 +84,7 @@ describe("steps", () => {
         }),
       },
     });
-    await user.click(await screen.findByRole("button", { name: /^Scan/ }));
-    await screen.findByRole("button", { name: /^Start review/ });
+    await scanFolder(user);
     await user.click(step("Done"));
     expect(current()).toBe("Done1");
     await user.click(step("Choose"));
@@ -102,11 +100,11 @@ describe("steps", () => {
     expect(shownPhoto()).toBe("DSC00003");
   });
 
-  it("a scan with everything decided starts in Done", async () => {
+  it("with everything decided the card leads to Done", async () => {
     const { user } = await openReview({ photos: 1 });
     await user.keyboard("a");
     await user.click(step("Card"));
-    await user.click(button(/^Start review/));
+    await user.click(button("Go to copying"));
     expect(current()).toBe("Done1");
   });
 });
@@ -141,7 +139,7 @@ describe("the copy and the steps", () => {
     await user.click(button(/^Copy 1/));
     await waitFor(() => expect(backend.count("copy_media")).toBe(1));
     copy.end();
-    expect(await screen.findByText(/^Copied 1 photo/)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /^1\sphoto copied$/ })).toBeTruthy();
     await user.click(step("Choose"));
     await user.keyboard("a");
     await user.click(step("Done"));
@@ -152,7 +150,8 @@ describe("the copy and the steps", () => {
     const copy = heldCopy();
     const { user } = await openReview({ commands: copy.commands });
     await user.keyboard("ga");
-    await user.click(button(/^Copy 1/));
+    await user.click(button("More"));
+    await user.click(screen.getByRole("menuitem", { name: /^Copy 1/ }));
     expect(screen.getByRole("progressbar", { name: "Copying" }).getAttribute("aria-valuenow")).toBe("0");
     await user.click(await screen.findByTitle("Go to the copy"));
     expect(current()).toBe("Done1");
