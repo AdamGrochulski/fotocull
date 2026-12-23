@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { useT } from "../../i18n";
 import type { Binding } from "../../lib/keys";
 import { tabMovesOn } from "../../lib/keys";
@@ -20,17 +20,12 @@ import "./ClipView.css";
 
 /** The new name of a clip: part of its decision, or a draft without one. */
 function useClipName(index: number) {
-  const { videos, videoDecisions, draftFor, keepClipDraft, changeAttrs } = useAppState();
+  const { videos, videoDecisions, draftFor, keepDraft, changeAttrs } = useAppState();
   const existing = videoDecisions[index];
-  const shown = () => existing?.newName ?? draftFor(videos[index]?.hash)?.newName ?? "";
-  const [name, setName] = useState(shown);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => setName(shown()), [index, existing]);
+  const name = existing?.newName ?? draftFor(videos[index]?.hash)?.newName ?? "";
   function save(newName: string) {
     if (newName === name) return;
-    if (existing) return changeAttrs("videos", index, { includeArw: false, newName });
-    keepClipDraft(index, newName);
-    setName(newName);
+    (existing ? changeAttrs : keepDraft)("videos", index, { includeArw: false, newName });
   }
   return [name, save] as const;
 }

@@ -1,10 +1,12 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { watchCards, type Card } from "../../lib/cards";
 import { pickDirectory } from "../../lib/fs";
+import { askFirst } from "../../lib/ask";
 import { useAppState } from "../../state/appStore";
 import { autoCard, cardsChanged, isGone, isSettling, scanBegan, wantedFails } from "../../state/cardSession";
 import { useT } from "../../i18n";
 import type { FolderRole } from "../../types/fs";
+import { folderName } from "./names";
 
 /** The Card step's state: the cards connected, and what may be scanned when.
  * The rules are in `state/cardSession.ts`. */
@@ -78,17 +80,33 @@ export function useCardStep() {
     }
   });
 
+  /** Another destination hides what was kept for this one: ask when it isn't
+   * copied yet. */
+  async function mayChangeDest(path: string): Promise<boolean> {
+    const { destDir, pendingCopies, tally } = latest.current.app;
+    // No tally: the decisions aren't of the last scan.
+    if (!destDir || path === destDir || !tally || pendingCopies === 0) return true;
+    const { message, ok, cancel } = t.card.changeDest;
+    try {
+      return await askFirst(message(folderName(destDir)), ok, cancel);
+    } catch (err) {
+      console.error("Cannot ask before changing the destination:", err);
+      return false;
+    }
+  }
+
   // From a folder window that may have been open for a while, so by the
   // latest state: a card may have started its scan behind it.
-  function choose(role: FolderRole, path: string) {
-    const { app, cards } = latest.current;
+  async function choose(role: FolderRole, path: string) {
+    if (role === "source") {
+      want(path, latest.current.cards?.find((c) => c.path === path) ?? null);
+      return;
+    }
+    if (!(await mayChangeDest(path)) || !shown.current) return;
+    const { app } = latest.current;
     const { phase, sourceDir } = app;
     // The destination the scan on the screen is for.
     const dest = phase === "scanning" ? app.folders.dest.path : app.destDir;
-    if (role === "source") {
-      want(path, cards?.find((c) => c.path === path) ?? null);
-      return;
-    }
     void app.chooseFolder("dest", path);
     // What is new on the card depends on the destination, so look again.
     if (phase === "setup" || !sourceDir) return;
@@ -101,7 +119,7 @@ export function useCardStep() {
 
   async function pick(role: FolderRole) {
     const path = await pickDirectory(role === "source" ? t.card.pickSource : t.card.pickDest);
-    if (path && shown.current) choose(role, path);
+    if (path && shown.current) await choose(role, path);
   }
 
   return {

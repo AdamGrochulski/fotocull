@@ -49,9 +49,9 @@ export function usePhotoWords(): (item: Item, share: Share) => string {
         .filter(Boolean)
         .join(", ");
     };
-    // photoNumber and draftFor follow the decisions and earlier sessions.
+    // photoNumber follows the earlier sessions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, photos, decisions, photoLabels, categoryList, copyState, earlier]);
+  }, [t, photos, decisions, photoLabels, categoryList, copyState, earlier, draftFor]);
 }
 
 type PhotoTexts = ReturnType<typeof useT>["grid"]["photo"];

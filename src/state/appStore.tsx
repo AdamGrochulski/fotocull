@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -8,8 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { load, type Store } from "@tauri-apps/plugin-store";
-import { ask } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { askFirst } from "../lib/ask";
 import { checkFolders } from "../lib/fs";
 import { scanSource, onScanProgress, type ScanProgress } from "../lib/scan";
 import { renamedTargets } from "../lib/manifest";
@@ -76,6 +77,7 @@ import type { Decision, DecisionKind } from "../types/review";
 import {
   applyChanges,
   attrsFor,
+  canRevert,
   pushUndo,
   revert,
   type Attrs,
@@ -180,6 +182,8 @@ interface AppState {
   showChoose: (index?: number) => void;
   /** Done: what is kept, what is left and the copy. Reachable at any time. */
   showDone: () => void;
+  /** Done was opened by the last decision, not on purpose. */
+  doneByDecision: boolean;
   /** Photos and clips without a decision, and kept; null before the review. */
   tally: { left: number; kept: number } | null;
   /** Record a decision for the current photo and advance to the next. */
@@ -219,7 +223,8 @@ interface AppState {
   decideVideoCurrent: (kind: DecisionKind, opts: { newName: string }) => void;
   /** Step back to the previous clip. */
   videoPrev: () => void;
-  /** Take back the decision of a clip (it stays where it is). */
+  /** Take back the decision of a clip (it stays where it is, and so does its
+   * name). */
   clearVideoAt: (index: number) => void;
   /** Jump to a specific clip index. */
   goToVideo: (index: number) => void;
@@ -298,14 +303,13 @@ interface AppState {
   undoLast: () => void;
   /** How many changes can be undone, per tab. */
   undoDepth: Record<MediaTab, number>;
-  /** ARW choice and name typed for a photo that was left undecided. */
+  /** Name and ARW choice given to a photo or clip without a decision. A new
+   * function whenever one of them changes. */
   draftFor: (hash: string | undefined) => Attrs | undefined;
-  /** Remember what was typed for a photo when leaving it undecided (null
-   * forgets it). */
-  keepDraft: (index: number, attrs: Attrs | null) => void;
-  /** The same for a clip's name ("" forgets it). */
-  keepClipDraft: (index: number, newName: string) => void;
-  /** Turn the ARW on (or off, when all have it) for several photos. */
+  /** Give an undecided photo or clip a name and ARW choice (null forgets them). */
+  keepDraft: (media: MediaTab, index: number, attrs: Attrs | null) => void;
+  /** Turn the ARW on (or off, when all have it) for several photos. Among
+   * photos copied without it, it is queued or unqueued. */
   toggleArwMany: (indices: number[]) => void;
   /** The ARW of every kept photo not copied yet. Off takes away only what On
    * gave; photos where it was chosen one by one lose it when there is nothing
@@ -472,6 +476,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const [phase, setPhase] = useState<Phase>("setup");
+  const [doneByDecision, setDoneByDecision] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [videos, setVideos] = useState<Video[]>([]);
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
@@ -539,8 +544,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const undoSeq = useRef(0);
   /** Hashes whose ARW comes from the switch in Done, not from a choice. */
   const rawByAll = useRef<ReadonlySet<string>>(new Set());
-  /** Per hash: ARW choice and name typed for a photo left undecided. */
+  /** Per hash: name and ARW choice of photos and clips without a decision. */
   const draftsRef = useRef<Record<string, Attrs>>({});
+  const [drafts, setDraftsValue] = useState<Record<string, Attrs>>({});
+  function setDrafts(next: Record<string, Attrs>) {
+    draftsRef.current = next;
+    setDraftsValue(next);
+  }
 
   function updateCopyState(change: (prev: Record<string, CopyStatus>) => Record<string, CopyStatus>) {
     copyStateRef.current = change(copyStateRef.current);
@@ -576,6 +586,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** Starting a scan is saving or asking right now. */
   const starting = useRef(false);
   const [startingNow, setStartingNow] = useState(false);
+  /** The scan being started is still wanted: the step that asked is open. */
+  const scanWaits = useRef(false);
 
   function cancelActive() {
     setCancelling(true);
@@ -681,6 +693,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // For an error that takes the store down with it.
   useEffect(() => saveWith(() => flushSession()), []);
+  // Going away, save at once instead of leaving the timer behind.
+  useEffect(() => () => void (saveTimer.current && flushSession()), []);
 
   /** Offer an accepted rename target in autocomplete from now on. */
   function rememberName(kind: DecisionKind, name: string) {
@@ -700,29 +714,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPhase("setup");
   }
 
-  /** A question with "no" as the way out: closing it changes nothing. */
-  function askFirst(message: string, okLabel: string, cancelLabel: string): Promise<boolean> {
-    return ask(message, { title: "fotocull", kind: "warning", okLabel, cancelLabel });
-  }
-
-  /** Start a scan, unless it would lose decisions the person would rather keep. */
+  /** Start a scan, unless it would lose decisions the person would rather keep,
+   * or they went to another step while it waited. Never during a copy. */
   async function startScan() {
     const picked = choice.ready();
-    if (starting.current || !picked) return;
+    if (starting.current || copyJob.current || !picked) return;
     starting.current = true;
+    scanWaits.current = true;
     setStartingNow(true);
     try {
       const { scan, scanAnyway, goBack } = texts.current.unsaved;
       const go = await mayScan({
         sameDest: saver.dest() === picked.dest,
         save: () => saveAll(flushSession, saver.hasUnsaved, WAIT_MS),
-        askLose: () => askFirst(scan, scanAnyway, goBack),
+        askLose: async () => scanWaits.current && askFirst(scan, scanAnyway, goBack),
       });
       // Other folders picked meanwhile: this scan is no longer wanted.
       const still = choice.ready();
-      if (!go || still?.source !== picked.source || still.dest !== picked.dest) return;
+      if (still?.source !== picked.source || still.dest !== picked.dest) return;
+      if (!go || !scanWaits.current) {
+        // The last review stays open, and so does its destination.
+        const open = saver.dest();
+        if (phase !== "setup" && open && open !== picked.dest) void chooseFolder("dest", open);
+        return;
+      }
     } finally {
       starting.current = false;
+      scanWaits.current = false;
       setStartingNow(false);
     }
     await runScan(picked.source, picked.dest);
@@ -757,7 +775,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setEarlier({});
     setUndo("photos", []);
     setUndo("videos", []);
-    draftsRef.current = {};
+    setDrafts({});
     rawByAll.current = new Set();
     setCopyStage("idle");
     setCopyProgress(null);
@@ -959,6 +977,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   function resetToSetup() {
+    if (phase === "summary") scanWaits.current = false;
     setPhase("setup");
     setScanProgress(null);
     setIndexProgress(null);
@@ -1029,12 +1048,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   function startReview() {
     if (seedReview()) openReview();
-    else setPhase("summary");
+    else openDone(false);
   }
 
   /** Show the review; a copy started in Done goes on, but Done won't pick up
    * what is decided from now on. */
   function openReview() {
+    scanWaits.current = false;
     finishAfterCopy.current = false;
     setCopyStage((s) => (s === "done" ? "idle" : s));
     setPhase("review");
@@ -1049,9 +1069,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     openReview();
   }
 
+  function openDone(byDecision: boolean) {
+    scanWaits.current = false;
+    setDoneByDecision(byDecision);
+    setPhase("summary");
+  }
+
   function showDone() {
     if (reviewed !== photos) seedReview();
-    setPhase("summary");
+    openDone(false);
   }
 
   /** Accepted items that still need copying, from the latest decisions. */
@@ -1093,11 +1119,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /**
    * Copy every accepted item not copied yet. Runs in the background: the
    * review stays usable, and the copied items are locked as they finish.
-   * `only` leaves the others waiting.
+   * `only` leaves the others waiting. Not while a scan is about to replace
+   * the review.
    */
   async function copyNow(only?: ReadonlySet<string>) {
     const dest = saver.dest();
-    if (!dest || copyJob.current) return;
+    if (!dest || copyJob.current || scanWaits.current) return;
     const all = pendingJobs();
     const known = new Set([...all.photos, ...all.videos].map((j) => j.hash));
     const pending = only
@@ -1153,6 +1180,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // the session (with their ARW and rename choices) for the next try.
       reviewedRef.current = pruneCopied(reviewedRef.current, report.photos);
       videoReviewedRef.current = pruneCopied(videoReviewedRef.current, report.videos);
+      // Copied is final: changes with nothing left to take back go.
+      for (const media of ["photos", "videos"] as const) {
+        const labels = stateOf(media).labels;
+        setUndo(media, undoStack.current[media].filter((e) => canRevert(labels, e, isCopied)));
+      }
     } catch (err) {
       setCopyReport((prev) => mergeReports(prev, emptyReport([String(err)])));
       updateCopyState((prev) => {
@@ -1182,6 +1214,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function finish(only?: readonly string[]) {
+    if (scanWaits.current) return;
     finishAfterCopy.current = true;
     showDone();
     // A running copy sums up when it ends.
@@ -1214,14 +1247,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
           decisions: videoDecisionsRef.current,
           earlier: {},
           reviewed: videoReviewedRef.current,
-          drafts: {},
+          drafts: draftsRef.current,
           labels: {},
         };
   }
 
   function setStateOf(media: MediaTab, state: DecisionState) {
+    setDrafts(state.drafts);
     if (media === "photos") {
-      draftsRef.current = state.drafts;
       setPhotoDecisions(state.decisions);
       setEarlier(state.earlier);
       reviewedRef.current = state.reviewed;
@@ -1267,33 +1300,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
     rawByAll.current = byAll;
   }
 
+  /** Being copied or copied this session: the decision stays as it is. */
+  function isCopied(hash: string | undefined): boolean {
+    return !!hash && !!copyStateRef.current[hash];
+  }
+
+  /** The last change that can be taken back now. One of photos being copied
+   * waits: the copy may fail. */
+  function lastChange(media: MediaTab): UndoEntry | undefined {
+    const { labels } = stateOf(media);
+    const stack = undoStack.current[media];
+    let i = stack.length - 1;
+    while (i >= 0 && !canRevert(labels, stack[i], isCopied)) i--;
+    return stack[i];
+  }
+
   function undoLast() {
     const seq = (media: MediaTab) => {
-      const stack = undoStack.current[media];
-      const last = stack[stack.length - 1];
+      const last = lastChange(media);
       return last ? (undoNotes.current.get(last)?.seq ?? 0) : -1;
     };
     undo(seq("videos") > seq("photos") ? "videos" : "photos");
   }
 
   function undo(media: MediaTab): number[] | null {
-    const stack = undoStack.current[media];
-    const entry = stack[stack.length - 1];
+    const entry = lastChange(media);
     if (!entry) return null;
-    setUndo(media, stack.slice(0, -1));
+    setUndo(media, undoStack.current[media].filter((e) => e !== entry));
     const before = stateOf(media);
-    // What was copied meanwhile stays as it is.
-    const { state, indices } = revert(before, entry, (h) => !!h && !!copyStateRef.current[h]);
-    if (indices.length === 0) return null;
-    if (media === "photos") {
-      // An undone verdict keeps its name and ARW choice on screen.
-      for (const i of indices) {
-        const d = before.decisions[i];
-        const h = photos[i]?.hash;
-        if (d && h && !state.decisions[i]) {
-          state.drafts[h] = { includeArw: d.includeArw, newName: d.newName };
-        }
-      }
+    const { state, indices } = revert(before, entry, isCopied);
+    // An undone verdict keeps its name and ARW choice.
+    for (const i of indices) {
+      const d = before.decisions[i];
+      const h = itemsOf(media)[i]?.hash;
+      if (!d || !h || state.decisions[i]) continue;
+      const draft = draftOf(media, i, d);
+      if (draft) state.drafts[h] = draft;
+      else delete state.drafts[h];
     }
     const note = undoNotes.current.get(entry);
     if (media === "photos" && note) rawByAll.current = note.byAll;
@@ -1309,9 +1352,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       openReview();
     }
     if (media === "videos") {
-      const i = indices[0];
-      if (!state.decisions[i]) keepClipDraft(i, before.decisions[i]?.newName ?? "");
-      setVideoIndex(i);
+      setVideoIndex(indices[0]);
     } else if (fromDone || reviewMode !== "grid") {
       // Back to the photo, unless it went back among the earlier rejects.
       const back = entry.at === undefined ? indices : [entry.at, ...indices];
@@ -1321,37 +1362,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return indices;
   }
 
-  function draftFor(hash: string | undefined): Attrs | undefined {
-    return hash ? draftsRef.current[hash] : undefined;
+  const draftFor = useCallback((hash: string | undefined) => (hash ? drafts[hash] : undefined), [drafts]);
+
+  function itemsOf(media: MediaTab): readonly { hash?: string }[] {
+    return media === "photos" ? photos : videos;
   }
 
-  /** Name and ARW choice as plain as a fresh photo's: nothing to keep. */
-  function isPlain(i: number, attrs: Attrs): boolean {
-    return attrs.newName === "" && attrs.includeArw === (settings.defaultArw && !!photos[i]?.arwPath);
+  /** These as a draft, or null when they are a fresh item's: nothing to keep. */
+  function draftOf(media: MediaTab, i: number, { includeArw, newName }: Attrs): Attrs | null {
+    const fresh = media === "photos" && settings.defaultArw && !!photos[i]?.arwPath;
+    return newName === "" && includeArw === fresh ? null : { includeArw, newName };
   }
 
-  function keepDraft(index: number, attrs: Attrs | null) {
-    const h = photos[index]?.hash;
+  function keepDraft(media: MediaTab, index: number, attrs: Attrs | null) {
+    const h = itemsOf(media)[index]?.hash;
     if (!h) return;
-    const drafts = { ...draftsRef.current };
-    if (decisionsRef.current[index] || !attrs || isPlain(index, attrs)) delete drafts[h];
-    else drafts[h] = { ...attrs };
-    draftsRef.current = drafts;
-  }
-
-  function keepClipDraft(index: number, newName: string) {
-    const h = videos[index]?.hash;
-    if (!h) return;
-    const drafts = { ...draftsRef.current };
-    if (videoDecisionsRef.current[index] || !newName) delete drafts[h];
-    else drafts[h] = { includeArw: false, newName };
-    draftsRef.current = drafts;
+    const next = { ...draftsRef.current };
+    const draft = attrs && !stateOf(media).decisions[index] && draftOf(media, index, attrs);
+    if (draft) next[h] = draft;
+    else if (h in next) delete next[h];
+    else return;
+    setDrafts(next);
   }
 
   /** What photo `i` would be decided with now. */
   function attrsAt(i: number): Attrs {
     const p = photos[i];
-    return attrsFor(decisionsRef.current[i], draftFor(p?.hash), !!p?.arwPath, settings.defaultArw);
+    return attrsFor(decisionsRef.current[i], draftsRef.current[p?.hash ?? ""], !!p?.arwPath, settings.defaultArw);
   }
 
   /** New name / ARW choice for photo `i`: a decided one keeps its verdict, an
@@ -1361,15 +1398,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const hash = photos[i]?.hash;
     return d
       ? { index: i, hash, decision: { ...d, ...attrs } }
-      : { index: i, hash, decision: undefined, draft: isPlain(i, attrs) ? null : attrs };
+      : { index: i, hash, decision: undefined, draft: draftOf("photos", i, attrs) };
+  }
+
+  /** Item `i` without a decision; its name and ARW choice stay. */
+  function cleared(media: MediaTab, i: number): Change {
+    const d = stateOf(media).decisions[i];
+    return { index: i, hash: itemsOf(media)[i]?.hash, decision: undefined, draft: d && draftOf(media, i, d) };
   }
 
   function toggleArwMany(all: number[]) {
     const withArw = all.filter((i) => photos[i]?.arwPath && !isLocked(photos[i]?.hash));
     const attrs = withArw.map(attrsAt);
-    const on = !attrs.every((a) => a.includeArw);
+    const left = rawLeftOf(all);
+    const on = !(attrs.every((a) => a.includeArw) && left.every(isQueued));
     commit("photos", [
-      ...addRawChanges(all),
+      ...addRawChanges(left, on),
       ...withArw.map((i, k) => attrsChange(i, { ...attrs[k], includeArw: on })),
     ]);
   }
@@ -1410,7 +1454,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   function changeAttrs(media: MediaTab, index: number, attrs: Attrs) {
-    const hash = (media === "photos" ? photos : videos)[index]?.hash;
+    const hash = itemsOf(media)[index]?.hash;
     const d = stateOf(media).decisions[index];
     if (!d || isLocked(hash)) return;
     const newName = sanitizeName(attrs.newName);
@@ -1438,10 +1482,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   /** Verdict `kind` (or none) for a photo, keeping its ARW and name choices. */
   function verdict(i: number, kind: DecisionKind | null): Decision | undefined {
-    if (!kind) return undefined;
-    const p = photos[i];
-    const attrs = attrsFor(decisionsRef.current[i], draftFor(p?.hash), !!p?.arwPath, settings.defaultArw);
-    return { kind, ...attrs };
+    return kind ? { kind, ...attrsAt(i) } : undefined;
   }
 
   /** Photos rejected earlier among `all`, brought back with verdict `kind`. */
@@ -1460,7 +1501,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const restored = kind === "reject" ? [] : restoreChanges(all, kind);
     commit("photos", [
       ...restored,
-      ...open.map((i) => ({ index: i, hash: photos[i]?.hash, decision: verdict(i, kind) })),
+      ...open.map((i) => (kind ? { index: i, hash: photos[i]?.hash, decision: verdict(i, kind) } : cleared("photos", i))),
     ]);
   }
 
@@ -1468,22 +1509,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     commit("photos", restoreChanges(all, kind));
   }
 
-  /** Queue (or unqueue) the ARW of photos copied without it, among `all`. */
-  function addRawChanges(all: number[]): Change[] {
-    const indices = all.filter((i) => {
+  /** The photos copied without their ARW, among `all`. */
+  function rawLeftOf(all: number[]): number[] {
+    return all.filter((i) => {
       const h = photos[i]?.hash;
       return !!h && earlierRef.current[h] === "noRaw" && !copyStateRef.current[h];
     });
-    const queued = indices.every((i) => decisionsRef.current[i]?.kind === "accept");
+  }
+
+  function isQueued(i: number): boolean {
+    return decisionsRef.current[i]?.kind === "accept";
+  }
+
+  /** Queue or unqueue the ARW of photos copied without it. */
+  function addRawChanges(indices: number[], on: boolean): Change[] {
     return indices.map((i) => ({
       index: i,
       hash: photos[i].hash,
-      decision: queued ? undefined : { kind: "accept" as const, includeArw: true, newName: "" },
+      decision: on ? { kind: "accept" as const, includeArw: true, newName: "" } : undefined,
     }));
   }
 
   function toggleAddRaw(all: number[]) {
-    commit("photos", addRawChanges(all));
+    const left = rawLeftOf(all);
+    commit("photos", addRawChanges(left, !left.every(isQueued)));
   }
 
   // --- event: categories and labels ---
@@ -1652,7 +1701,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * last one. */
   function advanceFrom(i: number) {
     const next = nextReviewable(i, 1);
-    if (next === undefined) showDone();
+    if (next === undefined) openDone(true);
     else setReviewIndex(next);
   }
 
@@ -1678,13 +1727,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       rememberName(kind, newName);
     }
     if (index + 1 < videos.length) setVideoIndex(index + 1);
-    else showDone();
+    else openDone(true);
   }
 
   function clearVideoAt(index: number) {
-    const clip = videos[index];
-    if (isLocked(clip?.hash)) return;
-    commit("videos", [{ index, hash: clip?.hash, decision: undefined }]);
+    if (isLocked(videos[index]?.hash)) return;
+    commit("videos", [cleared("videos", index)]);
   }
 
   function videoPrev() {
@@ -1744,7 +1792,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (idx < photos.length) setReviewIndex(idx);
     else {
       setReviewIndex(lastShown());
-      showDone();
+      openDone(true);
     }
   }
 
@@ -1773,6 +1821,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   function backToResult() {
+    scanWaits.current = false;
     setPhase("scanned");
   }
 
@@ -1830,6 +1879,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     startReview,
     showChoose,
     showDone,
+    doneByDecision,
     tally,
     decideCurrent,
     decideAt,
@@ -1883,7 +1933,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     undoDepth,
     draftFor,
     keepDraft,
-    keepClipDraft,
     toggleArwMany,
     rawForAll,
     renameMany,

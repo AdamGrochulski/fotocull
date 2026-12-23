@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import App from "../../App";
 import type { Card } from "../../lib/cards";
 import type { DirStatus } from "../../types/fs";
-import { shownPhoto } from "../../test/app";
+import type { SessionDelta, StoredDecision } from "../../lib/session";
+import { openReview, shownPhoto } from "../../test/app";
 import { mockBackend, type BackendOptions } from "../../test/backend";
 
 const SONY: Card = { id: "sony", path: "/media/SONY", label: "SONY_A6000" };
@@ -55,6 +56,7 @@ async function open(cards: Card[], options: BackendOptions & { stored?: Record<s
       <App />
     </StrictMode>,
   );
+  await screen.findByRole("main"); // the settings are loaded first
   await waitFor(() => expect(screen.queryByText("Looking for a card...")).toBeNull());
   const look = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
   const connect = (next: Card[]) => ((now = next), look());
@@ -391,4 +393,133 @@ describe("the result", () => {
     await user.click(screen.getByRole("menuitem", { name: /^Shoot report/ }));
     expect(screen.getByRole("dialog", { name: "Shoot report" })).toBeTruthy();
   });
+});
+
+describe("another destination while choosing", () => {
+  const settings = { recentDests: ["/dest", "/other"] };
+  /** Sessions kept per destination, as on the disk; saving takes `save()`. */
+  function sessions(save: () => Promise<void> | void = () => {}): BackendOptions["commands"] {
+    const photos: Record<string, Record<string, StoredDecision>> = {};
+    return {
+      session_open: ({ destDir }) => ({ photos: { ...photos[destDir as string] }, videos: {}, names: [], otherComputers: 0 }),
+      session_put: async ({ destDir, delta }) => {
+        await save();
+        const of = (photos[destDir as string] ??= {});
+        for (const [hash, d] of Object.entries((delta as SessionDelta).photos)) {
+          if (d) of[hash] = d;
+          else delete of[hash];
+        }
+        return null;
+      },
+    };
+  }
+  type App = Awaited<ReturnType<typeof openReview>>;
+  const change = async ({ user }: App, to: RegExp) => {
+    await user.click(step(/^Card/));
+    await user.click(button("Change"));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: to }));
+  };
+  const scans = (app: App) => app.backend.count("scan_source");
+  const wait = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)));
+
+  it("asks when kept photos aren't copied; the decisions come back with the old one", async () => {
+    const app = await openReview({ settings, commands: sessions() });
+    const { user, backend } = app;
+    await user.keyboard("aa");
+    await change(app, /^other/);
+    await waitFor(() => expect(scans(app)).toBe(2));
+    const asked = backend.calls.filter((c) => c.cmd === "plugin:dialog|message");
+    expect(asked).toHaveLength(1);
+    expect(asked[0].args.message).toBe(
+      'Kept photos are not copied yet. Your decisions stay with "dest" and come back when you choose it again.',
+    );
+    await screen.findByText(/^3 new photos/);
+    // Nothing kept here: no question.
+    await change(app, /^dest/);
+    await waitFor(() => expect(scans(app)).toBe(3));
+    expect(backend.count("plugin:dialog|message")).toBe(1);
+    await user.click(await screen.findByRole("button", { name: "Start choosing" }));
+    expect(shownPhoto()).toBe("DSC00003");
+    expect(step(/^Done/).textContent).toBe("Done2");
+  });
+
+  it("stays when the answer is no", async () => {
+    const app = await openReview({ settings, confirms: false, commands: sessions() });
+    await app.user.keyboard("a");
+    await change(app, /^other/);
+    await waitFor(() => expect(app.backend.count("plugin:dialog|message")).toBe(1));
+    await wait(50);
+    expect(scans(app)).toBe(1);
+    expect(app.backend.calls.some((c) => c.cmd === "plugin:store|set" && c.args.value === "/other")).toBe(false);
+    await app.user.click(step(/^Choose/));
+    expect(shownPhoto()).toBe("DSC00002");
+  });
+
+  it("a scan still waiting for a save doesn't start once choosing goes on", async () => {
+    let saved = () => {};
+    let slow = false;
+    const app = await openReview({
+      settings,
+      commands: sessions(() => (slow ? new Promise<void>((r) => (saved = r)) : undefined)),
+    });
+    slow = true;
+    await app.user.keyboard("a");
+    await change(app, /^other/);
+    await wait(50);
+    await app.user.click(step(/^Choose/));
+    slow = false;
+    await act(async () => saved());
+    await wait(50);
+    expect([shownPhoto(), scans(app)]).toEqual(["DSC00002", 1]);
+    // The review goes on into its own folder, so that is the one chosen.
+    const chosen = app.backend.calls.filter((c) => c.cmd === "plugin:store|set" && c.args.key === "destDir").pop();
+    expect(chosen?.args.value).toBe("/dest");
+  });
+
+  it("nor does it take over from a copy started meanwhile", async () => {
+    let stuck = false;
+    const copy = held<unknown>();
+    const app = await openReview({
+      settings,
+      commands: { ...sessions(() => (stuck ? new Promise<void>(() => {}) : undefined)), copy_media: copy.run },
+    });
+    stuck = true;
+    await app.user.keyboard("a");
+    await change(app, /^other/);
+    await wait(50);
+    await app.user.click(step(/^Done/));
+    await app.user.keyboard("{Enter}");
+    await waitFor(() => expect(app.backend.count("copy_media")).toBe(1), { timeout: 4500 });
+    const none = { copied: 0, filesCopied: 0, errors: [], copiedHashes: [], alreadyCopied: [], failed: [] };
+    const hashes = ["hash-/card/DSC00001.JPG"];
+    await copy.end({ photos: { ...none, copied: 1, filesCopied: 1, copiedHashes: hashes }, videos: none, cancelled: false });
+    expect(await screen.findByRole("heading", { name: /^1\sphoto copied$/ })).toBeTruthy();
+    expect(app.backend.calls.find((c) => c.cmd === "copy_media")!.args.destDir).toBe("/dest");
+    expect(scans(app)).toBe(1);
+    // It had time to give up on the save and ask, but nobody wants it now.
+    expect(app.backend.count("plugin:dialog|message")).toBe(1);
+  }, 10000);
+
+  it("a copy can't start in Done while a new scan waits there", async () => {
+    let stuck = false;
+    const check = held<DirStatus>();
+    const app = await openReview({
+      settings,
+      commands: {
+        ...sessions(() => (stuck ? new Promise<void>(() => {}) : undefined)),
+        check_dir: ({ path }) => (path === "/other" ? check.run() : FINE),
+      },
+    });
+    stuck = true;
+    await app.user.keyboard("a");
+    await change(app, /^other/);
+    // Left for Done while the new folder is checked, and scanned from there.
+    await app.user.click(step(/^Done/));
+    await check.end(FINE);
+    await app.user.click(button("More"));
+    await app.user.click(screen.getByRole("menuitem", { name: /^Scan/ }));
+    await app.user.keyboard("{Enter}");
+    await waitFor(() => expect(scans(app)).toBe(2), { timeout: 4500 });
+    expect(app.backend.count("copy_media")).toBe(0);
+  }, 10000);
 });

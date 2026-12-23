@@ -4,7 +4,7 @@ import { newJobId } from "../../lib/jobs";
 import { missingBuiltins } from "../../lib/labels";
 import { exportSettings } from "../../lib/naming";
 import { useAppState } from "../../state/appStore";
-import { clearExport, startExport, useExportJob } from "../../state/exportJob";
+import { clearExport, startExport, useExportJob, type ExportJob } from "../../state/exportJob";
 import { useArchive, useExportPlan } from "../../state/useArchive";
 import { useT } from "../../i18n";
 import { exportBlocked, outdated, withKept } from "./exportState";
@@ -17,7 +17,9 @@ const CHECK_AFTER_MS = 300;
 export function useExport(copying: boolean) {
   const { destDir, photos, decisions, copyState, event, updateEvent } = useAppState();
   const builtinNames = useT().event.builtin;
-  const job = useExportJob();
+  const last = useExportJob();
+  // How an export into another destination went doesn't belong here.
+  const job: ExportJob = "destDir" in last && last.destDir !== destDir ? { kind: "idle" } : last;
   const running = job.kind === "running";
   const { full, web } = exportSettings(event.info);
   const variants = useMemo(() => ({ full, web }), [full, web]);

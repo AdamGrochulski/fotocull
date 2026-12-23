@@ -10,15 +10,16 @@ import type { GridState } from "./useGrid";
 export function useGridActions(grid: GridState) {
   const t = useT();
   const { app, targets, can, settings, current } = grid;
-  /** The name field or the category list is open. */
   const [naming, setNaming] = useState(false);
-  const [picking, setPicking] = useState(false);
+  /** The photos the category list is open for. A label can hide them from the
+   * grid, which must not turn it to others. */
+  const [picking, setPicking] = useState<readonly number[]>([]);
 
   const attrs = (i: number) =>
     attrsFor(app.decisions[i], app.draftFor(app.photos[i]?.hash), !!app.photos[i]?.arwPath, settings.defaultArw);
   const rawPhotos = can.open.filter((i) => app.photos[i]?.arwPath);
   const given = new Set(can.open.map((i) => attrs(i).newName));
-  const comparable = targets.slice(0, COMPARE_MAX);
+  const canCompare = targets.length > 1 && targets.length <= COMPARE_MAX;
 
   return {
     keep: () => app.decideMany(targets, "accept"),
@@ -30,6 +31,8 @@ export function useGridActions(grid: GridState) {
     /** The photos the RAW switch is for, and whether all have it on. */
     rawPhotos,
     rawOn: rawPhotos.length > 0 && rawPhotos.every((i) => attrs(i).includeArw),
+    rawSwitch: () => app.toggleArwMany(rawPhotos),
+    /** The key: also the photos copied without their RAW. */
     raw: () => app.toggleArwMany(targets),
     addRaw: () => app.toggleAddRaw(targets),
     naming,
@@ -42,10 +45,12 @@ export function useGridActions(grid: GridState) {
     },
     stopNaming: () => setNaming(false),
     picking,
-    category: () => (targets.length > 0 ? setPicking(true) : false),
-    stopPicking: () => setPicking(false),
-    canCompare: targets.length > 1,
-    compare: () => (comparable.length > 1 ? app.compareIndices(comparable) : false),
+    category: () => (targets.length > 0 ? setPicking(targets) : false),
+    /** For the photos under a heading, just marked. */
+    categoryOf: (list: readonly number[]) => setPicking(list),
+    stopPicking: () => setPicking([]),
+    canCompare,
+    compare: () => (canCompare ? app.compareIndices(targets) : false),
     edit: () => void openInEditor(targets.map((i) => app.photos[i]?.hash), t.review.editor),
     suggested: targets.filter((i) => app.groupSuggested[i]),
     acceptGroup: () => app.acceptGroup(targets),

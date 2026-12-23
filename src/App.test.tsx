@@ -42,7 +42,7 @@ describe("a review from start to copy", () => {
     await user.click(button("Keep"));
     expect(screen.getByRole("heading", { name: /^2\sphotos to copy$/ })).toBeTruthy();
 
-    await user.keyboard("{Enter}");
+    await user.click(button(/^Copy 2/));
     await waitFor(() => expect(backend.count("copy_media")).toBe(1));
     const { photos } = backend.calls.find((c) => c.cmd === "copy_media")!.args;
     expect(photos).toMatchObject([

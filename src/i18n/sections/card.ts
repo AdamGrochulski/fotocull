@@ -34,6 +34,13 @@ export const en = {
   last: "Last folder",
   scanned: "Already scanned",
   waitForCopy: "Wait for the copy to finish",
+  /** Asked when kept photos aren't copied yet. */
+  changeDest: {
+    message: (folder: string) =>
+      `Kept photos are not copied yet. Your decisions stay with "${folder}" and come back when you choose it again.`,
+    ok: "Change folder",
+    cancel: "Go back",
+  },
 
   keptGo: "Kept photos go to",
   safeCard: "Nothing changes on the card.",
@@ -156,6 +163,12 @@ export const pl: Shape<typeof en> = {
   last: "Ostatni folder",
   scanned: "Już zeskanowana",
   waitForCopy: "Poczekaj, aż skończy się kopiowanie",
+  changeDest: {
+    message: (folder) =>
+      `Zostawione zdjęcia nie są jeszcze skopiowane. Decyzje zostaną przy folderze "${folder}" i wrócą, gdy wybierzesz go ponownie.`,
+    ok: "Zmień folder",
+    cancel: "Wróć",
+  },
 
   keptGo: "Zostawione zdjęcia trafią do",
   safeCard: "Na karcie nic się nie zmieni.",

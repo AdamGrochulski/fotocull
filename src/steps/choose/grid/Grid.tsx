@@ -83,7 +83,7 @@ export function Grid() {
             onSelect={(list) => latest.current.grid.mark(list)}
             onCategory={(list) => {
               latest.current.grid.mark(list);
-              latest.current.actions.category();
+              latest.current.actions.categoryOf(list);
             }}
           />
         ),
@@ -140,7 +140,7 @@ export function Grid() {
           <GridBar grid={grid} actions={actions} />
         )}
       </BottomBar>
-      {actions.picking && <CategoryPicker indices={grid.targets} onClose={actions.stopPicking} />}
+      {actions.picking.length > 0 && <CategoryPicker indices={[...actions.picking]} onClose={actions.stopPicking} />}
     </div>
   );
 }

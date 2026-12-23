@@ -23,6 +23,8 @@ export function CopyPart({ view, rawAll, onLookOver }: { view: CopyView; rawAll:
   const problem = copying ? null : problemOf([...errors, ...failed.map((f) => f.error)], gone);
   const allFailed = failed.length > 0 && failed.length === waiting;
   const over = !copying && anyCopied && waiting === 0;
+  // Also when everything was rejected.
+  const finished = !copying && waiting === 0 && (anyCopied || tally?.left === 0);
 
   // After the last decision from the keyboard: pressing on must not copy.
   const back = useRef<HTMLButtonElement>(null);
@@ -75,7 +77,7 @@ export function CopyPart({ view, rawAll, onLookOver }: { view: CopyView; rawAll:
           {rest && <p>{rest}</p>}
         </div>
       )}
-      {!copying && anyCopied && <After fresh={over} />}
+      {!copying && (anyCopied || finished) && <After copied={anyCopied} fresh={finished} />}
     </section>
   );
 }
@@ -157,8 +159,8 @@ function Running({ view }: { view: CopyView }) {
   );
 }
 
-/** Something was copied: where it is, and the next card when all of it was. */
-function After({ fresh }: { fresh: boolean }) {
+/** Where the copies are, and the next card when nothing is left to do. */
+function After({ copied, fresh }: { copied: boolean; fresh: boolean }) {
   const { resetToSetup } = useAppState();
   const tc = useT().done.copy;
   const [error, setError] = useState<string>();
@@ -170,9 +172,11 @@ function After({ fresh }: { fresh: boolean }) {
   return (
     <>
       <div className="copy__after">
-        <Button outline onClick={open}>
-          {tc.openFolder}
-        </Button>
+        {copied && (
+          <Button outline onClick={open}>
+            {tc.openFolder}
+          </Button>
+        )}
         {fresh && (
           <Button outline onClick={resetToSetup}>
             {tc.newCard}

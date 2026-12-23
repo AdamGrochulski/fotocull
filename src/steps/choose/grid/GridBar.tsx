@@ -33,7 +33,7 @@ export function GridBar({ grid, actions }: { grid: GridState; actions: GridActio
       )}
       <span className="grid-bar__space" />
       {actions.rawPhotos.length > 0 && (
-        <Switch checked={actions.rawOn} onChange={actions.raw} title={tb.rawTitle}>
+        <Switch checked={actions.rawOn} onChange={actions.rawSwitch} title={tb.rawTitle}>
           {tk.raw}
         </Switch>
       )}

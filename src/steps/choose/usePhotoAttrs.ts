@@ -7,66 +7,58 @@ const same = (a: Attrs, b: Attrs) => a.newName === b.newName && a.includeArw ===
 
 /**
  * The name and RAW choice of a photo. For a decided photo a change is part of
- * its decision at once (and can be undone). For an undecided one it waits
- * here, stays as a draft when the photo is left, and never decides anything.
+ * its decision at once (and can be undone). For an undecided one it is a draft,
+ * and never decides anything.
  *
  * With `burstOf` (the single view) moving forward inside a burst carries both
- * along to the next frame.
+ * along to the next frame. Carried and left as they were, they are no choice
+ * made for that frame, so they stay out of its draft.
  */
 export function usePhotoAttrs(index: number, burstOf?: number[]) {
   const { photos, decisions, draftFor, keepDraft, changeAttrs } = useAppState();
   const { settings } = useSettings();
   const photo = photos[index];
-  const existing = decisions[index];
+  const decision = decisions[index];
+  const draft = draftFor(photo?.hash);
   const hasRaw = !!photo?.arwPath;
-  const shown = () => attrsFor(existing, draftFor(photo?.hash), hasRaw, settings.defaultArw);
 
-  const [attrs, setAttrs] = useState(shown);
-  const latest = useRef(attrs);
-  latest.current = attrs;
-  const left = useRef<{ index: number; attrs: Attrs; hasRaw: boolean } | null>(null);
-  const [carried, setCarried] = useState<Attrs | null>(null);
+  const [carry, setCarry] = useState<{ index: number; attrs: Attrs } | null>(null);
+  const carried = carry?.index === index ? carry.attrs : null;
+  const attrs = !decision && !draft && carried ? carried : attrsFor(decision, draft, hasRaw, settings.defaultArw);
 
-  // Another photo, or another decision for it (undo).
+  /** The photo shown last, as it was left. */
+  const last = useRef<{ index: number; attrs: Attrs; hasRaw: boolean } | null>(null);
   useEffect(() => {
-    let a = shown();
-    const prev = left.current;
-    let carry: Attrs | null = null;
-    if (
+    const from = last.current;
+    const next =
       burstOf &&
       settings.carryInBurst &&
-      !existing &&
-      !draftFor(photo?.hash) &&
-      prev &&
-      index > prev.index &&
-      burstOf[index] === burstOf[prev.index]
-    ) {
-      // A frame without a RAW says nothing about this one's.
-      const c = {
-        newName: prev.attrs.newName,
-        includeArw: hasRaw && prev.hasRaw ? prev.attrs.includeArw : a.includeArw,
-      };
-      if (!same(c, a)) carry = c;
-    }
-    if (carry) a = carry;
-    latest.current = a;
-    setAttrs((was) => (same(was, a) ? was : a));
-    setCarried(carry);
-    return () => {
-      const now = latest.current;
-      left.current = { index, attrs: now, hasRaw };
-      // Carried and left as it was: not a choice made for this photo.
-      keepDraft(index, carry && same(now, carry) ? null : now);
-    };
+      !decision &&
+      !draft &&
+      from &&
+      index > from.index &&
+      burstOf[index] === burstOf[from.index]
+        ? {
+            newName: from.attrs.newName,
+            // A frame without a RAW says nothing about this one's.
+            includeArw: hasRaw && from.hasRaw ? from.attrs.includeArw : attrs.includeArw,
+          }
+        : null;
+    setCarry(next && !same(next, attrs) ? { index, attrs: next } : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, existing]);
+  }, [index]);
+  useEffect(() => {
+    last.current = { index, attrs, hasRaw };
+  });
 
   function change(patch: Partial<Attrs>) {
-    const next = { ...latest.current, ...patch };
-    if (same(next, latest.current)) return;
-    if (existing) return changeAttrs("photos", index, next);
-    latest.current = next;
-    setAttrs(next);
+    const next = { ...attrs, ...patch };
+    if (same(next, attrs)) return;
+    if (decision) return changeAttrs("photos", index, next);
+    if (carried && same(next, carried)) return keepDraft("photos", index, null);
+    keepDraft("photos", index, next);
+    // Changed back to what a fresh photo has, there is no draft to hide it.
+    if (same(next, attrsFor(undefined, undefined, hasRaw, settings.defaultArw))) setCarry(null);
   }
 
   return {
@@ -74,9 +66,6 @@ export function usePhotoAttrs(index: number, burstOf?: number[]) {
     change,
     /** Name or RAW choice came from the previous frame of the burst. */
     carried: !!carried && same(carried, attrs),
-    dropCarried: () => {
-      change({ newName: "", includeArw: settings.defaultArw && hasRaw });
-      setCarried(null);
-    },
+    dropCarried: () => change({ newName: "", includeArw: settings.defaultArw && hasRaw }),
   };
 }

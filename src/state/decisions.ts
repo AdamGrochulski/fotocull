@@ -134,6 +134,16 @@ export function applyChanges(
   };
 }
 
+/** Whether `revert` would change anything: not every item is locked, or labels
+ * can go back. */
+export function canRevert(
+  labels: DecisionState["labels"],
+  entry: UndoEntry,
+  locked: (hash: string | undefined) => boolean,
+): boolean {
+  return entry.items.some((s) => !locked(s.hash) || (!!s.hash && !sameLabels(labels[s.hash], s.labels)));
+}
+
 /** Put back what an undo entry recorded. Items for which `locked` is true
  * (copied meanwhile) keep their decision; their labels still go back. */
 export function revert(

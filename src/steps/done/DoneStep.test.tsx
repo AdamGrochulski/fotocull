@@ -64,6 +64,60 @@ async function openDone(keys: string, options?: BackendOptions) {
   return app;
 }
 
+describe("Enter after the last decision", () => {
+  const titled = () => screen.getByRole("heading", { level: 2, name: /to copy$/ });
+
+  it("doesn't copy, until another key is pressed", async () => {
+    const copy = copies();
+    const { user } = await openReview({ photos: 3, apart: 1, ...copy });
+    await user.keyboard("{Enter}{Enter}{Enter}");
+    expect(titled()).toBeTruthy();
+    expect(copy.runs).toHaveLength(0);
+    await user.keyboard("r{Enter}");
+    await waitFor(() => expect(copy.runs).toHaveLength(1));
+  });
+
+  it("nor after compare, until the pointer is pressed", async () => {
+    const copy = copies();
+    const { user } = await openReview({ photos: 3, apart: 1, ...copy });
+    await user.keyboard("c{Enter}aa{Enter}{Enter}");
+    expect(titled()).toBeTruthy();
+    expect(copy.runs).toHaveLength(0);
+    await user.click(titled());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(copy.runs).toHaveLength(1));
+  });
+
+  it("copies after a while without it, counted from when it is let go", async () => {
+    const copy = copies();
+    const { user } = await openReview({ photos: 3, apart: 1, ...copy });
+    const wait = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)));
+    await user.keyboard("{Enter>}");
+    expect(titled()).toBeTruthy();
+    await wait(800); // still held
+    await user.keyboard("{/Enter}{Enter}");
+    expect(copy.runs).toHaveLength(0);
+    await wait(500);
+    await user.keyboard("{Enter}");
+    await wait(500);
+    await user.keyboard("{Enter}");
+    expect(copy.runs).toHaveLength(0);
+    await wait(800);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(copy.runs).toHaveLength(1));
+  });
+
+  it("still presses a button reached with Tab", async () => {
+    const copy = copies();
+    const { user } = await openReview({ photos: 3, apart: 1, ...copy });
+    await user.keyboard("{Enter}");
+    const run = button(/^Copy 1/);
+    for (let i = 0; i < 20 && document.activeElement !== run; i++) await user.tab();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(copy.runs).toHaveLength(1));
+  });
+});
+
 describe("the copy", () => {
   it("nothing kept: says so, with a way back", async () => {
     const { backend, user } = await openDone("");
@@ -89,6 +143,16 @@ describe("the copy", () => {
     expect(copy.runs).toHaveLength(1);
     await user.click(button("Open folder"));
     expect(backend.count("open_dest_folder")).toBe(1);
+    await user.click(button("New card"));
+    expect(step("Card").getAttribute("aria-current")).toBe("step");
+  });
+
+  it("offers a new card when everything was rejected", async () => {
+    const { user } = await openDone("xx");
+    expect(screen.queryByRole("button", { name: "New card" })).toBeNull();
+    await user.click(step("Choose"));
+    await user.keyboard("x");
+    expect(screen.queryByRole("button", { name: "Open folder" })).toBeNull();
     await user.click(button("New card"));
     expect(step("Card").getAttribute("aria-current")).toBe("step");
   });
@@ -258,6 +322,29 @@ describe("to send", () => {
     expect(await screen.findByText("Done: 2 written.")).toBeTruthy();
     const real = backend.calls.filter((c) => c.cmd === "export_categories" && !c.args.dryRun);
     expect(real).toHaveLength(1);
+  });
+
+  it("how an export went is not shown for another destination", async () => {
+    const { backend, user } = await openDone("", {
+      event,
+      settings: { recentDests: ["/dest", "/other"] },
+      commands: {
+        archive_meta: ({ destDir }) =>
+          destDir === "/dest" ? [{ hash: hash(1), jpg: "jpg/DSC00001.JPG", present: true, meta: null }] : [],
+        export_categories: ({ dryRun }) => exportReport(dryRun ? { kept: 7 } : { added: 7 }),
+      },
+    });
+    await waitFor(() => expect((button("Export") as HTMLButtonElement).disabled).toBe(false));
+    await user.click(button("Export"));
+    expect(await screen.findByText("Done: 7 written.")).toBeTruthy();
+    await user.click(step("Card"));
+    await user.click(button("Change"));
+    await user.click(await screen.findByRole("button", { name: /^other/ }));
+    await waitFor(() => expect(backend.count("scan_source")).toBe(2));
+    await user.click(await screen.findByRole("button", { name: "Start choosing" }));
+    await user.click(step("Done"));
+    expect(await screen.findByText(/^No kept photo has a category/)).toBeTruthy();
+    expect(screen.queryByText("Done: 7 written.")).toBeNull();
   });
 
   it("has every option of the export behind one button", async () => {

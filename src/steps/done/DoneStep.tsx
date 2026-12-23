@@ -6,14 +6,16 @@ import { CopyPart } from "./CopyPart";
 import { KeptPhotos } from "./KeptPhotos";
 import { SendPart } from "./SendPart";
 import { useCopyView } from "./useCopyView";
+import { useEnterRest } from "./useEnterRest";
 import "./DoneStep.css";
 
 /** Step 3: what is kept, the copy, what to do with it. */
 export function DoneStep() {
-  const { photos, showChoose, showGrid, undoLast, rawForAll, finish, startScan, canProceed } = useAppState();
+  const { photos, showChoose, showGrid, undoLast, rawForAll, finish, startScan, canProceed, doneByDecision } = useAppState();
   const t = useT();
   const tc = t.done.copy;
   const view = useCopyView();
+  const enterRests = useEnterRest(doneByDecision);
   const { raw, copying, waiting } = view;
   const rawAll = raw.able > 0 && raw.on === raw.able;
   const canCopy = !copying && waiting > 0;
@@ -25,7 +27,7 @@ export function DoneStep() {
   const keymap: Binding[] = [
     {
       keys: ["Enter"],
-      run: () => (canCopy ? void finish() : false),
+      run: () => (enterRests() ? undefined : canCopy ? void finish() : false),
       hint: canCopy ? { label: t.done.copy.run(view.what) } : undefined,
     },
     {

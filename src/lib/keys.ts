@@ -40,6 +40,7 @@ export function shortcutsOff(e: KeyboardEvent): boolean {
 let reached = new WeakSet<EventTarget>();
 /** The last input was Tab, so a focus change now is its doing. */
 let tabbing = false;
+let enterDown = false;
 /** The control that took the last Space or Enter. */
 let pressed: HTMLElement | null = null;
 
@@ -56,15 +57,25 @@ export function watchFocus(): () => void {
     tabbing = false;
     pressed = null;
   };
-  const onKey = (e: KeyboardEvent) => void (tabbing = e.key === "Tab");
+  const onKey = (e: KeyboardEvent) => {
+    tabbing = e.key === "Tab";
+    if (e.key === "Enter") enterDown = true;
+  };
+  const onKeyUp = (e: KeyboardEvent) => void (e.key === "Enter" && (enterDown = false));
+  // Let go in another window, it is never told here.
+  const onBlur = () => void (enterDown = false);
   const onFocus = (e: FocusEvent) => void (tabbing && e.target && reached.add(e.target));
   document.addEventListener("pointerdown", onPointer, true);
   document.addEventListener("keydown", onKey, true);
+  document.addEventListener("keyup", onKeyUp, true);
   document.addEventListener("focusin", onFocus, true);
+  window.addEventListener("blur", onBlur);
   return () => {
     document.removeEventListener("pointerdown", onPointer, true);
     document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("keyup", onKeyUp, true);
     document.removeEventListener("focusin", onFocus, true);
+    window.removeEventListener("blur", onBlur);
   };
 }
 
@@ -72,6 +83,11 @@ export function watchFocus(): () => void {
  * the app coming to the front, which give it back to where it was. */
 export function focusByTab(): boolean {
   return tabbing;
+}
+
+/** Whether Enter is held down now. */
+export function enterIsDown(): boolean {
+  return enterDown;
 }
 
 /** Whether Tab goes on from here to the next control, as everywhere: the focus

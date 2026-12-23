@@ -14,8 +14,8 @@ import { cancelJob, isCancelled, newJobId } from "../lib/jobs";
 export type ExportJob =
   | { kind: "idle" }
   | { kind: "running"; jobId: string; progress?: ExportProgress; cancelling?: boolean }
-  | { kind: "done"; report: ExportReport }
-  | { kind: "failed"; error: string };
+  | { kind: "done"; destDir: string; report: ExportReport }
+  | { kind: "failed"; destDir: string; error: string };
 
 let job: ExportJob = { kind: "idle" };
 const listeners = new Set<() => void>();
@@ -44,9 +44,9 @@ export async function startExport(destDir: string, items: ExportItem[], variants
     if (job.kind === "running" && p.jobId === jobId) set({ ...job, progress: p });
   });
   try {
-    set({ kind: "done", report: await exportCategories(destDir, jobId, items, variants, false) });
+    set({ kind: "done", destDir, report: await exportCategories(destDir, jobId, items, variants, false) });
   } catch (e) {
-    set(isCancelled(e) ? { kind: "idle" } : { kind: "failed", error: String(e) });
+    set(isCancelled(e) ? { kind: "idle" } : { kind: "failed", destDir, error: String(e) });
   } finally {
     stop();
   }
@@ -58,7 +58,7 @@ export function cancelExport() {
   void cancelJob(job.jobId);
 }
 
-/** Forget a finished export's outcome (a new destination, a new check). */
+/** Forget a finished export's outcome (something changed since). */
 export function clearExport() {
   if (job.kind !== "running") set({ kind: "idle" });
 }

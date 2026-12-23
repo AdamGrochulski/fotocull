@@ -163,6 +163,9 @@ describe("the selection", () => {
     expect(maybe("Compare")).toBeNull();
     await user.keyboard("{Control>}a{/Control}");
     expect((button("Compare") as HTMLButtonElement).disabled).toBe(true);
+    expect(button("Compare").title).toBe("Compare works with up to 4 photos");
+    await user.keyboard("c"); // the key agrees with the button
+    expect(document.querySelectorAll(".compared")).toHaveLength(0);
     await user.keyboard("{Escape}{Home}{Shift>}{ArrowRight}{/Shift}");
     await user.click(button("Compare"));
     expect(document.querySelectorAll(".compared")).toHaveLength(2);
@@ -184,6 +187,37 @@ describe("the selection", () => {
     await user.keyboard("Stage{Enter}{Escape}");
     await waitFor(() => expect(about(2)).toContain("Stage"));
     expect(about(3)).not.toContain("Stage");
+  });
+});
+
+describe("the bar", () => {
+  it("shows the RAW and name chosen in the single view", async () => {
+    const { user } = await openReview();
+    await user.keyboard("rn");
+    await user.keyboard("Ania{Enter}g");
+    expect(screen.getByRole("switch", { name: "RAW" }).getAttribute("aria-checked")).toBe("true");
+    expect(document.querySelector(".grid-bar__name")?.textContent).toBe("Ania");
+    expect(about(1)).toContain("Ania (DSC00001)");
+    await user.keyboard("a0");
+    // Without a decision again, but with both still there.
+    expect(decided()).toEqual([3, 0, 0]);
+    expect(about(1)).toContain("Ania (DSC00001), with RAW");
+  });
+
+  it("the category list stays with its photos when a filter hides them", async () => {
+    const { user, backend } = await openGrid();
+    await user.selectOptions(screen.getByRole("combobox", { name: /categor/i }), "none");
+    await user.keyboard("k");
+    await user.keyboard("Partners{Enter}");
+    expect(current()).toEqual([2]);
+    await user.clear(document.querySelector("input.picker__input")!);
+    await user.keyboard("Break{Enter}{Escape}");
+    const labels = () =>
+      backend.calls
+        .filter((c) => c.cmd === "event_put")
+        .flatMap((c) => Object.entries((c.args.delta as { labels?: Record<string, object> }).labels ?? {}));
+    await waitFor(() => expect(Object.keys(Object.assign({}, ...labels().map((l) => l[1])))).toHaveLength(2));
+    expect(new Set(labels().map((l) => l[0]))).toEqual(new Set(["hash-/card/DSC00001.JPG"]));
   });
 });
 
@@ -288,6 +322,26 @@ describe("filters", () => {
     // Its last photo is gone: back to all.
     expect(numbersOf(".grid-tile")).toEqual([1, 2]);
     expect(decided()).toEqual([2, 0, 0]);
+  });
+
+  it("the RAW switch leaves a queued RAW alone, the key does both alike", async () => {
+    const { user } = await openGrid(before);
+    await user.selectOptions(screen.getByRole("combobox", { name: /categor/i }), "none");
+    await user.keyboard("{Control>}a{/Control}");
+    await user.click(button("Add RAW"));
+    const both = () => [
+      screen.getByRole("switch", { name: "RAW" }).getAttribute("aria-checked"),
+      button("Add RAW").getAttribute("aria-pressed"),
+    ];
+    expect(both()).toEqual(["false", "true"]);
+    await user.click(screen.getByRole("switch", { name: "RAW" }));
+    expect(both()).toEqual(["true", "true"]);
+    await user.click(screen.getByRole("switch", { name: "RAW" }));
+    expect(both()).toEqual(["false", "true"]);
+    await user.keyboard("r");
+    expect(both()).toEqual(["true", "true"]);
+    await user.keyboard("r");
+    expect(both()).toEqual(["false", "false"]);
   });
 
   it("add a RAW left behind, and leave copied photos alone", async () => {

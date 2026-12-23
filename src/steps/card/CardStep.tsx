@@ -38,7 +38,7 @@ export function CardStep() {
           rows={rows[dialog]}
           onClose={() => setDialog(null)}
           onPick={() => void step.pick(dialog)}
-          onChoose={(path) => step.choose(dialog, path)}
+          onChoose={(path) => void step.choose(dialog, path)}
         />
       )}
     </div>

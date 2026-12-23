@@ -29,6 +29,17 @@ function withPictures() {
 }
 afterEach(() => void vi.unstubAllGlobals());
 
+/** A copy of photos that goes well at once. */
+function allCopied({ photos }: Record<string, unknown>) {
+  const hashes = (photos as { hash: string }[]).map((p) => p.hash);
+  const none = { filesCopied: 0, errors: [], alreadyCopied: [], failed: [], copied: 0, copiedHashes: [] };
+  return {
+    photos: { ...none, copied: hashes.length, filesCopied: hashes.length, copiedHashes: hashes },
+    videos: none,
+    cancelled: false,
+  };
+}
+
 /** One photo, a burst of three, one more. */
 const BURST: BackendOptions = { photos: 5, apart: [30, 1, 1, 30] };
 
@@ -65,16 +76,7 @@ describe("only this one", () => {
   });
 
   it("leaves copied frames alone", async () => {
-    const copy_media = ({ photos }: Record<string, unknown>) => {
-      const hashes = (photos as { hash: string }[]).map((p) => p.hash);
-      const none = { filesCopied: 0, errors: [], alreadyCopied: [], failed: [], copied: 0, copiedHashes: [] };
-      return {
-        photos: { ...none, copied: hashes.length, filesCopied: hashes.length, copiedHashes: hashes },
-        videos: none,
-        cancelled: false,
-      };
-    };
-    const { user } = await openReview({ ...BURST, commands: { copy_media } });
+    const { user } = await openReview({ ...BURST, commands: { copy_media: allCopied } });
     await user.keyboard("{ArrowRight}{ArrowUp}");
     await user.click(within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name: /^Done/ }));
     await user.click(button(/^Copy 1/));
@@ -103,7 +105,77 @@ describe("only this one", () => {
   });
 });
 
+describe("undo", () => {
+  it.each([
+    ["n", "Ania{Enter}", "Ania", false],
+    ["r", "", "DSC00001", true],
+  ])("takes back what the grid's %s gave a photo without a decision", async (key, typed, name, on) => {
+    const app = await openReview();
+    const { user } = app;
+    await user.keyboard(`g${key}`);
+    if (typed) await user.keyboard(typed);
+    await user.keyboard("{Enter}");
+    expect([shownPhoto(), raw()]).toEqual([name, on]);
+    await user.keyboard("u");
+    expect([shownPhoto(), raw()]).toEqual(["DSC00001", false]);
+    await user.keyboard("a");
+    expect(await copied(app)).toMatchObject([{ includeArw: false }]);
+    expect((app.backend.calls.find((c) => c.cmd === "copy_media")!.args.photos as { newName?: string }[])[0].newName).toBeUndefined();
+  });
+
+  const toStep = (user: UserEvent, name: RegExp) =>
+    user.click(within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name }));
+
+  it("passes over what was copied to the change before it", async () => {
+    const { user } = await openReview({ commands: { copy_media: allCopied } });
+    await user.keyboard("{ArrowRight}x{ArrowLeft}{ArrowLeft}a");
+    await toStep(user, /^Done/);
+    await user.click(button(/^Copy 1/));
+    await screen.findByRole("heading", { name: /^1\sphoto copied$/ });
+    await toStep(user, /^Choose/);
+    expect(summary()).toBe(session(1, 1, 1));
+    await user.keyboard("u");
+    expect([shownPhoto(), summary()]).toEqual(["DSC00002", session(1, 0, 2)]);
+    // Nothing is left that could be taken back.
+    expect((button("Undo") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("waits for a photo being copied, and works when the copy fails", async () => {
+    let fail = (_: string) => {};
+    const copy_media = () => new Promise((_, reject) => (fail = reject));
+    const { user } = await openReview({ commands: { copy_media } });
+    await user.keyboard("a");
+    await toStep(user, /^Done/);
+    await user.click(button(/^Copy 1/));
+    await toStep(user, /^Choose/);
+    await user.keyboard("u");
+    expect(summary()).toBe(session(1, 0, 2));
+    await act(async () => fail("disk"));
+    await user.keyboard("u");
+    expect([shownPhoto(), summary()]).toEqual(["DSC00001", session(0, 0, 3)]);
+  });
+});
+
 describe("moving without deciding", () => {
+  it("carries the name along a burst, as a choice only once it is used", async () => {
+    const { user } = await openReview(BURST);
+    const carried = () => screen.queryByText("from this burst") !== null;
+    await user.keyboard("{ArrowRight}n");
+    await user.keyboard("Ania{Enter}{ArrowRight}");
+    expect([shownPhoto(), carried()]).toEqual(["Ania", true]);
+    // Passed and come back to: it was never this frame's own.
+    await user.keyboard("{ArrowRight}{ArrowLeft}");
+    expect([shownPhoto(), carried()]).toEqual(["DSC00003", false]);
+    await user.keyboard("{ArrowLeft}{ArrowRight}r");
+    expect([shownPhoto(), raw(), carried()]).toEqual(["Ania", true, false]);
+    await user.keyboard("{ArrowRight}{ArrowLeft}");
+    expect([shownPhoto(), raw()]).toEqual(["Ania", true]);
+    // Emptied, it stays empty.
+    await user.keyboard("{ArrowRight}n");
+    await user.keyboard("{Control>}a{/Control}{Delete}{Enter}r");
+    expect([shownPhoto(), raw(), carried()]).toEqual(["DSC00004", false, false]);
+  });
+
   it("keeps what was typed and switched as a draft", async () => {
     const app = await openReview();
     const { user } = app;
@@ -333,6 +405,16 @@ describe("comparing", () => {
     expect(compared()).toEqual(["DSC00001", "DSC00002"]);
   });
 
+  it("undo there takes back a name given in the grid", async () => {
+    const { user } = await openReview({ photos: 3, apart: 1 });
+    await user.keyboard("gn");
+    await user.keyboard("Ania{Enter}c");
+    // The burst is one tile, so all its frames got it.
+    expect(compared()).toEqual(["Ania", "Ania", "Ania"]);
+    await user.keyboard("u");
+    expect(compared()).toEqual(["DSC00001", "DSC00002", "DSC00003"]);
+  });
+
   it("the keys move and decide there, Enter goes on", async () => {
     const { user } = await openReview(BURST);
     await pick(user);
@@ -409,6 +491,18 @@ describe("clips", () => {
     expect([shownPhoto(), summary()]).toEqual(["Intro", session(0, 0, 2)]);
     await user.keyboard("a[[");
     expect([shownPhoto(), summary()]).toEqual(["Intro", session(1, 0, 1)]);
+  });
+
+  it("0 takes back the decision and leaves the latest name", async () => {
+    const { user } = await openClips(2);
+    await user.keyboard("n");
+    await user.keyboard("Talk{Enter}{ArrowUp}{ArrowLeft}n");
+    await user.keyboard("{Control>}a{/Control}Other{Enter}");
+    expect([shownPhoto(), summary()]).toEqual(["Other", session(1, 0, 1)]);
+    await user.keyboard("0");
+    expect([shownPhoto(), summary()]).toEqual(["Other", session(0, 0, 2)]);
+    await user.keyboard("u");
+    expect([shownPhoto(), summary()]).toEqual(["Other", session(1, 0, 1)]);
   });
 
   it("the player reached with Tab has its own arrows and Space", async () => {
