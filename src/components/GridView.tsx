@@ -15,8 +15,6 @@ import { Progress } from "../ui/Progress";
 import { SettingsButton } from "./SettingsDialog";
 import { EventButton } from "./EventDialog";
 import { CategoryPicker, LabelBadges } from "./Labels";
-import { openEventDialog } from "../state/eventDialog";
-import { useExportJob } from "../state/exportJob";
 import { faceCount, stopCountingFaces, useFaceJob } from "../state/faces";
 import { openInEditor } from "../lib/editor";
 import { correctedMs, type Label, type OrderedCategory } from "../lib/labels";
@@ -77,7 +75,6 @@ const prefs: { filter: Filter; category: CategoryFilter } = { filter: "all", cat
 export function GridView() {
   const t = useT();
   const tg = t.grid;
-  const exportJob = useExportJob();
   const {
     photos,
     decisions,
@@ -515,19 +512,6 @@ export function GridView() {
           {faceJob.kind === "running" && faceJob.total > 0 && (
             <button className="grid-export-job" onClick={stopCountingFaces} title={te.faces.jobTitle}>
               <Progress key={faceJob.jobId} compact label={te.faces.job} done={faceJob.done} total={faceJob.total} />
-            </button>
-          )}
-          {exportJob.kind === "running" && (
-            <button className="grid-export-job" onClick={() => openEventDialog("export")} title={t.event.export.progress}>
-              <Progress
-                key={exportJob.jobId}
-                compact
-                label={tg.exporting}
-                done={exportJob.progress?.done ?? 0}
-                total={exportJob.progress?.total ?? 0}
-                bytesDone={exportJob.progress?.bytesDone}
-                bytesTotal={exportJob.progress?.bytesTotal}
-              />
             </button>
           )}
           {copyStage !== "copying" && (

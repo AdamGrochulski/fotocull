@@ -133,7 +133,7 @@ describe("one card", () => {
     await user.click(await screen.findByRole("button", { name: "Start choosing" }));
     await user.keyboard("a");
     await user.click(button(/^Copy 1/));
-    await user.click(await screen.findByRole("button", { name: "New session" }));
+    await user.click(await screen.findByRole("button", { name: "New card" }));
     await heading("Connect the next card");
     expect(screen.getByText("Already scanned")).toBeTruthy();
     await settle();

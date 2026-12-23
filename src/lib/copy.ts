@@ -30,6 +30,35 @@ export function emptyReport(errors: string[] = []): CopyReport {
   return { copied: 0, filesCopied: 0, errors, copiedHashes: [], alreadyCopied: [], failed: [] };
 }
 
+/** The reports of a session's copy runs added up. An item tried again counts
+ * as it ended the last time, and what stopped an earlier run as a whole (no
+ * destination) is over. */
+export function mergeReports(a: CopyReport | null, b: CopyReport): CopyReport {
+  if (!a) return b;
+  const again = new Set([...b.copiedHashes, ...b.alreadyCopied, ...b.failed.map((f) => f.hash)]);
+  const still = a.failed.filter((f) => !again.has(f.hash));
+  return {
+    copied: a.copied + b.copied,
+    filesCopied: a.filesCopied + b.filesCopied,
+    errors: [...still.map(failedLine), ...b.errors],
+    copiedHashes: [...a.copiedHashes, ...b.copiedHashes],
+    alreadyCopied: [...a.alreadyCopied, ...b.alreadyCopied],
+    failed: [...still, ...b.failed],
+  };
+}
+
+/** A failed item as the backend writes it in `errors`. */
+function failedLine(f: CopyReport["failed"][number]): string {
+  return `${f.name}: ${f.error}`;
+}
+
+/** Errors of the run itself, not of one of its items. */
+export function runErrors(report: CopyReport | null): string[] {
+  if (!report) return [];
+  const items = new Set(report.failed.map(failedLine));
+  return report.errors.filter((e) => !items.has(e));
+}
+
 /** Photos and videos of one copy run. */
 export interface MediaCopyReport {
   photos: CopyReport;

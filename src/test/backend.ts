@@ -1,5 +1,6 @@
 import { mockConvertFileSrc, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { EventView } from "../lib/event";
+import type { ExportReport } from "../lib/export";
 import type { IndexResult } from "../lib/index";
 import type { PreviewRequest, PreviewResult } from "../lib/previews";
 import type { ScanResult } from "../lib/scan";
@@ -7,6 +8,25 @@ import type { SessionView } from "../lib/session";
 import { DEFAULT_SETTINGS, type Settings } from "../lib/settingsStore";
 import type { DirStatus } from "../types/fs";
 import type { MediaMeta } from "../types/photo";
+
+/** What an export did: nothing, but for what is given. */
+export function exportReport(some: Partial<ExportReport> = {}): ExportReport {
+  return {
+    added: 0,
+    kept: 0,
+    renamed: 0,
+    removed: 0,
+    changed: 0,
+    missing: 0,
+    foreign: 0,
+    retouched: 0,
+    unmatched: [],
+    older: [],
+    errors: [],
+    cancelled: false,
+    ...some,
+  };
+}
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
@@ -137,6 +157,10 @@ export function mockBackend(options: BackendOptions = {}): Backend {
     editor_program: () => null,
     // Copying never ends, so a test can see that it began.
     copy_media: () => new Promise(() => {}),
+    cancel_job: () => true,
+    open_dest_folder: () => null,
+    archive_meta: () => [],
+    export_categories: () => exportReport(),
     ...commands,
   };
 

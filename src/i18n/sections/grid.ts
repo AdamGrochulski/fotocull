@@ -6,7 +6,6 @@ export const en = {
   undoTitle: "Undo the last decision (U or Ctrl+Z)",
   /** Label of the copy progress bar. */
   copying: "Copying",
-  exporting: "Exporting",
   /** Photos or clips still undecided (grid tally). */
   left: (n: number) => `${n} left`,
   tally: {
@@ -135,7 +134,6 @@ export const pl: Shape<typeof en> = {
   results: "← Wyniki",
   undoTitle: "Cofnij ostatnią decyzję (U lub Ctrl+Z)",
   copying: "Kopiowanie",
-  exporting: "Eksport",
   left: (n) => `${plPlural(n, "zostało", "zostały", "zostało")} ${n}`,
   tally: {
     kept: (n) => `${n} ${plPlural(n, "zaakceptowane", "zaakceptowane", "zaakceptowanych")}`,

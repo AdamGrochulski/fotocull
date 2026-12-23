@@ -13,9 +13,9 @@ import * as done from "./sections/done";
 
 const en = {
   common: common.en,
-  /** Summary, settings, save warning, quit, unsaved decisions. */
+  /** Settings, save warning, quit, unsaved decisions. */
   screens: screens.en,
-  /** Single view, compare, the photo viewer, review complete. */
+  /** Single view, compare, the photo viewer. */
   review: review.en,
   /** Grid, videos, media tabs, job progress. */
   grid: grid.en,

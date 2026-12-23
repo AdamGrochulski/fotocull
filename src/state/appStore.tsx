@@ -17,6 +17,7 @@ import { indexMedia, onIndexProgress, type IndexProgress, type IndexResult } fro
 import {
   copyMedia,
   emptyReport,
+  mergeReports,
   onCopyProgress,
   type CopyJob,
   type VideoJob,
@@ -84,6 +85,7 @@ import {
   type LabelPatch,
   type UndoEntry,
 } from "./decisions";
+import { rawForAllChange } from "./rawForAll";
 
 const KEY_SOURCE = "sourceDir";
 const KEY_DEST = "destDir";
@@ -255,8 +257,9 @@ interface AppState {
   /** Copy everything accepted so far in the background; review goes on. */
   copyNow: () => Promise<void>;
   /** Copy everything kept from Done; `copyStage` is "done" at the end, unless
-   * the user went back to the review meanwhile. */
-  finish: () => Promise<void>;
+   * the user went back to the review meanwhile. With hashes, only those (the
+   * failed ones again). */
+  finish: (only?: readonly string[]) => Promise<void>;
   /** Decisions saved (or given up) and no copy running, so the app may restart
    * for an update. */
   mayRestart: () => Promise<boolean>;
@@ -283,6 +286,8 @@ interface AppState {
   /** Undo the last change of photo or clip decisions. Returns the indices
    * put back, or null when there was nothing to undo. */
   undo: (media: MediaTab) => number[] | null;
+  /** Undo whichever was last, of photos and clips. */
+  undoLast: () => void;
   /** How many changes can be undone, per tab. */
   undoDepth: Record<MediaTab, number>;
   /** ARW choice and name typed for a photo that was left undecided. */
@@ -292,6 +297,10 @@ interface AppState {
   keepDraft: (index: number, attrs: Attrs | null) => void;
   /** Turn the ARW on (or off, when all have it) for several photos. */
   toggleArwMany: (indices: number[]) => void;
+  /** The ARW of every kept photo not copied yet. Off takes away only what On
+   * gave; photos where it was chosen one by one lose it when there is nothing
+   * else to take. */
+  rawForAll: (on: boolean) => void;
   /** Give several photos one new name ("" keeps the original names). */
   renameMany: (indices: number[], name: string) => void;
 
@@ -394,19 +403,6 @@ function pruneCopied(
     if (next[h]?.kind === "accept") delete next[h];
   }
   return next;
-}
-
-/** Add up the reports of several copy runs of one session. */
-function mergeReports(a: CopyReport | null, b: CopyReport): CopyReport {
-  if (!a) return b;
-  return {
-    copied: a.copied + b.copied,
-    filesCopied: a.filesCopied + b.filesCopied,
-    errors: [...a.errors, ...b.errors],
-    copiedHashes: [...a.copiedHashes, ...b.copiedHashes],
-    alreadyCopied: [...a.alreadyCopied, ...b.alreadyCopied],
-    failed: [...a.failed, ...b.failed],
-  };
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -527,6 +523,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     undoStack.current = { ...undoStack.current, [media]: stack };
     setUndoDepth({ photos: undoStack.current.photos.length, videos: undoStack.current.videos.length });
   }
+  /** Order of the changes across both tabs, which were made in Done, and
+   * `rawByAll` before each. */
+  const undoNotes = useRef(new WeakMap<UndoEntry, { seq: number; inDone: boolean; byAll: ReadonlySet<string> }>());
+  const undoSeq = useRef(0);
+  /** Hashes whose ARW comes from the switch in Done, not from a choice. */
+  const rawByAll = useRef<ReadonlySet<string>>(new Set());
   /** Per hash: ARW choice and name typed for a photo left undecided. */
   const draftsRef = useRef<Record<string, Attrs>>({});
 
@@ -746,6 +748,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUndo("photos", []);
     setUndo("videos", []);
     draftsRef.current = {};
+    rawByAll.current = new Set();
     setCopyStage("idle");
     setCopyProgress(null);
     setCopyReport(null);
@@ -1080,11 +1083,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /**
    * Copy every accepted item not copied yet. Runs in the background: the
    * review stays usable, and the copied items are locked as they finish.
+   * `only` leaves the others waiting.
    */
-  async function copyNow() {
+  async function copyNow(only?: ReadonlySet<string>) {
     const dest = saver.dest();
     if (!dest || copyJob.current) return;
-    const pending = pendingJobs();
+    const all = pendingJobs();
+    const known = new Set([...all.photos, ...all.videos].map((j) => j.hash));
+    const pending = only
+      ? { photos: all.photos.filter((j) => only.has(j.hash)), videos: all.videos.filter((j) => only.has(j.hash)) }
+      : all;
     const hashes = [...pending.photos, ...pending.videos].map((j) => j.hash);
     if (hashes.length === 0) {
       if (finishAfterCopy.current) showSummary();
@@ -1157,17 +1165,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Photos accepted while that copy ran get their turn before the summary
       // (failed ones once more with them, but never in a loop).
       const more = pendingJobs();
-      const fresh = [...more.photos, ...more.videos].some((j) => !hashes.includes(j.hash));
-      if (!cancelled && fresh) void copyNow();
+      const fresh = [...more.photos, ...more.videos].map((j) => j.hash).filter((h) => !known.has(h));
+      if (!cancelled && fresh.length > 0) void copyNow(only && new Set(fresh));
       else showSummary();
     }
   }
 
-  async function finish() {
+  async function finish(only?: readonly string[]) {
     finishAfterCopy.current = true;
     showDone();
     // A running copy sums up when it ends.
-    if (!copyJob.current) await copyNow();
+    if (!copyJob.current) await copyNow(only && new Set(only));
   }
 
   function stopCopy() {
@@ -1217,11 +1225,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** The one way decisions change: applied, saved to the session soon, and
    * recorded for undo. */
   function commit(media: MediaTab, changes: Change[]) {
+    const before = stateOf(media).decisions;
     const { state, entry } = applyChanges(stateOf(media), changes);
     if (!entry) return;
+    undoNotes.current.set(entry, { seq: ++undoSeq.current, inDone: phase === "summary", byAll: rawByAll.current });
+    if (media === "photos") rawChosen(before, state.decisions, entry.items.map((s) => s.index));
     setStateOf(media, state);
     setUndo(media, pushUndo(undoStack.current[media], entry));
     void saveSession();
+  }
+
+  /** The ARW of these photos was changed: it is their own choice from now on. */
+  function rawChosen(before: (Decision | undefined)[], after: (Decision | undefined)[], indices: number[]) {
+    const own = new Set(
+      indices.filter((i) => before[i]?.includeArw !== after[i]?.includeArw).map((i) => photos[i]?.hash),
+    );
+    if (own.size > 0) rawByAll.current = new Set([...rawByAll.current].filter((h) => !own.has(h)));
+  }
+
+  function rawForAll(on: boolean) {
+    const kept = photos.flatMap((p, index) => {
+      const d = decisionsRef.current[index];
+      return d?.kind === "accept" && p.hash && p.jpgPath && p.arwPath && !isLocked(p.hash)
+        ? [{ index, hash: p.hash, raw: d.includeArw }]
+        : [];
+    });
+    const { indices, byAll } = rawForAllChange(on, kept, rawByAll.current);
+    commit("photos", indices.map((i) => attrsChange(i, { ...attrsAt(i), includeArw: on })));
+    rawByAll.current = byAll;
+  }
+
+  function undoLast() {
+    const seq = (media: MediaTab) => {
+      const stack = undoStack.current[media];
+      const last = stack[stack.length - 1];
+      return last ? (undoNotes.current.get(last)?.seq ?? 0) : -1;
+    };
+    undo(seq("videos") > seq("photos") ? "videos" : "photos");
   }
 
   function undo(media: MediaTab): number[] | null {
@@ -1243,9 +1283,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       }
     }
+    const note = undoNotes.current.get(entry);
+    if (media === "photos" && note) rawByAll.current = note.byAll;
     setStateOf(media, state);
     void saveSession();
-    // Undone in Done: back to where the decision was taken.
+    // Undone in Done: back to where the decision was taken, unless that was
+    // Done itself.
+    if (phase === "summary" && note?.inDone) return indices;
     const fromDone = phase === "summary";
     if (fromDone) {
       setMediaTab(media);
@@ -1762,7 +1806,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     videoReport,
     copyState,
     pendingCopies: countPending(),
-    copyNow,
+    copyNow: () => copyNow(),
     finish,
     mayRestart,
     cancelCopy,
@@ -1776,10 +1820,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     restorePhotos,
     toggleAddRaw,
     undo,
+    undoLast,
     undoDepth,
     draftFor,
     keepDraft,
     toggleArwMany,
+    rawForAll,
     renameMany,
     event,
     categoryList,

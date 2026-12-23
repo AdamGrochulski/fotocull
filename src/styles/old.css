@@ -153,27 +153,3 @@
   padding: var(--fc-s1) 0;
   font-size: var(--fc-fs-sm);
 }
-
-/* Figures of SummaryScreen. */
-.scan-stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--fc-s3);
-}
-.scan-stat {
-  border: 1px solid var(--fc-line-hi);
-  border-radius: var(--fc-r);
-  padding: var(--fc-s4);
-  text-align: center;
-  background: var(--fc-panel);
-}
-.scan-stat__value {
-  font-size: var(--fc-fs-2xl);
-  font-weight: 700;
-  line-height: 1;
-}
-.scan-stat__label {
-  margin-top: var(--fc-s2);
-  font-size: var(--fc-fs-xs);
-  color: var(--fc-text-faint);
-}
