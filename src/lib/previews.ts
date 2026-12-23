@@ -23,7 +23,7 @@ export interface PreviewRequest {
   path: string;
 }
 
-interface PreviewResult {
+export interface PreviewResult {
   hash: string;
   info?: PreviewInfo | null;
   error?: string | null;

@@ -74,6 +74,11 @@ describe("runKeymap", () => {
     expect(copy.prevented()).toBe(false);
   });
 
+  it("leaves a key that something handled alone", () => {
+    const map: Binding[] = [{ keys: ["A"], run: () => {} }];
+    expect(runKeymap(map, press("a", { defaultPrevented: true }).e)).toBe(false);
+  });
+
   it("lets a binding pass the key on", () => {
     const map: Binding[] = [{ keys: ["Space"], run: () => false }];
     const space = press(" ");
