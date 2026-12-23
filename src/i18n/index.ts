@@ -5,6 +5,10 @@ import * as screens from "./sections/screens";
 import * as review from "./sections/review";
 import * as grid from "./sections/grid";
 import * as event from "./sections/event";
+import * as shell from "./sections/shell";
+import * as card from "./sections/card";
+import * as choose from "./sections/choose";
+import * as done from "./sections/done";
 
 const en = {
   common: common.en,
@@ -16,6 +20,11 @@ const en = {
   grid: grid.en,
   /** Categories, labels, agenda, clocks, the event window. */
   event: event.en,
+  /** The frame around every step: menu, shortcuts, errors. */
+  shell: shell.en,
+  card: card.en,
+  choose: choose.en,
+  done: done.en,
 };
 
 /** Every text of the UI. The Polish one must have all the English one has. */
@@ -27,6 +36,10 @@ const pl: Dict = {
   review: review.pl,
   grid: grid.pl,
   event: event.pl,
+  shell: shell.pl,
+  card: card.pl,
+  choose: choose.pl,
+  done: done.pl,
 };
 
 export type Lang = "en" | "pl";

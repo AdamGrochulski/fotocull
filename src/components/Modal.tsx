@@ -9,12 +9,16 @@ export function Modal({
   className,
   onClose,
   onKeyDown,
+  holdFocus = true,
   children,
 }: {
   label: string;
   className: string;
   onClose: () => void;
   onKeyDown?: (e: KeyboardEvent<HTMLDialogElement>) => void;
+  /** A press on plain text leaves the focus in its field. False for a window
+   * with text to select or something to scroll. */
+  holdFocus?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -34,12 +38,13 @@ export function Modal({
       onClose={(e) => !e.currentTarget.open && onClose()}
       onKeyDown={onKeyDown}
       onMouseDown={(e) => {
-        // A press on anything else leaves the focus in its field.
-        if (!(e.target as HTMLElement).closest("input, button")) e.preventDefault();
         // The backdrop counts as the dialog itself, so go by the place.
         const r = e.currentTarget.getBoundingClientRect();
         const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-        if (e.target === e.currentTarget && !inside) onClose();
+        const outside = e.target === e.currentTarget && !inside;
+        // Prevented outside, or the press takes the focus given back on closing.
+        if (outside || (holdFocus && !(e.target as HTMLElement).closest("input, button"))) e.preventDefault();
+        if (outside) onClose();
       }}
     >
       {children}

@@ -1,0 +1,53 @@
+.ui-dialog {
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100vh - 2rem);
+  padding: 0;
+  border: 1px solid #4a4a4a;
+  border-radius: var(--fc-radius-l);
+  background: var(--fc-raise);
+  color: var(--fc-ink);
+  box-shadow: var(--fc-shadow-menu);
+}
+/* On the open one only: `display` would show a closed dialog. */
+.ui-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.ui-dialog::backdrop {
+  background: var(--fc-overlay);
+}
+.ui-dialog--s {
+  width: 420px;
+}
+.ui-dialog--m {
+  width: 560px;
+}
+.ui-dialog--l {
+  width: 760px;
+}
+.ui-dialog__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fc-s3);
+  padding: var(--fc-s3) var(--fc-s3) var(--fc-s2) 20px;
+}
+.ui-dialog__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: var(--fc-w-strong);
+  line-height: 1.3;
+}
+.ui-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--fc-s1) 20px 20px;
+}
+.ui-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--fc-s2);
+  padding: var(--fc-s3) 20px;
+  border-top: 1px solid var(--fc-rule);
+}
