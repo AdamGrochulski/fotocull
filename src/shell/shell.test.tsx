@@ -152,7 +152,8 @@ describe("the copy and the steps", () => {
     const copy = heldCopy();
     const { user } = await openReview({ commands: copy.commands });
     await user.keyboard("ga");
-    await user.click(button(/^Copy 1/));
+    await user.click(button("More"));
+    await user.click(screen.getByRole("menuitem", { name: /^Copy 1/ }));
     expect(screen.getByRole("progressbar", { name: "Copying" }).getAttribute("aria-valuenow")).toBe("0");
     await user.click(await screen.findByTitle("Go to the copy"));
     expect(current()).toBe("Done1");

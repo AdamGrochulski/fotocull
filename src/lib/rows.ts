@@ -2,7 +2,10 @@
  * edges: where every tile goes. Pure numbers, drawn by `ui/PhotoRows`. */
 
 export interface RowsOptions {
+  /** Height of the pictures, which the proportions are for. */
   rowHeight: number;
+  /** Room under each picture, inside its tile. */
+  foot?: number;
   /** Between tiles and between rows. */
   gap: number;
   /** Room for a section's heading, the gap under it included. */
@@ -50,7 +53,7 @@ function cleanRatio(r: number): number {
 
 /** Lay out the sections in a box `width` wide. Empty sections are left out. */
 export function layoutRows(sections: readonly RowsSection[], width: number, options: RowsOptions): RowsLayout {
-  const { rowHeight, gap, headHeight, sectionGap = 0 } = options;
+  const { rowHeight, gap, headHeight, sectionGap = 0, foot = 0 } = options;
   const rows: Row[] = [];
   const rowOf: number[] = [];
   if (!(width > 0)) return { rows, rowOf, height: 0 };
@@ -79,8 +82,8 @@ export function layoutRows(sections: readonly RowsSection[], width: number, opti
         x += gap;
         rowOf.push(rows.length);
       }
-      rows.push({ top, height: rowHeight, from: base + from, to: base + to, left, width: widths });
-      top += rowHeight + gap;
+      rows.push({ top, height: rowHeight + foot, from: base + from, to: base + to, left, width: widths });
+      top += rowHeight + foot + gap;
       from = to;
     }
     base += ratios.length;

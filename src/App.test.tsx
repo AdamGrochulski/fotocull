@@ -55,9 +55,9 @@ describe("a review from start to copy", () => {
     const { user } = await openReview();
     await user.keyboard("g");
     await user.keyboard("a");
-    expect(screen.getByText("1 kept")).toBeTruthy();
+    expect(button("Kept 1")).toBeTruthy();
     await user.keyboard("{ArrowRight}x");
-    expect(screen.getByText("1 rejected")).toBeTruthy();
+    expect(button("Rejected 1")).toBeTruthy();
     await user.keyboard("{Enter}");
     expect(inGrid()).toBe(false);
     expect(shownPhoto()).toBe("DSC00002");
@@ -157,7 +157,7 @@ describe("keys on a focused control", () => {
     await user.keyboard(" ");
     expect(shownPhoto()).toBe("DSC00002");
     await user.keyboard("g");
-    expect(screen.getByText("1 kept")).toBeTruthy();
+    expect(button("Kept 1")).toBeTruthy();
   });
 
   it("a key held during the click changes nothing", async () => {
@@ -168,8 +168,8 @@ describe("keys on a focused control", () => {
     fireEvent.keyDown(reject, { key: "Shift", repeat: true });
     await user.pointer({ keys: "[/MouseLeft]", target: reject });
     await user.keyboard("{/Shift} g");
-    expect(screen.getByText("1 rejected")).toBeTruthy();
-    expect(screen.getByText("1 kept")).toBeTruthy();
+    expect(button("Rejected 1")).toBeTruthy();
+    expect(button("Kept 1")).toBeTruthy();
   });
 
   it("Enter does nothing on a button clicked with the mouse", async () => {
@@ -185,8 +185,8 @@ describe("keys on a focused control", () => {
     focus(button("Reject"));
     await user.click(button("Reject"));
     await user.keyboard(" g");
-    expect(screen.getByText("1 rejected")).toBeTruthy();
-    expect(screen.getByText("1 kept")).toBeTruthy();
+    expect(button("Rejected 1")).toBeTruthy();
+    expect(button("Kept 1")).toBeTruthy();
   });
 
   it("Enter pressed on past the last photo doesn't copy", async () => {
@@ -235,7 +235,7 @@ describe("keys on a focused control", () => {
   it("moving in the grid takes Enter over from a filter", async () => {
     const { user } = await openReview();
     await user.keyboard("g");
-    focus(button("Undecided"));
+    focus(button(/^Undecided/));
     await user.keyboard("{ArrowRight}{Enter}");
     expect(inGrid()).toBe(false);
     expect(shownPhoto()).toBe("DSC00002");
@@ -244,16 +244,16 @@ describe("keys on a focused control", () => {
   it("Enter on a grid filter filters", async () => {
     const { user } = await openReview();
     await user.keyboard("g");
-    focus(button("Rejected"));
+    focus(button(/^Rejected/));
     await user.keyboard("{Enter}");
     expect(inGrid()).toBe(true);
-    expect(button("Rejected").getAttribute("aria-pressed")).toBe("true");
+    expect(button(/^Rejected/).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("Enter opens the photo after a mouse click on a filter", async () => {
     const { user } = await openReview();
     await user.keyboard("g");
-    await user.click(button("Undecided"));
+    await user.click(button(/^Undecided/));
     await user.keyboard("{Enter}");
     expect(shownPhoto()).toBe("DSC00001");
   });

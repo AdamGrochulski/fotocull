@@ -37,6 +37,8 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
         >
           {o.label}
+          {/* A space, so it isn't read as "Kept3". */}
+          {o.count !== undefined && " "}
           {o.count !== undefined && <span className="ui-segmented__count">{o.count}</span>}
         </button>
       ))}

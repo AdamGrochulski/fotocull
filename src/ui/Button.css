@@ -106,6 +106,10 @@
 .ui-button--reject {
   color: var(--fc-reject);
 }
+/* Red on dark has less contrast to give away. */
+.ui-button--reject .ui-key {
+  opacity: 1;
+}
 .ui-button--reject:not(:disabled):hover,
 .ui-button--reject[aria-pressed="true"] {
   background: var(--fc-reject-tint);

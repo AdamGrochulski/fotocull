@@ -628,7 +628,7 @@ type Check = { kind: "checking" } | { kind: "idle"; dry?: ExportReport };
 
 /** Export the archive into `export/<category>/{web,full}/`: the settings, a
  * dry run whenever they change, then the job (it runs on when the window
- * closes; the grid header shows it). */
+ * closes; the grid's menu shows it). */
 function Export() {
   const { destDir, categoryList, event, updateEvent } = useAppState();
   const t = useT();

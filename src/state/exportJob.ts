@@ -9,8 +9,8 @@ import {
 } from "../lib/export";
 import { cancelJob, isCancelled, newJobId } from "../lib/jobs";
 
-/** The category export: it runs on when the event window closes, and the grid
- * header shows it. */
+/** The category export: it runs on when the event window closes, and the
+ * grid's menu shows it. */
 export type ExportJob =
   | { kind: "idle" }
   | { kind: "running"; jobId: string; progress?: ExportProgress; cancelling?: boolean }
