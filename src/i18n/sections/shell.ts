@@ -34,6 +34,7 @@ export const en = {
   },
   crash: {
     title: "Something went wrong here",
+    saving: "Saving your decisions...",
     saved: "Your decisions are saved.",
     again: "Try again",
     card: "Back to the card",
@@ -70,6 +71,7 @@ export const pl: Shape<typeof en> = {
   },
   crash: {
     title: "Coś tu poszło nie tak",
+    saving: "Zapisuję decyzje...",
     saved: "Twoje decyzje są zapisane.",
     again: "Spróbuj ponownie",
     card: "Wróć do karty",

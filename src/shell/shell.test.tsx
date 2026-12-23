@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaCopyReport } from "../lib/copy";
 import type { Binding } from "../lib/keys";
@@ -297,23 +297,30 @@ describe("an error while drawing", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("outside the steps, offers to start again after saving", async () => {
-    const save = vi.fn(() => Promise.resolve());
+  it("outside the steps, starts again only with the decisions saved", async () => {
+    let ok = false;
+    const save = vi.fn(() => Promise.resolve(ok));
     saveWith(save);
     const Bad = () => {
       throw new Error("test");
     };
     render(<RootBoundary><Bad /></RootBoundary>);
-    expect(button("Start again")).toBeTruthy();
+    expect(await screen.findByText(/^Can.t save review progress/)).toBeTruthy();
     expect(save).toHaveBeenCalledTimes(1);
+    ok = true;
+    fireEvent.click(button("Start again"));
+    expect(await screen.findByText("Your decisions are saved.")).toBeTruthy();
+    expect(save).toHaveBeenCalledTimes(2);
   });
 });
 
 describe("saveNow", () => {
-  it("doesn't throw and doesn't wait for ever", async () => {
+  it("tells of a failed and of a stuck save", async () => {
     saveWith(() => Promise.reject(new Error("offline")));
-    await expect(saveNow()).resolves.toBeUndefined();
+    expect(await saveNow()).toBe(false);
     saveWith(() => new Promise(() => {}));
-    await expect(saveNow(5)).resolves.toBeUndefined();
+    expect(await saveNow(5)).toBe(false);
+    saveWith(() => Promise.resolve(true));
+    expect(await saveNow()).toBe(true);
   });
 });

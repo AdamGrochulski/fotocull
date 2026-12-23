@@ -13,6 +13,7 @@
   font-weight: var(--fc-w-strong);
 }
 .crash p {
+  max-width: 60ch;
   margin: 0 0 var(--fc-s5);
   color: var(--fc-soft);
 }

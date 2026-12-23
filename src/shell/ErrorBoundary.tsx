@@ -6,13 +6,19 @@ import "./ErrorBoundary.css";
 
 interface Props {
   children: ReactNode;
-  fallback: (reset: () => void) => ReactNode;
+  /** `saved`: whether the decisions are, undefined while they are being saved. */
+  fallback: (saved: boolean | undefined, again: { draw: () => void; save: () => Promise<boolean> }) => ReactNode;
+}
+
+interface State {
+  failed: boolean;
+  saved?: boolean;
 }
 
 /** Shows `fallback` when something inside fails to draw. Decisions are saved
  * at once; give it a `key` that changes to start over with the content. */
-class ErrorBoundary extends Component<Props, { failed: boolean }> {
-  state = { failed: false };
+class ErrorBoundary extends Component<Props, State> {
+  state: State = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
@@ -20,19 +26,28 @@ class ErrorBoundary extends Component<Props, { failed: boolean }> {
 
   componentDidCatch(error: unknown) {
     console.error("A view failed:", error);
-    void saveNow();
+    void this.save();
   }
 
+  save = async () => {
+    const saved = await saveNow();
+    this.setState({ saved });
+    return saved;
+  };
+
+  draw = () => this.setState({ failed: false, saved: undefined });
+
   render() {
-    return this.state.failed ? this.props.fallback(() => this.setState({ failed: false })) : this.props.children;
+    const { failed, saved } = this.state;
+    return failed ? this.props.fallback(saved, { draw: this.draw, save: this.save }) : this.props.children;
   }
 }
 
-function Crash({ t, children }: { t: Dict; children: ReactNode }) {
+function Crash({ t, saved, children }: { t: Dict; saved?: boolean; children: ReactNode }) {
   return (
     <div className="crash" role="alert">
       <h1>{t.shell.crash.title}</h1>
-      <p>{t.shell.crash.saved}</p>
+      <p>{saved === undefined ? t.shell.crash.saving : saved ? t.shell.crash.saved : t.screens.save.failed}</p>
       <div className="crash__actions">{children}</div>
     </div>
   );
@@ -43,9 +58,9 @@ export function BodyBoundary({ onCard, children }: { onCard?: () => void; childr
   const t = useT();
   return (
     <ErrorBoundary
-      fallback={(reset) => (
-        <Crash t={t}>
-          <Button variant="main" onClick={reset}>
+      fallback={(saved, again) => (
+        <Crash t={t} saved={saved}>
+          <Button variant="main" onClick={again.draw}>
             {t.shell.crash.again}
           </Button>
           {onCard && <Button onClick={onCard}>{t.shell.crash.card}</Button>}
@@ -58,15 +73,19 @@ export function BodyBoundary({ onCard, children }: { onCard?: () => void; childr
 }
 
 /** Around everything, settings and store included: the app starts again and a
- * scan brings the decisions back. */
+ * scan brings the decisions back. Not before they are saved: they would be
+ * lost, so with the folder away the button only tries once more. */
 export function RootBoundary({ children }: { children: ReactNode }) {
   // The settings may be what failed, so the system's language.
   const t = dicts[resolveLang("auto")];
   return (
     <ErrorBoundary
-      fallback={() => (
-        <Crash t={t}>
-          <Button variant="main" onClick={() => void saveNow().then(() => window.location.reload())}>
+      fallback={(saved, again) => (
+        <Crash t={t} saved={saved}>
+          <Button
+            variant="main"
+            onClick={() => void again.save().then((ok) => ok && window.location.reload())}
+          >
             {t.shell.crash.restart}
           </Button>
         </Crash>
