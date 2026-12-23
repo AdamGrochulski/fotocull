@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Decision } from "../../types/review";
 import type { OrderedCategory } from "../../lib/labels";
-import { countKept, firstUndecided, groupKept, hasEvent, keptIndices, rawTally, shortPath, type Choices } from "./kept";
+import { countKept, firstUndecided, groupKept, hasEvent, keptIndices, rawTally, type Choices } from "./kept";
 
 const keep = (includeArw = false): Decision => ({ kind: "accept", newName: "", includeArw });
 const reject: Decision = { kind: "reject", newName: "", includeArw: false };
@@ -85,18 +85,12 @@ describe("groupKept", () => {
   });
 });
 
-describe("hasEvent and shortPath", () => {
+describe("hasEvent", () => {
   it("a destination nobody set up has none", () => {
     expect(hasEvent({}, [], {})).toBe(false);
     expect(hasEvent({}, [], { a: { group: false } })).toBe(false);
     expect(hasEvent({}, [], { a: { group: true } })).toBe(true);
     expect(hasEvent({ template: "party" }, [], {})).toBe(true);
     expect(hasEvent({}, [cat("c-1", "custom")], {})).toBe(true);
-  });
-
-  it("shows the last two folders of any system", () => {
-    expect(shortPath("/home/adam/Photos/Day 1/")).toBe("Photos / Day 1");
-    expect(shortPath("D:\\Photos\\Day 1")).toBe("Photos / Day 1");
-    expect(shortPath("/")).toBe("/");
   });
 });

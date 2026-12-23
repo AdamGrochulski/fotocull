@@ -7,17 +7,17 @@ import { countKept, firstUndecided, isNothing, rawTally, type CopyCount } from "
 export type Failed = CopyReport["failed"][number];
 
 /** "27 photos, 12 RAW and 2 videos". */
-export function describe(c: CopyCount, t: Dict["done"]): string {
+export function describe(c: CopyCount, { common, done }: Dict): string {
   const parts = [
-    c.photos > 0 && t.photos(c.photos),
-    c.raw > 0 && t.raw(c.raw),
-    c.clips > 0 && t.videos(c.clips),
+    c.photos > 0 && common.photos(c.photos),
+    c.raw > 0 && done.raw(c.raw),
+    c.clips > 0 && common.videos(c.clips),
   ].filter((p) => p !== false);
-  if (parts.length === 0) return t.photos(0);
+  if (parts.length === 0) return common.photos(0);
   // A number stays on the line of what it counts.
   const kept = parts.map((p) => p.replace(" ", "\u00a0"));
   const last = kept.pop()!;
-  return kept.length > 0 ? `${kept.join(", ")} ${t.and} ${last}` : last;
+  return kept.length > 0 ? `${kept.join(", ")} ${done.and} ${last}` : last;
 }
 
 /** The copy as Done shows it, worked out from the decisions and the reports. */
@@ -36,7 +36,7 @@ export function useCopyView() {
     copyCancelled,
     photoNumber,
   } = useAppState();
-  const t = useT().done;
+  const t = useT();
 
   const kept = useMemo(() => {
     const c = { photos, decisions, earlier, videos, videoDecisions, copyState };

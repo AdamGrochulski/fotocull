@@ -6,10 +6,11 @@ import type { Histogram } from "../../lib/analysis";
 import { openInEditor } from "../../lib/editor";
 import { DECIDE_KEYS } from "../../lib/keyStyle";
 import { resetAutoPatch } from "../../lib/labels";
-import { framesAround, pickable } from "../../lib/pick";
+import { framesAround, pickable, withNext } from "../../lib/pick";
 import { usePreview } from "../../lib/previews";
 import { useKeymap } from "../../shell/keymap";
 import { TopTools, useSolo } from "../../shell/slots";
+import { UndoTool } from "../../shell/UndoTool";
 import { COMPARE_MAX, useAppState } from "../../state/appStore";
 import { useFaces } from "../../state/faces";
 import { useSettings } from "../../state/settings";
@@ -17,6 +18,7 @@ import { useBursts } from "../../state/useBursts";
 import type { Photo } from "../../types/photo";
 import type { DecisionKind } from "../../types/review";
 import { Button } from "../../ui/Button";
+import { Key } from "../../ui/Key";
 import { Bar, BarNav } from "./Bar";
 import { Frames } from "./BurstColumn";
 import { ClockFix } from "./ClockFix";
@@ -27,6 +29,7 @@ import { CopyNote, EarlierPhoto, OpenPhoto } from "./PhotoActions";
 import { Categories, GroupQuestion, PhotoInfo } from "./PhotoInfo";
 import { photoKeys } from "./photoKeys";
 import { PhotoStage } from "./PhotoStage";
+import { SoloExit } from "./SoloExit";
 import { useNeighbourPrefetch } from "./useNeighbourPrefetch";
 import { usePhotoAttrs } from "./usePhotoAttrs";
 import { useStable } from "./useStable";
@@ -88,10 +91,11 @@ export function PhotoView({ photo }: { photo: Photo }) {
     [group, photos, earlier, before && index],
   );
   const inBurst = burst.length > 1;
+  const comparable = (i: number) => !!photos[i].jpgPath && !earlier[photos[i].hash ?? ""];
   const nearby = useMemo(
-    () =>
-      picking ? pickable(burst, index, photos.length, (i) => !!photos[i].jpgPath && !earlier[photos[i].hash ?? ""]) : [],
-    [picking, burst, index, photos, earlier],
+    () => (picking ? pickable([...burst, ...compareSet], index, photos.length, comparable) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [picking, burst, compareSet, index, photos, earlier],
   );
 
   function decided(kind: DecisionKind) {
@@ -161,8 +165,10 @@ export function PhotoView({ photo }: { photo: Photo }) {
         },
         pick: () => {
           setSolo(false);
-          app.startCompareSelect(framesAround(burst.filter((i) => photos[i].jpgPath), index, COMPARE_MAX));
+          const frames = framesAround(burst.filter((i) => photos[i].jpgPath), index, COMPARE_MAX);
+          app.startCompareSelect(frames.length > 1 ? frames : withNext(index, photos.length, comparable));
         },
+        togglePick: () => photo.jpgPath && app.toggleComparePick(index),
         openCompare: app.openCompare,
         cancelPick: app.cancelCompare,
         setSolo,
@@ -203,14 +209,12 @@ export function PhotoView({ photo }: { photo: Photo }) {
   return (
     <div className={`photo ${showCorrection ? "is-correcting" : ""}`}>
       <TopTools>
-        <Button size="s" icon="reset" onClick={() => app.undo("photos")} disabled={app.undoDepth.photos === 0} title={tc.tools.undoTitle}>
-          {t.common.undo}
-        </Button>
+        <UndoTool steps={app.undoDepth.photos} onUndo={() => app.undo("photos")} />
         <Button size="s" icon="grid" onClick={app.showGrid} disabled={picking} title={tc.tools.gridTitle}>
-          {tc.keys.grid}
+          {t.actions.grid}
         </Button>
-        <Button size="s" icon="focus" pressed={tools.peaking} onClick={() => toggleTool("peaking")} disabled={!photo.jpgPath} title={tc.tools.focusTitle}>
-          {tc.keys.focus}
+        <Button size="s" icon="focus" pressed={tools.peaking} onClick={() => toggleTool("peaking")} disabled={!photo.jpgPath} title={t.actions.focusTitle}>
+          {t.actions.focus}
         </Button>
       </TopTools>
 
@@ -227,6 +231,7 @@ export function PhotoView({ photo }: { photo: Photo }) {
           onHistogram={showHistogram ? setHistogram : undefined}
           note={plain && adjust.applied && <span>{t.event.adjust.before}</span>}
         />
+        {solo && <SoloExit onExit={() => setSolo(false)} />}
       </div>
 
       {column && (
@@ -244,7 +249,7 @@ export function PhotoView({ photo }: { photo: Photo }) {
           )}
           {(inBurst || picking) && (
             <Frames
-              title={picking ? tc.pick.nearby : tc.burst.title(burst.length)}
+              title={picking ? tc.pick.nearby(COMPARE_MAX) : tc.burst.title(burst.length)}
               photos={photos}
               frames={listed}
               current={index}
@@ -259,7 +264,9 @@ export function PhotoView({ photo }: { photo: Photo }) {
       <Bar
         info={
           picking ? (
-            <div className="photo__hint">{tc.pick.hint(COMPARE_MAX)}</div>
+            <div className="photo__hint">
+              <Key k="Space" /> {tc.pick.hint}
+            </div>
           ) : (
             <>
               <div className="bar__name">

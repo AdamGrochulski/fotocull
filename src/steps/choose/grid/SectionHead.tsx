@@ -16,7 +16,8 @@ export function SectionHead({
   onSelect: (photos: number[]) => void;
   onCategory: (photos: number[]) => void;
 }) {
-  const t = useT().grid.section;
+  const { grid, actions, common } = useT();
+  const t = grid.section;
   const lang = useLang();
   const { photos, part } = section;
   const { name = t.noTime, time } = headingOf(part ?? { key: "" }, days, lang);
@@ -26,13 +27,13 @@ export function SectionHead({
         {name}
       </h3>
       {time && <span className="grid-head__note">{time}</span>}
-      <span className="grid-head__note">{t.photos(photos.length)}</span>
+      <span className="grid-head__note">{common.photos(photos.length)}</span>
       <span className="grid-head__tools">
-        <button type="button" className="grid-head__tool" title={t.selectTitle} aria-label={`${t.select}: ${name}`} onClick={() => onSelect(photos)}>
-          {t.select}
+        <button type="button" className="grid-head__tool" title={t.selectTitle} aria-label={`${grid.keys.selectAll}: ${name}`} onClick={() => onSelect(photos)}>
+          {grid.keys.selectAll}
         </button>
-        <button type="button" className="grid-head__tool" title={t.categoryTitle} aria-label={`${t.category}: ${name}`} onClick={() => onCategory(photos)}>
-          {t.category}
+        <button type="button" className="grid-head__tool" title={t.categoryTitle} aria-label={`${actions.category}: ${name}`} onClick={() => onCategory(photos)}>
+          {actions.category}
         </button>
       </span>
     </div>

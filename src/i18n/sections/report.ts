@@ -19,7 +19,8 @@ export const en = {
   unknownLens: "Unknown lens",
   mostly: (f: string) => `mostly f/${f}`,
   opensTo: (f: number) => `opens to f/${f}`,
-  allGood: "Exposure looks under control for this shoot.",
+  /** No tip below, and so no figure in red above. */
+  noTips: "No tips for next time.",
   tips: {
     isoLimit: {
       title: (isoMax: number) => `Raise the Auto ISO limit above ${isoMax}`,
@@ -72,7 +73,7 @@ export const pl: Shape<typeof en> = {
   unknownLens: "Nieznany obiektyw",
   mostly: (f) => `zwykle f/${f}`,
   opensTo: (f) => `jasność f/${f}`,
-  allGood: "Ekspozycja w tych zdjęciach wygląda w porządku.",
+  noTips: "Brak wskazówek na następny raz.",
   tips: {
     isoLimit: {
       title: (isoMax) => `Podnieś limit Auto ISO powyżej ${isoMax}`,
@@ -80,7 +81,7 @@ export const pl: Shape<typeof en> = {
         `${count} ${zdjec(count)} (${pct}%) ${plPlural(count, "ma", "mają", "ma")} dokładnie ISO ${isoMax}, ` +
         `a ${slow} z nich ${plPlural(slow, "ma", "mają", "ma")} czas dłuższy niż 1/60 s: aparat doszedł ` +
         "do limitu ISO i zamiast tego wydłużył czas naświetlania. Limit 3200-6400 pozwoli zachować " +
-        "ostre twarze, a dodatkowy szum w internecie nie przeszkadza.",
+        "ostre twarze, a dodatkowy szum nie przeszkadza w internecie.",
     },
     motionBlur: {
       title: () => "Uważaj na poruszone zdjęcia",

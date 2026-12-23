@@ -57,9 +57,3 @@ export function rawCounts(photos: Photo[]): { raw: number; only: number } {
   }
   return { raw, only };
 }
-
-/** A path by its last two folders: "Photos / Conference 2026". */
-export function shortPath(path: string): string {
-  const parts = path.split(/[\\/]+/).filter(Boolean);
-  return parts.length ? parts.slice(-2).join(" / ") : path;
-}

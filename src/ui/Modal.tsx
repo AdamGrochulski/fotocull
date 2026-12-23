@@ -44,7 +44,10 @@ export function Modal({
         const outside = e.target === e.currentTarget && !inside;
         // Prevented outside, or the press takes the focus given back on closing.
         if (outside || (holdFocus && !(e.target as HTMLElement).closest("input, button"))) e.preventDefault();
-        if (outside) onClose();
+        if (!outside) return;
+        // Leaving a field saves it; the press was kept from doing that.
+        (document.activeElement as HTMLElement | null)?.blur();
+        onClose();
       }}
     >
       {children}

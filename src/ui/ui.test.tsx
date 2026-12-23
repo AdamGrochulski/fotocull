@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import "../test/app";
+import { show } from "../test/app";
 import { createRef, useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SettingsProvider } from "../state/settings";
 import { mockBackend } from "../test/backend";
 import { Button, IconButton } from "./Button";
 import { Dialog } from "./Dialog";
@@ -16,12 +15,6 @@ import { Switch } from "./Switch";
 
 const user = userEvent.setup();
 
-/** With the settings: they hold the language. */
-async function show(ui: React.ReactElement) {
-  const view = render(<SettingsProvider>{ui}</SettingsProvider>);
-  await waitFor(() => expect(view.container.firstChild).toBeTruthy());
-  return view;
-}
 beforeEach(() => void mockBackend());
 
 describe("Button", () => {

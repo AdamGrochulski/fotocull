@@ -248,6 +248,23 @@ describe("only the photo", () => {
     expect(sign()).toBeUndefined();
   });
 
+  it("shows the way back at first, then only when the pointer moves", async () => {
+    const { user } = await openReview();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await user.keyboard("{Tab}");
+      expect(screen.getByRole("status").textContent).toContain("Tab or Esc");
+      act(() => void vi.advanceTimersByTime(2100));
+      expect(document.querySelector(".solo-exit")).toBeNull();
+      fireEvent.pointerMove(window);
+      expect(screen.queryByText(/Tab or Esc/)).toBeNull();
+      fireEvent.click(document.querySelector(".solo-exit")!);
+      expect(solo()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Shift+Tab leads to the buttons, where Tab goes on and Esc lets go", async () => {
     const { user } = await openReview();
     await user.tab({ shift: true });
@@ -325,12 +342,27 @@ describe("comparing", () => {
   it("needs two photos", async () => {
     const { user } = await openReview();
     await user.keyboard("c");
+    // The next one is marked from the start; Space takes the current one out.
+    expect(button("Compare 2")).toBeTruthy();
+    await user.keyboard(" ");
     expect((button("Compare 1") as HTMLButtonElement).disabled).toBe(true);
     await user.keyboard("{Enter}");
     expect(compared()).toEqual([]);
-    await user.click(button(/^Frame 2/));
+    await user.keyboard(" ");
     await user.click(button("Compare 2"));
     expect(compared()).toEqual(["DSC00001", "DSC00002"]);
+  });
+
+  it("Close and Next photo are the ways out", async () => {
+    const { user } = await openReview();
+    await user.keyboard("cc");
+    expect(document.querySelector(".top__tools")!.textContent).not.toContain("Done");
+    await user.click(button("Close"));
+    expect(shownPhoto()).toBe("DSC00001");
+    await user.keyboard("cc");
+    await user.keyboard("a");
+    await user.click(button("Next photo"));
+    expect(shownPhoto()).toBe("DSC00003");
   });
 
   it("the keys move and decide there, Enter goes on", async () => {
@@ -384,11 +416,27 @@ describe("in the photo's place", () => {
   });
 });
 
+describe("the top bar", () => {
+  const steps = () => screen.getByRole("navigation", { name: "Steps" }).textContent;
+  it("counts what is left of the open tab, and of each on the switch", async () => {
+    const { user } = await openReview({ videos: 2 });
+    await user.keyboard("a");
+    expect(button("Photos 2")).toBeTruthy();
+    expect(steps()).toContain("2 left");
+    await user.click(button("Videos 2"));
+    await user.keyboard("a");
+    expect(button("Videos 1")).toBeTruthy();
+    expect(steps()).toContain("1 left");
+    await user.click(within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name: /^Done/ }));
+    expect(steps()).toContain("3 left");
+  });
+});
+
 describe("clips", () => {
   async function openClips(videos: number) {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     const app = await openReview({ videos });
-    await app.user.click(button("Videos"));
+    await app.user.click(button(/^Videos/));
     return app;
   }
 

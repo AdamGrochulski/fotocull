@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { centreOf, isTiles, layoutRows, moveByRows, rowAtY, type RowsLayout, type TileRow } from "../lib/rows";
+import { centreOf, isTiles, layoutRows, moveByRows, rowAtY, rowHeightFor, startOf, type RowsLayout, type TileRow } from "../lib/rows";
 import "./PhotoRows.css";
 
 export interface PhotoSection<T> {
@@ -21,13 +21,26 @@ export interface PhotoSection<T> {
 
 export type RowMove = "left" | "right" | "up" | "down" | "pageUp" | "pageDown" | "first" | "last";
 
+/** The keys of the moves. */
+export const ROW_KEYS: Readonly<Record<string, RowMove>> = {
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  ArrowUp: "up",
+  ArrowDown: "down",
+  PageUp: "pageUp",
+  PageDown: "pageDown",
+  Home: "first",
+  End: "last",
+};
+
 /** Positions count through all sections: the third photo of the second section
  * follows the last of the first. */
 export interface PhotoRowsHandle {
   /** The position one move away from `pos`; `pos` itself at the end. Up and
    * down keep to the column the moves began in. */
   move: (pos: number, dir: RowMove) => number;
-  /** Bring a photo into view: just in, or to the middle. */
+  /** Bring a photo into view: just in, or near the middle with nothing cut at
+   * the top. */
   scrollTo: (pos: number, where?: "nearest" | "center") => void;
 }
 
@@ -41,7 +54,7 @@ export interface PhotoRowsProps<T> {
   renderItem: (item: T, pos: number) => ReactNode;
   /** Name of the list, read aloud. */
   label: string;
-  /** Height of the pictures. */
+  /** Height of the pictures; left out it grows with the window. */
   rowHeight?: number;
   /** Room for the caller under each picture, inside the tile. */
   foot?: number;
@@ -86,7 +99,7 @@ export function PhotoRows<T>({
   ratio,
   renderItem,
   label,
-  rowHeight = 128,
+  rowHeight: givenHeight,
   foot = 0,
   gap = 6,
   startAt,
@@ -98,7 +111,8 @@ export function PhotoRows<T>({
 }: PhotoRowsProps<T>) {
   const scroller = useRef<HTMLDivElement>(null);
   // Until it is measured (never, in tests) a plausible size.
-  const [box, setBox] = useState({ w: 1000, h: 700 });
+  const [box, setBox] = useState({ w: 1000, h: 700, window: window.innerWidth });
+  const rowHeight = givenHeight ?? rowHeightFor(box.window);
   const items = useMemo(() => sections.flatMap((s) => s.items), [sections]);
   const bySection = useMemo(
     () => sections.map((s) => ({ ratios: s.items.map(ratio), bare: s.head === undefined })),
@@ -126,7 +140,8 @@ export function PhotoRows<T>({
     const measure = () => {
       const w = el.clientWidth - 2 * PAD;
       if (w <= 0) return;
-      setBox((b) => (b.w === w && b.h === el.clientHeight ? b : { w, h: el.clientHeight }));
+      const next = { w, h: el.clientHeight, window: window.innerWidth };
+      setBox((b) => (b.w === w && b.h === next.h && b.window === next.window ? b : next));
     };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -190,7 +205,7 @@ export function PhotoRows<T>({
     const bottom = row.top + row.height + PAD;
     const h = el.clientHeight;
     let y = el.scrollTop;
-    if (where === "center") y = Math.max(0, row.top + PAD - (h - row.height) / 2);
+    if (where === "center") y = startOf(layout, at, h - 2 * PAD);
     else if (top - gap < y) y = Math.max(0, top - PAD);
     else if (bottom > y + h) y = bottom + PAD - h;
     if (y !== el.scrollTop) el.scrollTop = y;

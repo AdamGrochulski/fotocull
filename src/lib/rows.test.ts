@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { centreOf, DEFAULT_RATIO, isTiles, layoutRows, moveByRows, rowAtY, STRETCH_MAX, type TileRow } from "./rows";
+import { centreOf, DEFAULT_RATIO, isTiles, layoutRows, moveByRows, rowAtY, rowHeightFor, startOf, STRETCH_MAX, type TileRow } from "./rows";
 
 const options = { rowHeight: 100, gap: 6, headHeight: 30, sectionGap: 10 };
 const lay = (ratios: number[], width: number) => layoutRows([{ ratios, bare: true }], width, options);
@@ -160,5 +160,33 @@ describe("rowAtY", () => {
     expect(rowAtY(rows, 107)).toBe(1);
     expect(rowAtY(rows, 1e9)).toBe(rows.length - 1);
     expect(rowAtY([], 10)).toBe(0);
+  });
+});
+
+it("rowHeightFor: grows with the window, within limits", () => {
+  expect([600, 900, 1920, 5000].map(rowHeightFor)).toEqual([128, 128, 200, 260]);
+  expect(rowHeightFor(1410)).toBe(164);
+});
+
+describe("startOf", () => {
+  const twenty = Array.from({ length: 20 }, () => 1);
+  const layout = layoutRows([{ ratios: twenty }, { ratios: twenty }, { ratios: twenty }], 420, options);
+
+  it("starts at an edge, with the row in sight", () => {
+    for (const height of [100, 137, 300, 650]) {
+      layout.rows.forEach((r, i) => {
+        if (!isTiles(r)) return;
+        const y = startOf(layout, i, height);
+        expect(layout.rows.some((row) => row.top === y)).toBe(true);
+        expect(r.top).toBeGreaterThanOrEqual(y);
+        // A heading above it may take the room of a very low view.
+        if (height > 137) expect(r.top + r.height).toBeLessThanOrEqual(y + height);
+      });
+    }
+  });
+
+  it("goes to the heading for the first row of a section", () => {
+    const at = layout.rowOf[20];
+    expect(startOf(layout, at, 650)).toBe(layout.rows[at - 1].top);
   });
 });

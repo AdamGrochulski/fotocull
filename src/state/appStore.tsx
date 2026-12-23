@@ -229,6 +229,8 @@ interface AppState {
   reviewMode: ReviewMode;
   /** Photo indices chosen for comparison (includes the anchor). */
   compareSet: number[];
+  /** Where closing compare leads. */
+  compareFrom: "single" | "grid";
   /** Show the grid of all photos. */
   showGrid: () => void;
   /** Back to the single-photo view, optionally at a given photo. */
@@ -1850,6 +1852,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     goToVideo,
     reviewMode,
     compareSet,
+    compareFrom,
     showGrid,
     showSingle,
     decideMany,

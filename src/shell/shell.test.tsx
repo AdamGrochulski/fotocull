@@ -304,7 +304,7 @@ describe("an error while drawing", () => {
       throw new Error("test");
     };
     render(<RootBoundary><Bad /></RootBoundary>);
-    expect(await screen.findByText(/^Can.t save review progress/)).toBeTruthy();
+    expect(await screen.findByText(/^Your decisions can't be saved/)).toBeTruthy();
     expect(save).toHaveBeenCalledTimes(1);
     ok = true;
     fireEvent.click(button("Start again"));

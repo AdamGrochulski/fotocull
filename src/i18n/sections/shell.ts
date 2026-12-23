@@ -15,6 +15,8 @@ export const en = {
   noReport: "Too few photos with camera data for a report.",
   shortcuts: "All shortcuts",
   close: "Close",
+  /** Only the photo is shown: the way back, for a moment. */
+  solo: "Tab or Esc brings the bars back",
   /** Headings in the list of shortcuts: where the keys work. */
   keymaps: {
     choose: "Choosing",
@@ -54,6 +56,7 @@ export const pl: Shape<typeof en> = {
   noReport: "Za mało zdjęć z danymi aparatu na raport.",
   shortcuts: "Wszystkie skróty",
   close: "Zamknij",
+  solo: "Tab lub Esc przywraca paski",
   keymaps: {
     choose: "Wybieranie",
     grid: "Siatka",

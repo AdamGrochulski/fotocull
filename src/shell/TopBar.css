@@ -7,6 +7,9 @@
   background: var(--fc-desk);
   white-space: nowrap;
 }
+.top > * {
+  flex-shrink: 0;
+}
 .top__mark {
   flex: none;
   width: 22px;
@@ -85,14 +88,22 @@
   background: var(--fc-hot);
 }
 
-/* No room for words beside the switch or the copy: icons, with their names
-   still read aloud and shown on hover. */
-@media (max-width: 1100px) {
-  .top.is-full .top__tools .ui-button__text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
+/* No room for all the words: the tools are icons, with their names still read
+   aloud and shown on hover. The way out of a view keeps its own the longest. */
+.top[data-tight="1"] .top__tools > .ui-button .ui-button__text,
+.top[data-tight="2"] .top__tools .ui-button:not(.top__exit > :last-child) .ui-button__text,
+.top[data-tight="3"] .top__tools .ui-button__text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.top[data-tight="2"] .top__tools .ui-button__key,
+.top[data-tight="3"] .top__tools .ui-button__key {
+  display: none;
+}
+.top__exit {
+  display: flex;
+  gap: var(--fc-s1);
 }

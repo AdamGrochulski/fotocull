@@ -1,11 +1,12 @@
 import { enPlural, plPlural, type Shape } from "../plural";
 
 const zdjec = (n: number) => plPlural(n, "zdjęcie", "zdjęcia", "zdjęć");
-const filmow = (n: number) => plPlural(n, "film", "filmy", "filmów");
 const plikow = (n: number) => plPlural(n, "plik", "pliki", "plików");
 
-/** The parts that say something, else `none`. */
-const list = (parts: (string | false)[], none: string) => parts.filter(Boolean).join(", ") || none;
+const list = (parts: (string | false)[]) => parts.filter(Boolean).join(", ");
+/** "Files: 2 to write, 1 to delete.", or `none` when there is nothing to say. */
+const files = (what: string, none: string, parts: (string | false)[]) =>
+  parts.some(Boolean) ? `${what}: ${list(parts)}.` : `${none}.`;
 
 /** Step 3: what is kept, the copy, the export. */
 export const en = {
@@ -26,9 +27,7 @@ export const en = {
     back: "Back to choosing",
   },
   /** What a copy holds: joined into "27 photos, 12 RAW and 2 videos". */
-  photos: (n: number) => `${n} ${enPlural(n, "photo", "photos")}`,
   raw: (n: number) => `${n} RAW`,
-  videos: (n: number) => `${n} ${enPlural(n, "video", "videos")}`,
   and: "and",
   copy: {
     toCopy: (what: string) => `${what} to copy`,
@@ -38,9 +37,9 @@ export const en = {
     copied: (what: string) => `${what} copied`,
     failed: (n: number) => `${n} not copied`,
     left: (n: number) => `${n} without a decision.`,
-    finish: "Finish",
-    allDecided: "Everything has a decision.",
-    lookOver: "Look over",
+    allDecided: "All have a decision.",
+    /** After either: to the first of them, or to all in the grid. */
+    review: "Review them",
     rawAll: "Copy RAW too",
     rawAllTitle: "For every kept photo. Off again keeps the RAW you chose photo by photo.",
     rawSome: (on: number, all: number) => `RAW is chosen for ${on} of ${all}.`,
@@ -63,7 +62,7 @@ export const en = {
     newCard: "New card",
     scanAgain: "Scan this card again",
     rest: (rejected: number, renamed: number) =>
-      list([rejected > 0 && `${rejected} rejected`, renamed > 0 && `${renamed} renamed`], ""),
+      list([rejected > 0 && `${rejected} rejected`, renamed > 0 && `${renamed} renamed`]),
   },
   errors: {
     title: (n: number) => `${n} ${enPlural(n, "error", "errors")}`,
@@ -74,7 +73,7 @@ export const en = {
       full: "no space left",
       card: "can't be read from the card",
       changed: "changed since the scan, scan the card again",
-      taken: "another file has its name in raw/",
+      taken: "another file has its name in the raw folder",
       denied: "no permission to write",
       damaged: "the copy didn't match, so it was removed",
     },
@@ -82,8 +81,8 @@ export const en = {
   showAll: (n: number) => `Show all ${n}`,
   send: {
     title: "To send",
-    summary: "Folders by category, with a smaller size to send.",
-    hint: "Copied photos with a category go to export/<category>/: web/ to send and full/ in full size. A photo with two categories goes into both. Numbers follow the time the photos were taken. The card isn't needed. Files you deleted or edited there are left alone.",
+    summary: "Folders by category, with smaller files to send.",
+    hint: "Each category gets a folder with copies to send and in full size. A photo with two categories goes into both. Files you edit or delete there are left alone.",
     noEvent: "Split into folders by agenda or category",
     setUp: "Set up",
     change: "Change categories",
@@ -99,51 +98,59 @@ export const en = {
     upToDate: "Exported, nothing has changed since.",
     changedSince: "Changed since the last export.",
     reading: "Reading what was copied...",
-    open: "Open export/",
+    open: "Open export folder",
     sizes: "Sizes",
     web: "For the web",
     webHint: "2048 px, sRGB, JPEG quality 85, no GPS",
     full: "Full size",
     noVariant: "Pick at least one size.",
     pattern: "File names",
-    tokens:
-      "{name} name below, {nr} number in the category, {date} day taken, {orig} name of the copied file",
+    /** Buttons that put a part into the pattern, and what it stands for. */
+    insert: "Add to the name",
+    parts: {
+      name: ["Category name", "The name chosen for each folder below"],
+      nr: ["Number", "The number of the photo in its category"],
+      date: ["Day", "The day the photo was taken"],
+      orig: ["File name", "The name of the copied file"],
+    },
     ascii: "No accents or spaces",
     asciiTitle: "Plain letters in file names",
-    noNumber: "Without {nr} or {orig} names repeat, so _1, _2 is added.",
-    names: "{name} in each folder",
+    noNumber: "Without a number or the file name, names repeat, so _1, _2 is added.",
+    names: "Name used in each folder",
     nameTitle: "Empty: back to the default",
     changes: "Changes",
     checking: "Checking...",
     folder: "Folder",
     retouch: "Retouched photos",
     retouchHint:
-      "Save them as JPG in retouched/ under the copied file's name (DSC01234.jpg or DSC01234-final.jpg). They replace the original in the export, without the correction.",
-    openRetouched: "Open retouched/",
-    retouched: (n: number) => `${n} ${enPlural(n, "photo goes", "photos go")} out in the retouched version.`,
+      "Save them as JPG in the retouched folder under the copied file's name, e.g. DSC01234-final.jpg. The export uses them in place of the originals, without the correction.",
+    openRetouched: "Open retouched folder",
+    retouched: (n: number) => `${n} ${enPlural(n, "photo is", "photos are")} exported in the retouched version.`,
     unmatched: (n: number) =>
-      `${n} ${enPlural(n, "file", "files")} in retouched/ ${enPlural(n, "matches", "match")} no photo by name:`,
+      `${n} ${enPlural(n, "file", "files")} in the retouched folder ${enPlural(n, "matches", "match")} no photo by name:`,
     older: (n: number) => `Older retouched versions left out for a newer one: ${n}.`,
     plan: (add: number, renamed: number, remove: number, kept: number) =>
-      `${list(
-        [
-          add > 0 && `${add} to write`,
-          renamed > 0 && `${renamed} to rename`,
-          remove > 0 && `${remove} to delete`,
-          kept > 0 && `${kept} already there`,
-        ],
-        "Nothing to write",
-      )}.`,
+      files("Files", "Nothing to write", [
+        add > 0 && `${add} to write`,
+        renamed > 0 && `${renamed} to rename`,
+        remove > 0 && `${remove} to delete`,
+        kept > 0 && `${kept} already there`,
+      ]),
     notCopied: (n: number) =>
       `${n} ${enPlural(n, "photo", "photos")} labelled by hand ${enPlural(n, "isn't", "aren't")} copied: left out.`,
     noJpg: (n: number) => `${n} labelled ${enPlural(n, "photo is", "photos are")} RAW only: left out.`,
     missing: (n: number) =>
       `${n} ${enPlural(n, "photo isn't", "photos aren't")} on this disk yet (copied on another computer, not synced): left out.`,
-    done: (add: number, renamed: number, remove: number) =>
-      `Done: ${list(
-        [add > 0 && `${add} written`, renamed > 0 && `${renamed} renamed`, remove > 0 && `${remove} deleted`],
-        "nothing to write",
-      )}.`,
+    done: (photos: number, sizes: number) =>
+      `${photos} ${enPlural(photos, "photo", "photos")} exported${sizes > 1 ? ` in ${sizes} sizes` : ""}.`,
+    /** What that took, when it isn't just new files. */
+    doneFiles: (add: number, renamed: number, remove: number, kept: number) =>
+      files("Files", "Nothing was written", [
+        add > 0 && `${add} written`,
+        renamed > 0 && `${renamed} renamed`,
+        remove > 0 && `${remove} deleted`,
+        kept > 0 && `${kept} already there`,
+      ]),
     changed: (n: number) => `${n} ${enPlural(n, "file was", "files were")} edited since and stayed in place.`,
     cancelled: "Stopped. What was written stays; export again to finish.",
     foreign: (n: number) =>
@@ -167,23 +174,20 @@ export const pl: Shape<typeof en> = {
     text: "Tu pojawią się zdjęcia, które zostawisz.",
     back: "Wróć do wybierania",
   },
-  photos: (n) => `${n} ${zdjec(n)}`,
   raw: (n) => `${n} RAW`,
-  videos: (n) => `${n} ${filmow(n)}`,
   and: "i",
   copy: {
     toCopy: (what) => `${what} do skopiowania`,
-    more: (n) => `Jeszcze ${n} do skopiowania`,
+    more: (n) => `Do skopiowania jeszcze ${n}`,
     nothing: "Nie ma nic do skopiowania",
     copying: (what) => `Kopiuję ${what}`,
     copied: (what) => `Skopiowane: ${what}`,
     failed: (n) => `Nieskopiowane: ${n}`,
-    left: (n) => `${n} jeszcze bez decyzji.`,
-    finish: "Dokończ",
-    allDecided: "Wszystko przejrzane.",
-    lookOver: "Przejrzyj",
+    left: (n) => `${n} bez decyzji.`,
+    allDecided: "Wszystkie mają decyzję.",
+    review: "Przejrzyj je",
     rawAll: "Kopiuj też RAW",
-    rawAllTitle: "Dla każdego zostawionego zdjęcia. Wyłączenie zachowa RAW wybrane przy pojedynczych zdjęciach.",
+    rawAllTitle: "Dla każdego zostawionego zdjęcia. Po wyłączeniu zostaną RAW wybrane przy pojedynczych zdjęciach.",
     rawSome: (on, all) => `RAW wybrany przy ${on} z ${all}.`,
     run: (what) => `Kopiuj ${what}`,
     again: (n) => `Spróbuj ponownie (${n})`,
@@ -191,9 +195,9 @@ export const pl: Shape<typeof en> = {
     to: "Do",
     progress: "Kopiuję",
     canLeave: "Możesz w tym czasie wybierać dalej.",
-    waiting: (n) => `Zostawione od tej pory: ${n}. Poczekają na następne kopiowanie.`,
+    waiting: (n) => `Zostawione w tym czasie: ${n}, do następnego kopiowania.`,
     stopped: (what) => `Zatrzymano. Skopiowane: ${what}, reszta czeka tutaj.`,
-    stoppedNone: "Zatrzymano, zanim coś skopiowano.",
+    stoppedNone: "Zatrzymano, nic nie zostało skopiowane.",
     before: (what) => `Skopiowane wcześniej: ${what}.`,
     checked: "Gotowe, każdy plik sprawdzony.",
     checkedHow: (files) =>
@@ -204,27 +208,27 @@ export const pl: Shape<typeof en> = {
     newCard: "Nowa karta",
     scanAgain: "Skanuj tę kartę ponownie",
     rest: (rejected, renamed) =>
-      list([rejected > 0 && `odrzucone: ${rejected}`, renamed > 0 && `z nową nazwą: ${renamed}`], ""),
+      list([rejected > 0 && `odrzucone: ${rejected}`, renamed > 0 && `z nową nazwą: ${renamed}`]),
   },
   errors: {
     title: (n) => `${n} ${plPlural(n, "błąd", "błędy", "błędów")}`,
     gone: "Nie widać folderu docelowego. Podłącz jego dysk i spróbuj ponownie.",
-    full: "Na dysku docelowym nie ma miejsca. Zwolnij trochę i spróbuj ponownie.",
+    full: "Na dysku docelowym brakuje miejsca. Zwolnij trochę i spróbuj ponownie.",
     card: "Nie da się odczytać karty. Podłącz ją i spróbuj ponownie.",
     reasons: {
       full: "brak miejsca",
       card: "nie da się odczytać z karty",
-      changed: "zmienione od skanu, zeskanuj kartę ponownie",
-      taken: "inny plik ma tę nazwę w raw/",
+      changed: "zmienione po skanowaniu, zeskanuj kartę ponownie",
+      taken: "inny plik ma tę nazwę w folderze raw",
       denied: "brak uprawnień do zapisu",
-      damaged: "kopia się nie zgadzała, więc została usunięta",
+      damaged: "kopia różniła się od oryginału, więc została usunięta",
     },
   },
   showAll: (n) => `Pokaż wszystkie (${n})`,
   send: {
     title: "Do wysłania",
-    summary: "Foldery według kategorii, z mniejszym rozmiarem do wysłania.",
-    hint: "Skopiowane zdjęcia z kategorią trafiają do export/<kategoria>/: web/ do wysłania i full/ w pełnym rozmiarze. Zdjęcie z dwiema kategoriami trafia do obu. Numery idą według czasu zrobienia. Karta nie jest potrzebna. Pliki usunięte albo zmienione tam przez ciebie zostają w spokoju.",
+    summary: "Foldery według kategorii, z mniejszymi plikami do wysłania.",
+    hint: "Każda kategoria dostaje folder z kopiami do wysłania i w pełnym rozmiarze. Zdjęcie z dwiema kategoriami trafia do obu. Plików, które tam zmienisz lub usuniesz, eksport nie ruszy.",
     noEvent: "Podziel na foldery według agendy lub kategorii",
     setUp: "Ustaw",
     change: "Zmień kategorie",
@@ -232,7 +236,7 @@ export const pl: Shape<typeof en> = {
     run: "Eksportuj",
     options: "Opcje",
     copyFirst: "Najpierw skopiuj zdjęcia.",
-    whenCopied: "Dostępne po skończonym kopiowaniu.",
+    whenCopied: "Dostępne, gdy skończy się kopiowanie.",
     noCopied: "Żadne skopiowane zdjęcie nie ma kategorii.",
     waiting: (n) =>
       `${n} ${zdjec(n)} nie ${plPlural(n, "jest", "są", "jest")} jeszcze ${plPlural(n, "skopiowane", "skopiowane", "skopiowanych")} i ${plPlural(n, "zostanie pominięte", "zostaną pominięte", "zostanie pominiętych")}.`,
@@ -240,55 +244,58 @@ export const pl: Shape<typeof en> = {
     progressTitle: "Przejdź do eksportu",
     upToDate: "Wyeksportowane, od tej pory bez zmian.",
     changedSince: "Od ostatniego eksportu coś się zmieniło.",
-    reading: "Czytam, co skopiowano...",
-    open: "Otwórz export/",
+    reading: "Sprawdzam, co jest skopiowane...",
+    open: "Otwórz folder eksportu",
     sizes: "Rozmiary",
     web: "Do internetu",
     webHint: "2048 px, sRGB, jakość JPEG 85, bez GPS",
     full: "Pełny rozmiar",
     noVariant: "Zaznacz co najmniej jeden rozmiar.",
     pattern: "Nazwy plików",
-    tokens: "{name} nazwa poniżej, {nr} numer w kategorii, {date} dzień zrobienia, {orig} nazwa skopiowanego pliku",
+    insert: "Dodaj do nazwy",
+    parts: {
+      name: ["Nazwa kategorii", "Nazwa ustawiona poniżej dla każdego folderu"],
+      nr: ["Numer", "Numer zdjęcia w kategorii"],
+      date: ["Dzień", "Dzień zrobienia zdjęcia"],
+      orig: ["Nazwa pliku", "Nazwa skopiowanego pliku"],
+    },
     ascii: "Bez polskich znaków i spacji",
     asciiTitle: "Zwykłe litery w nazwach plików",
-    noNumber: "Bez {nr} albo {orig} nazwy się powtarzają, więc dojdzie _1, _2.",
-    names: "{name} w każdym folderze",
-    nameTitle: "Puste: domyślna",
+    noNumber: "Bez numeru i nazwy pliku nazwy się powtórzą, więc dojdzie _1, _2.",
+    names: "Nazwa w każdym folderze",
+    nameTitle: "Puste: nazwa domyślna",
     changes: "Zmiany",
     checking: "Sprawdzam...",
     folder: "Folder",
     retouch: "Zdjęcia po retuszu",
     retouchHint:
-      "Zapisz je jako JPG w retouched/ pod nazwą skopiowanego pliku (DSC01234.jpg albo DSC01234-final.jpg). Zastąpią oryginał w eksporcie, bez korekty.",
-    openRetouched: "Otwórz retouched/",
-    retouched: (n) => `${n} ${plPlural(n, "zdjęcie idzie", "zdjęcia idą", "zdjęć idzie")} w wersji po retuszu.`,
+      "Zapisz je jako JPG w folderze retouched pod nazwą skopiowanego pliku, np. DSC01234-final.jpg. Eksport użyje ich zamiast oryginałów, bez korekty.",
+    openRetouched: "Otwórz folder retuszu",
+    retouched: (n) => `${n} ${plPlural(n, "zdjęcie trafi", "zdjęcia trafią", "zdjęć trafi")} do eksportu w wersji po retuszu.`,
     unmatched: (n) =>
-      `${n} ${plikow(n)} w retouched/ nie ${plPlural(n, "pasuje", "pasują", "pasuje")} po nazwie do żadnego zdjęcia:`,
+      `${n} ${plikow(n)} w folderze retouched nie ${plPlural(n, "pasuje", "pasują", "pasuje")} po nazwie do żadnego zdjęcia:`,
     older: (n) => `Starsze wersje retuszu pominięte, bo jest nowsza: ${n}.`,
     plan: (add, renamed, remove, kept) =>
-      `${list(
-        [
-          add > 0 && `${add} do zapisania`,
-          renamed > 0 && `${renamed} do zmiany nazwy`,
-          remove > 0 && `${remove} do usunięcia`,
-          kept > 0 && `${kept} już na miejscu`,
-        ],
-        "Nic do zapisania",
-      )}.`,
+      files("Pliki", "Nie ma nic do zapisania", [
+        add > 0 && `${add} do zapisania`,
+        renamed > 0 && `${renamed} do zmiany nazwy`,
+        remove > 0 && `${remove} do usunięcia`,
+        kept > 0 && `${kept} już na miejscu`,
+      ]),
     notCopied: (n) =>
       `${n} ${zdjec(n)} z ręczną kategorią nie ${plPlural(n, "jest skopiowane", "są skopiowane", "jest skopiowanych")}: pominięte.`,
     noJpg: (n) => `${n} ${zdjec(n)} z kategorią ${plPlural(n, "jest", "są", "jest")} tylko w RAW: pominięte.`,
     missing: (n) =>
       `${n} ${plPlural(n, "zdjęcia", "zdjęć", "zdjęć")} nie ma jeszcze na tym dysku (skopiowane na innym komputerze, niezsynchronizowane): pominięte.`,
-    done: (add, renamed, remove) =>
-      `Gotowe: ${list(
-        [
-          add > 0 && `zapisano ${add}`,
-          renamed > 0 && `zmieniono nazwę ${renamed}`,
-          remove > 0 && `usunięto ${remove}`,
-        ],
-        "nic do zapisania",
-      )}.`,
+    done: (photos, sizes) =>
+      `Wyeksportowano ${photos} ${zdjec(photos)}${sizes > 1 ? ` w ${sizes} rozmiarach` : ""}.`,
+    doneFiles: (add, renamed, remove, kept) =>
+      files("Pliki", "Nic nie zapisano", [
+        add > 0 && `zapisane ${add}`,
+        renamed > 0 && `ze zmienioną nazwą ${renamed}`,
+        remove > 0 && `usunięte ${remove}`,
+        kept > 0 && `już na miejscu ${kept}`,
+      ]),
     changed: (n) =>
       `${n} ${plPlural(n, "plik zmieniony", "pliki zmienione", "plików zmienionych")} od tamtej pory ${plPlural(n, "został", "zostały", "zostało")} na miejscu.`,
     cancelled: "Zatrzymano. Zapisane pliki zostają, wyeksportuj jeszcze raz, żeby dokończyć.",

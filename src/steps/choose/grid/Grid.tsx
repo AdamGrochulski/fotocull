@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { CategoryPicker } from "../../../components/Labels";
 import { useT } from "../../../i18n";
 import { BottomBar, TopTools } from "../../../shell/slots";
+import { UndoTool } from "../../../shell/UndoTool";
 import { Button } from "../../../ui/Button";
 import { PhotoRows } from "../../../ui/PhotoRows";
 import { FilterRow } from "./FilterRow";
@@ -26,7 +27,7 @@ const FOOT = 5;
  * one to the current photo; both are in the bottom bar.
  */
 export function Grid() {
-  const t = useT().grid;
+  const { grid: t, actions: ta } = useT();
   const grid = useGrid();
   const { app, sections, parts, at, selectedSet, rows } = grid;
   const actions = useGridActions(grid);
@@ -94,11 +95,9 @@ export function Grid() {
   return (
     <div className="grid-view">
       <TopTools>
-        <Button size="s" icon="reset" title={`${t.undo} (U)`} disabled={app.undoDepth.photos === 0} onClick={grid.undo}>
-          {t.undo}
-        </Button>
+        <UndoTool steps={app.undoDepth.photos} onUndo={grid.undo} />
         <Button size="s" icon="grid" title={t.gridTitle} pressed onClick={actions.open}>
-          {t.grid}
+          {ta.grid}
         </Button>
       </TopTools>
       <FilterRow grid={grid} />

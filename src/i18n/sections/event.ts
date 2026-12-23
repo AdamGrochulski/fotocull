@@ -5,7 +5,7 @@ export const en = {
   /** Kinds of event, each with its own starting categories. */
   templates: {
     label: "Kind of event",
-    hint: "Picking a kind adds its categories. Unused ones of another kind go; your own stay.",
+    hint: "Picking a kind adds its categories. Unused ones of another kind go away, your own stay.",
     names: { bigEvent: "Big event", smallEvent: "Small event", party: "Party", trip: "Trip" },
     about: {
       bigEvent: "A whole day, several talks",
@@ -54,8 +54,7 @@ export const en = {
   },
   keys: {
     categories: "Categories",
-    pick: "All categories",
-    resetAuto: "Talk by time",
+    resetAuto: "Back to the talk by time",
     event: "Event",
   },
   picker: {
@@ -76,7 +75,7 @@ export const en = {
   faces: {
     count: (n: number) => `${n} ${enPlural(n, "face", "faces")}`,
     countTitle:
-      "Faces turned to the camera, counted on the preview: about how many people are in the photo. It works for shots from the stage side; from the back of the room only the backs of heads show. B shows the boxes.",
+      "Faces turned to the camera: about how many people are in the photo. B shows the boxes.",
     suggest: (n: number) => `Group? ${n} faces`,
     suggestTitle: "Enough faces for a group photo. Nothing is set until you say yes.",
     accept: "Yes",
@@ -107,14 +106,14 @@ export const en = {
     zeroTitle: "Double-click for 0",
     before: "Before",
     beforeTitle: "The photo as it is, to compare (\\)",
-    hint: "Used when the category folders are exported; the originals stay as they are. JPG only: the RAW is copied untouched. A retouched version is used as it is.",
+    hint: "Used in the export only, on JPG files. The originals and retouched versions stay as they are.",
     chip: (name: string) => `Correction: ${name}`,
     chipOwn: "Correction: this photo",
     chipTitle: "Show the correction (D)",
     close: "Close",
     inExport: "correction",
     inExportRemove: "Remove this category's correction",
-    ownPhotos: (n: number) => `${n} ${enPlural(n, "photo has", "photos have")} a correction of its own.`,
+    ownPhotos: (n: number) => `${n} ${enPlural(n, "photo has a correction of its own", "photos have corrections of their own")}.`,
   },
   tabs: {
     categories: "Categories",
@@ -133,7 +132,6 @@ export const en = {
     peopleNone: "not counted yet",
     peopleCounting: (done: number, total: number) => `Counting faces on archived photos: ${done} of ${total}.`,
     categories: "Categories",
-    photos: (n: number) => `${n} ${enPlural(n, "photo", "photos")}`,
     columns: {
       name: "Category",
       kind: "Kind",
@@ -148,7 +146,7 @@ export const en = {
     copied: "Copied.",
     save: "Save CSV...",
     saved: (path: string) => `Saved: ${path}`,
-    onSource: "Nothing is saved on the source card, choose another place.",
+    onSource: "Nothing is saved on the card, choose another place.",
     fileName: (date?: string) => (date ? `event-${date}.csv` : "event.csv"),
   },
   clock: {
@@ -171,8 +169,7 @@ export const en = {
     key: "Camera clock",
   },
   clocks: {
-    hint: "For a camera with a wrong clock. T on a photo sets it from the real time.",
-    photos: (n: number) => `${n} ${enPlural(n, "photo", "photos")}`,
+    hint: "For a camera with a wrong clock. The T key on a photo corrects it from the real time.",
     placeholder: "+0:00",
     offsetTitle: "e.g. +1:00 or -0:30",
     none: "No photos with a time in the EXIF.",
@@ -218,7 +215,7 @@ export const en = {
 export const pl: Shape<typeof en> = {
   templates: {
     label: "Rodzaj wydarzenia",
-    hint: "Wybór dodaje kategorie rodzaju. Nieużywane z innego rodzaju znikają, własne zostają.",
+    hint: "Wybór dodaje pasujące kategorie. Nieużywane z innego rodzaju znikną, własne zostaną.",
     names: { bigEvent: "Duże wydarzenie", smallEvent: "Małe wydarzenie", party: "Impreza", trip: "Wyjazd" },
     about: {
       bigEvent: "Cały dzień, kilka prelekcji",
@@ -266,8 +263,7 @@ export const pl: Shape<typeof en> = {
   },
   keys: {
     categories: "Kategorie",
-    pick: "Wszystkie kategorie",
-    resetAuto: "Prelekcja wg czasu",
+    resetAuto: "Przywróć prelekcję wg czasu",
     event: "Wydarzenie",
   },
   picker: {
@@ -288,7 +284,7 @@ export const pl: Shape<typeof en> = {
   faces: {
     count: (n) => `${n} ${plPlural(n, "twarz", "twarze", "twarzy")}`,
     countTitle:
-      "Twarze zwrócone do aparatu, liczone na podglądzie: mniej więcej tyle osób jest na zdjęciu. Działa na ujęciach od strony sceny; z tyłu sali widać same głowy od tyłu. B pokazuje ramki.",
+      "Twarze zwrócone do aparatu, czyli mniej więcej tyle osób jest na zdjęciu. B pokazuje ramki.",
     suggest: (n) => `Grupowe? ${n} ${plPlural(n, "twarz", "twarze", "twarzy")}`,
     suggestTitle: "Dość twarzy na zdjęcie grupowe. Nic się nie zmieni, dopóki nie potwierdzisz.",
     accept: "Tak",
@@ -298,7 +294,7 @@ export const pl: Shape<typeof en> = {
     keyAccept: "Grupowe: tak",
     keyDismiss: "Grupowe: nie",
     keyBoxes: "Ramki twarzy",
-    filter: "Podpowiedzi: grupowe",
+    filter: "Podpowiedzi grupowych",
   },
   adjust: {
     key: "Korekta",
@@ -319,7 +315,7 @@ export const pl: Shape<typeof en> = {
     zeroTitle: "Dwuklik ustawia 0",
     before: "Przed",
     beforeTitle: "Zdjęcie bez korekty, do porównania (\\)",
-    hint: "Stosowana przy eksporcie folderów kategorii; oryginały zostają bez zmian. Tylko JPG: RAW jest kopiowany bez zmian. Wersja wyretuszowana idzie bez korekty.",
+    hint: "Tylko w eksporcie i tylko dla JPG. Oryginały i wersje po retuszu zostają bez zmian.",
     chip: (name) => `Korekta: ${name}`,
     chipOwn: "Korekta: to zdjęcie",
     chipTitle: "Pokaż korektę (D)",
@@ -345,7 +341,6 @@ export const pl: Shape<typeof en> = {
     peopleNone: "jeszcze nie policzono",
     peopleCounting: (done, total) => `Liczę twarze na zdjęciach z archiwum: ${done} z ${total}.`,
     categories: "Kategorie",
-    photos: (n) => `${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")}`,
     columns: {
       name: "Kategoria",
       kind: "Rodzaj",
@@ -360,7 +355,7 @@ export const pl: Shape<typeof en> = {
     copied: "Skopiowano.",
     save: "Zapisz CSV...",
     saved: (path) => `Zapisano: ${path}`,
-    onSource: "Na karcie źródłowej nic nie jest zapisywane, wybierz inne miejsce.",
+    onSource: "Na karcie nic nie jest zapisywane, wybierz inne miejsce.",
     fileName: (date) => (date ? `wydarzenie-${date}.csv` : "wydarzenie.csv"),
   },
   clock: {
@@ -383,15 +378,14 @@ export const pl: Shape<typeof en> = {
     key: "Zegar aparatu",
   },
   clocks: {
-    hint: "Dla aparatu ze złym zegarem. T na zdjęciu ustawia je z prawdziwej godziny.",
-    photos: (n) => `${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")}`,
+    hint: "Dla aparatu ze złą godziną. Klawisz T na zdjęciu poprawia ją według prawdziwej.",
     placeholder: "+0:00",
     offsetTitle: "np. +1:00 albo -0:30",
     none: "Brak zdjęć z czasem w EXIF.",
   },
   agenda: {
     date: "Dzień wydarzenia",
-    dateTitle: "Prelekcje łączone są ze zdjęciami z tego dnia",
+    dateTitle: "Prelekcje dotyczą zdjęć z tego dnia",
     text: "Agenda",
     placeholder: "Wklej program albo cały opis wydarzenia ze strony. Punkty programu muszą mieć godziny.",
     preview: "Rozpoznane",

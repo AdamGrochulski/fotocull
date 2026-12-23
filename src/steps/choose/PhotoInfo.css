@@ -3,9 +3,25 @@
   overflow: hidden;
   color: var(--fc-soft);
   font-size: var(--fc-type-small);
-  line-height: 20px;
+  line-height: 24px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.info__parts {
+  display: flex;
+  flex-wrap: wrap;
+  height: 24px;
+}
+.info__parts > * {
+  max-width: 100%;
+  margin-right: var(--fc-s3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+/* A comma in place of the gap. */
+.info__parts > :has(+ .is-joined) {
+  margin-right: 0;
 }
 .info__gap {
   display: inline-block;

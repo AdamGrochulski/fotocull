@@ -29,6 +29,8 @@ export function ShootReport({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const r = useMemo(() => shootReport(photos, getPreview, gapMs), [photos, version, gapMs]);
   if (r.measured < MIN_PHOTOS) return fallback;
+  // Red only for what a tip below explains: the two must not disagree.
+  const advised = new Set(r.tips.map((tip) => tip.code));
   const pct = (k: number) => Math.round((k / r.measured) * 100);
 
   return (
@@ -39,7 +41,7 @@ export function ShootReport({
         <Figure
           value={`${pct(r.slow)}%`}
           label={tr.slower}
-          warn={r.slow > r.measured * 0.25}
+          warn={advised.has("isoLimit") || advised.has("motionBlur") || advised.has("openLens")}
           note={r.slowest ? tr.slowest(shutterLabel(r.slowest)) : undefined}
         />
         <Figure
@@ -55,7 +57,7 @@ export function ShootReport({
         <Figure
           value={r.analysed ? String(r.overexposed) : "..."}
           label={tr.overexposed(r.overexposed)}
-          warn={r.analysed > 0 && r.overexposed > r.analysed * 0.1}
+          warn={advised.has("clipping")}
           note={r.analysed < photos.length ? tr.checked(r.analysed, photos.length) : tr.allChecked}
         />
       </div>
@@ -89,7 +91,7 @@ export function ShootReport({
           })}
         </ul>
       ) : (
-        <p className="report-ok">{tr.allGood}</p>
+        <p className="report-ok">{tr.noTips}</p>
       )}
     </div>
   );

@@ -7,6 +7,7 @@ import { digitOf, hintOnly, releaseFocus, SHIFT_DIGITS, type Binding } from "../
 import { DECIDE_KEYS } from "../../lib/keyStyle";
 import { useKeymap } from "../../shell/keymap";
 import { TopTools } from "../../shell/slots";
+import { UndoTool } from "../../shell/UndoTool";
 import { useAppState } from "../../state/appStore";
 import { useSettings } from "../../state/settings";
 import { usePhotoRatios } from "../../state/usePhotoRatios";
@@ -27,6 +28,7 @@ export function CompareView() {
   const { photos, compareSet, groupSuggested } = app;
   const t = useT();
   const tc = t.choose;
+  const ta = t.actions;
   const k = tc.keys;
   const { settings, updateView } = useSettings();
   const keys = DECIDE_KEYS[settings.keyStyle];
@@ -40,6 +42,8 @@ export function CompareView() {
   const cells = useRef<(CompareCellHandle | null)[]>([]);
   const cell = () => cells.current[active];
   const index = indices[active];
+  /** From the grid Enter leads back there too: no button of its own. */
+  const goesOn = app.compareFrom === "single";
 
   const pickFrame = (at: number) => {
     releaseFocus(); // Space must not press a button of the frame just left
@@ -49,8 +53,8 @@ export function CompareView() {
     setTools((all) => all.map((o, i) => (i === active ? { ...o, [tool]: !o[tool] } : o)));
 
   const keymap: Binding[] = [
-    { keys: keys.keep, run: () => cell()?.decide("accept"), hint: { label: tc.keep } },
-    { keys: keys.reject, run: () => cell()?.decide("reject"), hint: { label: tc.reject } },
+    { keys: keys.keep, run: () => cell()?.decide("accept"), hint: { label: ta.keep } },
+    { keys: keys.reject, run: () => cell()?.decide("reject"), hint: { label: ta.reject } },
     { keys: keys.next, run: () => pickFrame((active + 1) % n), repeat: true, hint: { label: k.nextFrame } },
     { keys: keys.previous, run: () => pickFrame((active + n - 1) % n), repeat: true, hint: { label: k.previousFrame } },
     {
@@ -58,20 +62,20 @@ export function CompareView() {
       run: (e) => pickFrame((digitOf(e) ?? 1) - 1),
       hint: { label: k.frame, keys: ["1", "2", "3", "4"].slice(0, n) },
     },
-    { keys: ["Enter"], run: app.finishCompare, hint: { label: t.common.done } },
-    { keys: ["Escape"], run: app.cancelCompare, hint: { label: tc.compare.back } },
-    { keys: ["U", "Backspace", "Mod+Z"], run: () => void app.undo("photos"), hint: { label: t.common.undo } },
-    { keys: ["0"], run: () => app.decideMany([index], null), hint: { label: k.clear } },
-    { keys: ["R"], run: () => cell()?.toggleRaw(), hint: { label: k.raw }, menu: {} },
-    { keys: ["N"], run: () => cell()?.rename(), hint: { label: k.rename }, menu: {} },
-    { keys: ["P"], run: () => toggle("peaking"), hint: { label: k.focus } },
+    { keys: ["Enter"], run: app.finishCompare, hint: goesOn ? { label: tc.compare.next } : undefined },
+    { keys: ["Escape"], run: app.cancelCompare, hint: { label: t.shell.close } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void app.undo("photos"), hint: { label: ta.undo } },
+    { keys: ["0"], run: () => app.decideMany([index], null), hint: { label: ta.clear } },
+    { keys: ["R"], run: () => cell()?.toggleRaw(), hint: { label: ta.raw }, menu: {} },
+    { keys: ["N"], run: () => cell()?.rename(), hint: { label: ta.name }, menu: {} },
+    { keys: ["P"], run: () => toggle("peaking"), hint: { label: ta.focus } },
     { keys: ["J"], run: () => toggle("clipping"), hint: { label: k.clipping }, menu: { checked: tools[active].clipping } },
-    { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: k.syncZoom }, menu: { checked: sync } },
+    { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: ta.syncZoom }, menu: { checked: sync } },
     { keys: ["F"], run: () => cell()?.viewer()?.fit(), hint: { label: k.fit } },
     { keys: ["+", "="], run: () => cell()?.viewer()?.zoomIn(), repeat: true, hint: { label: k.zoom, keys: ["+", "-"] } },
     { keys: ["-", "_"], run: () => cell()?.viewer()?.zoomOut(), repeat: true },
     { keys: [], run: () => cell()?.viewer()?.actual(), hint: { label: k.actual }, menu: {} },
-    { keys: ["K"], run: () => setPicker(true), hint: { label: k.categories }, menu: {} },
+    { keys: ["K"], run: () => setPicker(true), hint: { label: ta.category }, menu: {} },
     {
       keys: SHIFT_DIGITS,
       run: (e) => app.toggleLabelKey([index], digitOf(e) ?? 0),
@@ -108,21 +112,23 @@ export function CompareView() {
   return (
     <div className="compare" ref={measured} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
       <TopTools>
-        <Button size="s" icon="reset" onClick={() => app.undo("photos")} disabled={app.undoDepth.photos === 0} title={tc.tools.undoTitle}>
-          {t.common.undo}
-        </Button>
+        <UndoTool steps={app.undoDepth.photos} onUndo={() => app.undo("photos")} />
         <Button size="s" icon="compare" pressed={sync} onClick={() => updateView({ compareSync: !sync })} title={tc.compare.syncTitle}>
-          {tc.compare.sync}
+          {ta.syncZoom}
         </Button>
-        <Button size="s" icon="focus" pressed={tools[active].peaking} onClick={() => toggle("peaking")} title={tc.tools.focusTitle}>
-          {k.focus}
+        <Button size="s" icon="focus" pressed={tools[active].peaking} onClick={() => toggle("peaking")} title={ta.focusTitle}>
+          {ta.focus}
         </Button>
-        <Button size="s" icon="left" onClick={app.cancelCompare} title={tc.compare.backTitle}>
-          {tc.compare.back}
-        </Button>
-        <Button size="s" icon="check" variant="main" onClick={app.finishCompare} title={tc.compare.doneTitle}>
-          {t.common.done}
-        </Button>
+        <span className="top__exit">
+          {goesOn && (
+            <Button size="s" icon="right" keys="Enter" onClick={app.finishCompare} title={tc.compare.nextTitle}>
+              {tc.compare.next}
+            </Button>
+          )}
+          <Button size="s" icon="close" keys="Escape" outline onClick={app.cancelCompare} title={tc.compare.closeTitle}>
+            {t.shell.close}
+          </Button>
+        </span>
       </TopTools>
       {indices.map((i, at) => (
         <CompareCell

@@ -1,10 +1,11 @@
-import { StrictMode } from "react";
-import { cleanup, configure, render, screen } from "@testing-library/react";
+import { StrictMode, type ReactElement } from "react";
+import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, expect } from "vitest";
 import App from "../App";
 import { openShellDialog } from "../shell/dialogs";
 import { forgetPreviews } from "../lib/previews";
+import { SettingsProvider } from "../state/settings";
 import { closeEventDialog } from "../state/eventDialog";
 import { mockBackend, unknownCommands, type BackendOptions } from "./backend";
 
@@ -58,6 +59,13 @@ afterEach(() => {
   // next test replaces it.
   expect(unknownCommands(), "commands without a mock").toEqual([]);
 });
+
+/** One part of the app alone, with the settings, which hold the language. */
+export async function show(ui: ReactElement) {
+  const view = render(<SettingsProvider>{ui}</SettingsProvider>);
+  await waitFor(() => expect(view.container.firstChild).toBeTruthy());
+  return view;
+}
 
 /** The app on its first step, both folders remembered and no card connected. */
 export async function openApp(options?: BackendOptions) {

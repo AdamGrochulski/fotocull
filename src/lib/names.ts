@@ -1,3 +1,13 @@
+/** How many names used before are offered. */
+const MAX_SHOWN = 6;
+
+/** Names used before that begin like the one being typed. */
+export function matching(typed: string, names: readonly string[]): string[] {
+  const q = typed.trim().toLowerCase();
+  if (!q) return [];
+  return names.filter((n) => n.toLowerCase().startsWith(q) && n.toLowerCase() !== q).slice(0, MAX_SHOWN);
+}
+
 /** Longest base name kept, leaving room for a `_N` suffix and the extension. */
 const MAX_CHARS = 100;
 

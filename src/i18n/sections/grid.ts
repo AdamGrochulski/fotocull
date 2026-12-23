@@ -2,7 +2,6 @@ import { enPlural, plPlural, type Shape } from "../plural";
 
 /** Grid and job progress. */
 export const en = {
-  undoTitle: "Undo the last decision (U or Ctrl+Z)",
   /** The row on top: what is shown and how. */
   show: {
     label: "Show",
@@ -27,12 +26,9 @@ export const en = {
     block: (min: number) => (min === 0 ? "No blocks" : `Blocks: ${min < 60 ? `${min} min` : `${min / 60} h`}`),
   },
   section: {
-    photos: (n: number) => `${n} ${enPlural(n, "photo", "photos")}`,
-    noTime: "No time taken",
-    select: "Select",
+    noTime: "No time recorded",
     selectTitle: "Select all photos under this heading",
-    category: "Category",
-    categoryTitle: "Pick a category for all photos under this heading",
+    categoryTitle: "Set a category for all photos under this heading",
   },
   empty: {
     filter: "No photos match this filter.",
@@ -43,25 +39,14 @@ export const en = {
     none: "No photos.",
   },
   photos: "Photos",
-  undo: "Undo",
-  grid: "Grid",
   gridTitle: "Back to one photo (G)",
-  /** Names of the grid's keys, in the menu and the list of shortcuts. */
+  /** Names of the grid's own keys; the rest are in `actions`. */
   keys: {
-    keep: "Keep",
-    reject: "Reject",
-    restore: "Restore",
-    clear: "Clear decision",
-    raw: "RAW",
-    addRaw: "Add RAW",
-    name: "Name",
-    category: "Category",
-    compare: "Compare",
     burst: "Open or close burst",
     open: "Open photo",
     selectAll: "Select all",
-    clickSelect: "Select more, with a click",
-    selectMove: "Select while moving",
+    clickSelect: "Select more with a click",
+    selectMove: "Select with the arrows",
     move: "Move between photos",
     unselect: "Clear selection, then back to one photo",
     copyNow: (n: number) => (n > 0 ? `Copy ${n} now` : "Copy now"),
@@ -99,13 +84,11 @@ export const en = {
   naming: {
     label: (n: number) => (n === 1 ? "New name" : `Name for ${n} photos`),
     placeholder: "Empty: original name",
-    unusable: "This can't be a file name",
     original: "Original names stay",
     apply: "Save",
-    suggestions: "Names used before",
   },
   job: {
-    stopping: "Stopping…",
+    stopping: "Stopping...",
     /** Time left, rounded the way people say it. */
     eta: {
       fewSeconds: "a few seconds left",
@@ -120,7 +103,6 @@ export const en = {
 const plNum = (n: number) => String(n).replace(".", ",");
 
 export const pl: Shape<typeof en> = {
-  undoTitle: "Cofnij ostatnią decyzję (U lub Ctrl+Z)",
   show: {
     label: "Pokaż",
     names: {
@@ -138,17 +120,14 @@ export const pl: Shape<typeof en> = {
     },
     bursts: "Serie",
     burstsTitle: (gapSec) => `Grupuj klatki zrobione w odstępie do ${plNum(gapSec)} s na jednym kafelku (S otwiera serię)`,
-    blocksTitle: "Dzieli zdjęcia według prelekcji albo tam, gdzie przez tyle czasu nie było zdjęć",
+    blocksTitle: "Podziel według prelekcji albo tam, gdzie przez tyle czasu nie było zdjęć",
     byLecture: "Prelekcje",
     block: (min) => (min === 0 ? "Bez bloków" : `Bloki: ${min < 60 ? `${min} min` : `${min / 60} h`}`),
   },
   section: {
-    photos: (n) => `${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")}`,
-    noTime: "Bez godziny zrobienia",
-    select: "Zaznacz",
+    noTime: "Bez godziny",
     selectTitle: "Zaznacz wszystkie zdjęcia pod tym nagłówkiem",
-    category: "Kategoria",
-    categoryTitle: "Wybierz kategorię dla wszystkich zdjęć pod tym nagłówkiem",
+    categoryTitle: "Nadaj kategorię wszystkim zdjęciom pod tym nagłówkiem",
   },
   empty: {
     filter: "Żadne zdjęcie nie pasuje do tego filtra.",
@@ -157,24 +136,13 @@ export const pl: Shape<typeof en> = {
     none: "Brak zdjęć.",
   },
   photos: "Zdjęcia",
-  undo: "Cofnij",
-  grid: "Siatka",
   gridTitle: "Wróć do jednego zdjęcia (G)",
   keys: {
-    keep: "Zostaw",
-    reject: "Odrzuć",
-    restore: "Przywróć",
-    clear: "Usuń decyzję",
-    raw: "RAW",
-    addRaw: "Dodaj RAW",
-    name: "Nazwa",
-    category: "Kategoria",
-    compare: "Porównaj",
     burst: "Otwórz lub zwiń serię",
     open: "Otwórz zdjęcie",
-    selectAll: "Zaznacz wszystko",
-    clickSelect: "Zaznacz więcej, z kliknięciem",
-    selectMove: "Zaznaczaj przy przechodzeniu",
+    selectAll: "Zaznacz wszystkie",
+    clickSelect: "Zaznacz więcej kliknięciem",
+    selectMove: "Zaznacz strzałkami",
     move: "Przechodź między zdjęciami",
     unselect: "Usuń zaznaczenie, potem wróć do jednego zdjęcia",
     copyNow: (n) => (n > 0 ? `Skopiuj teraz (${n})` : "Skopiuj teraz"),
@@ -205,19 +173,17 @@ export const pl: Shape<typeof en> = {
     rename: "Zmień nazwę (N)",
     rawTitle: "Kopiuj też pliki RAW (R)",
     compareMax: (n) => `Porównać można najwyżej ${n} zdjęcia`,
-    groupYes: (n) => `Grupa: tak (${n})`,
-    groupNo: "Grupa: nie",
+    groupYes: (n) => `Grupowe: tak (${n})`,
+    groupNo: "Grupowe: nie",
   },
   naming: {
-    label: (n) => (n === 1 ? "Nowa nazwa" : `Nazwa dla ${n} ${plPlural(n, "zdjęcia", "zdjęć", "zdjęć")}`),
+    label: (n) => (n === 1 ? "Nowa nazwa" : `Nazwa dla ${n} zdjęć`),
     placeholder: "Puste: oryginalna nazwa",
-    unusable: "To nie może być nazwa pliku",
     original: "Zostaną oryginalne nazwy",
     apply: "Zapisz",
-    suggestions: "Nazwy użyte wcześniej",
   },
   job: {
-    stopping: "Zatrzymywanie…",
+    stopping: "Zatrzymuję...",
     eta: {
       fewSeconds: "zostało kilka sekund",
       seconds: (s) => `zostało ok. ${s} s`,

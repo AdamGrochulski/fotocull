@@ -7,22 +7,12 @@ import { useSettings } from "../../state/settings";
 import { usePhotoRatios } from "../../state/usePhotoRatios";
 import { useLang, useT } from "../../i18n";
 import { Button } from "../../ui/Button";
-import { PhotoRows, type PhotoRowsHandle, type PhotoSection, type RowMove } from "../../ui/PhotoRows";
+import { PhotoRows, ROW_KEYS, type PhotoRowsHandle, type PhotoSection } from "../../ui/PhotoRows";
 import { groupKept, keptIndices } from "./kept";
 import { KeptTile, type KeptItem } from "./KeptTile";
 import type { Failed } from "./useCopyView";
 import "./KeptPhotos.css";
 
-const MOVES: Record<string, RowMove> = {
-  ArrowLeft: "left",
-  ArrowRight: "right",
-  ArrowUp: "up",
-  ArrowDown: "down",
-  PageUp: "pageUp",
-  PageDown: "pageDown",
-  Home: "first",
-  End: "last",
-};
 const CLIP_RATIO = 16 / 9;
 const keyOf = (item: KeptItem) => `${item.media}-${item.index}`;
 
@@ -62,7 +52,7 @@ export function KeptPhotos({ failed }: { failed: ReadonlyMap<string, Failed> }) 
       if (!e.repeat) open(items[pos]);
       return;
     }
-    const dir = MOVES[e.key];
+    const dir = ROW_KEYS[e.key];
     if (!dir || !rows.current) return;
     e.preventDefault();
     const to = rows.current.move(pos, dir);
@@ -139,7 +129,7 @@ function useSections(): PhotoSection<KeptItem>[] {
   const { photos, decisions, videos, videoDecisions, earlier, copyState, photoLabels, categoryList, event } =
     useAppState();
   const gapMin = useSettings().settings.view.gridBlocks;
-  const t = useT().done;
+  const { done: t, common } = useT();
   const lang = useLang();
   // A copy only locks what is kept: it changes nothing here.
   const kept = useMemo(
@@ -156,7 +146,7 @@ function useSections(): PhotoSection<KeptItem>[] {
         g.category || g.block || groups.length > 1 ? (
           <Head
             title={g.category?.name ?? (g.block && blockLabel(g.block, lang)) ?? t.other}
-            count={t.photos(g.photos.length)}
+            count={common.photos(g.photos.length)}
           />
         ) : undefined,
       items: g.photos.map((index) => ({ media: "photos", index })),
@@ -164,12 +154,12 @@ function useSections(): PhotoSection<KeptItem>[] {
     if (kept.clips.length > 0) {
       out.push({
         key: "clips",
-        head: <Head title={t.clips} count={t.videos(kept.clips.length)} />,
+        head: <Head title={t.clips} count={common.videos(kept.clips.length)} />,
         items: kept.clips.map((index) => ({ media: "videos", index })),
       });
     }
     return out;
-  }, [kept, photoLabels, categoryList, times, gapMin, t, lang]);
+  }, [kept, photoLabels, categoryList, times, gapMin, t, common, lang]);
 }
 
 function Head({ title, count }: { title: string; count: string }) {

@@ -13,7 +13,7 @@ import { EventKind } from "./EventKind";
 /** The kind of event and its categories: names, order, new ones. */
 export function Categories() {
   const { categoryList, photoLabels, photos, labels, updateEvent, deleteCategory } = useAppState();
-  const t = useT().event;
+  const { event: t, common } = useT();
   const td = t.dialog;
   const [adding, setAdding] = useState("");
   const list = useRef<HTMLOListElement>(null);
@@ -90,7 +90,7 @@ export function Categories() {
                 />
                 <span className="ev-cat__kind">{kindOf(c, t.kinds)}</span>
                 <span className="ev-cat__count" title={td.counts(n.auto, n.manual)}>
-                  {t.report.photos(n.auto + n.manual)}
+                  {common.photos(n.auto + n.manual)}
                 </span>
                 <span className="ev-cat__tools">
                   <IconButton icon="up" label={td.moveUp} disabled={k === 0} onClick={() => move(k, -1)} />

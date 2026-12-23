@@ -5,7 +5,7 @@ import { digitOf, hintOnly, releaseFocus, SHIFT_DIGITS, tabMovesOn, type Binding
 /** What the keys of the single view do, and what is on now. */
 export interface PhotoActions {
   keys: DecideKeys;
-  /** Choosing frames to compare: the decision keys rest. */
+  /** Choosing photos to compare: the decision keys rest, but for Space. */
   picking: boolean;
   solo: boolean;
   hasJpg: boolean;
@@ -25,6 +25,8 @@ export interface PhotoActions {
   raw: () => void;
   rename: () => void;
   pick: () => void;
+  /** Add this photo to those to compare, or take it out. */
+  togglePick: () => void;
   openCompare: () => void;
   cancelPick: () => void;
   setSolo: (on: boolean) => void;
@@ -52,11 +54,16 @@ export interface PhotoActions {
 export function photoKeys(a: PhotoActions, t: (typeof dicts)["en"]): Binding[] {
   const k = t.choose.keys;
   const te = t.event;
+  const ta = t.actions;
   /** Not while frames are picked. */
   const deciding = (run: () => void) => () => (a.picking ? false : run());
   return [
-    { keys: a.keys.keep, run: deciding(a.keep), hint: { label: t.choose.keep } },
-    { keys: a.keys.reject, run: deciding(a.reject), hint: { label: t.choose.reject } },
+    {
+      keys: a.keys.keep,
+      run: (e) => (!a.picking ? a.keep() : e.key === " " ? a.togglePick() : false),
+      hint: { label: ta.keep },
+    },
+    { keys: a.keys.reject, run: deciding(a.reject), hint: { label: ta.reject } },
     { keys: a.keys.next, run: a.next, repeat: true, hint: { label: k.next } },
     { keys: a.keys.previous, run: a.previous, repeat: true, hint: { label: k.previous } },
     {
@@ -64,13 +71,13 @@ export function photoKeys(a: PhotoActions, t: (typeof dicts)["en"]): Binding[] {
       run: () => (a.picking ? a.openCompare() : a.inBurst ? a.keepOnly() : false),
       hint: { label: k.keepOnly },
     },
-    { keys: ["U", "Backspace", "Mod+Z"], run: a.undo, hint: { label: t.common.undo } },
-    { keys: ["0"], run: deciding(a.clear), hint: { label: k.clear } },
-    { keys: ["R"], run: a.raw, hint: { label: k.raw } },
-    { keys: ["N"], run: a.rename, hint: { label: k.rename } },
-    { keys: ["G"], run: () => (a.picking ? false : a.grid()), hint: { label: k.grid } },
-    { keys: ["P"], run: a.peaking, hint: { label: k.focus } },
-    { keys: ["C"], run: () => (a.picking ? a.openCompare() : a.pick()), hint: { label: k.compare }, menu: { icon: "compare" } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: a.undo, hint: { label: ta.undo } },
+    { keys: ["0"], run: deciding(a.clear), hint: { label: ta.clear } },
+    { keys: ["R"], run: a.raw, hint: { label: ta.raw } },
+    { keys: ["N"], run: a.rename, hint: { label: ta.name } },
+    { keys: ["G"], run: () => (a.picking ? false : a.grid()), hint: { label: ta.grid } },
+    { keys: ["P"], run: a.peaking, hint: { label: ta.focus } },
+    { keys: ["C"], run: () => (a.picking ? a.openCompare() : a.pick()), hint: { label: ta.compare }, menu: { icon: "compare" } },
     { keys: ["H"], run: a.histogram, hint: { label: k.histogram }, menu: { checked: a.on.histogram, disabled: !a.hasJpg } },
     { keys: ["J"], run: a.clipping, hint: { label: k.clipping }, menu: { checked: a.on.clipping, disabled: !a.hasJpg } },
     { keys: ["1"], run: a.actual, hint: { label: k.actual }, menu: { disabled: !a.hasJpg } },
@@ -85,7 +92,7 @@ export function photoKeys(a: PhotoActions, t: (typeof dicts)["en"]): Binding[] {
       menu: { checked: a.on.correction, disabled: !a.hasJpg },
     },
     { keys: ["\\"], run: a.before, hint: { label: te.adjust.keyBefore } },
-    { keys: ["K"], run: a.categories, hint: { label: k.categories }, menu: {} },
+    { keys: ["K"], run: a.categories, hint: { label: ta.category }, menu: {} },
     {
       keys: SHIFT_DIGITS,
       run: (e) => a.category(digitOf(e) ?? 0),

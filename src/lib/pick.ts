@@ -7,6 +7,14 @@ export function framesAround(frames: readonly number[], current: number, max: nu
   return frames.slice(from, from + max);
 }
 
+/** What comparing starts with outside a burst: the current photo and the next
+ * of the `count` that `shown` lets through; at the end, the one before. */
+export function withNext(current: number, count: number, shown: (i: number) => boolean): number[] {
+  for (let i = current + 1; i < count; i++) if (shown(i)) return [current, i];
+  for (let i = current - 1; i >= 0; i--) if (shown(i)) return [i, current];
+  return [current];
+}
+
 /** The photos to choose from for comparing: the burst and a few on each side
  * of the current one, those that `shown` lets through. */
 export function pickable(

@@ -68,7 +68,7 @@ export function Result({ step, onChange }: { step: CardStepState; onChange: (rol
 
       <div className="card-actions">
         {main && (
-          <Button variant="main" size="l" onClick={main.run}>
+          <Button variant="main" size="l" keys="Enter" onClick={main.run}>
             {main.label}
           </Button>
         )}
