@@ -15,14 +15,17 @@ export async function findUpdate(): Promise<Update | null> {
   }
 }
 
-/** Download and install `update`, reporting progress 0..1, then restart. */
+/** Download and install `update`, reporting progress 0..1, then restart.
+ * `mayRestart` is asked once it is downloaded, since a review can go on until
+ * then; false when it said no. */
 export async function installUpdate(
   update: Update,
   onProgress: (fraction: number | null) => void,
-): Promise<void> {
+  mayRestart: () => Promise<boolean>,
+): Promise<boolean> {
   let total = 0;
   let received = 0;
-  await update.downloadAndInstall((event) => {
+  await update.download((event) => {
     if (event.event === "Started") {
       total = event.data.contentLength ?? 0;
       onProgress(total ? 0 : null);
@@ -31,6 +34,9 @@ export async function installUpdate(
       onProgress(total ? Math.min(1, received / total) : null);
     }
   });
+  if (!(await mayRestart())) return false;
+  await update.install();
   // Windows installs by running the installer, which closes the app itself.
   await relaunch();
+  return true;
 }

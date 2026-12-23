@@ -13,13 +13,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tauri::{AppHandle, Manager};
 
 use crate::manifest::{shard_files, write_atomic};
-use crate::shard::{load_own, now_ms, read_json};
+use crate::roots::Roots;
+use crate::shard::{load_own, locked, now_ms, read_json, PerDest};
 
 /// A value and when it was written (ms since 1970); no value is a tombstone.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -136,7 +137,8 @@ fn seen_key(section: &str, key: &str) -> String {
 }
 
 /// This computer's file of one destination, kept in memory between saves.
-struct Open {
+#[derive(Clone)]
+pub struct Open {
     dest_dir: String,
     machine: String,
     shard: Shard,
@@ -218,47 +220,60 @@ impl Open {
     }
 }
 
-/// Tauri managed state: the open destination's event file.
-#[derive(Default)]
-pub struct Events(Mutex<Option<Open>>);
-
-impl Events {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Open>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
+/// Tauri managed state: the open destinations.
+pub type Events = PerDest<Open>;
 
 fn open_in(state: &Events, dest_dir: &str, machine: &str) -> EventView {
+    let slot = state.slot(dest_dir);
+    let mut guard = locked(&slot);
     let mut open = Open::load(dest_dir, machine);
     let view = open.view();
-    *state.lock() = Some(open);
+    *guard = Some(open);
     view
 }
 
 fn put_in(state: &Events, dest_dir: &str, machine: &str, delta: EventDelta, ts: u64) -> Result<(), String> {
-    let mut guard = state.lock();
-    if guard.as_ref().is_none_or(|o| o.dest_dir != dest_dir) {
-        *guard = Some(Open::load(dest_dir, machine));
-    }
-    let open = guard.as_mut().expect("loaded above");
-    open.apply(delta, ts);
-    open.save()
+    let slot = state.slot(dest_dir);
+    let mut guard = locked(&slot);
+    let mut next = match &*guard {
+        Some(open) => open.clone(),
+        None => Open::load(dest_dir, machine),
+    };
+    next.apply(delta, ts);
+    next.save()?;
+    // Only what was written: a change that failed can be undone before the next
+    // save, and must not go along with it.
+    *guard = Some(next);
+    Ok(())
 }
 
 /// Open the destination's event: every computer's values merged.
 #[tauri::command]
-pub async fn event_open(state: tauri::State<'_, Events>, dest_dir: String) -> Result<EventView, String> {
-    Ok(open_in(&state, &dest_dir, crate::machine::id()))
+pub async fn event_open(
+    app: AppHandle,
+    dest_dir: String,
+) -> Result<EventView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Roots>().check_dest(&dest_dir)?;
+        Ok(open_in(&app.state::<Events>(), &dest_dir, crate::machine::id()))
+    })
+    .await
+    .map_err(|e| format!("Event read aborted: {e}"))?
 }
 
 /// Save changes made since the last save to this computer's file.
 #[tauri::command]
 pub async fn event_put(
-    state: tauri::State<'_, Events>,
+    app: AppHandle,
     dest_dir: String,
     delta: EventDelta,
 ) -> Result<(), String> {
-    put_in(&state, &dest_dir, crate::machine::id(), delta, now_ms())
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Roots>().check_dest(&dest_dir)?;
+        put_in(&app.state::<Events>(), &dest_dir, crate::machine::id(), delta, now_ms())
+    })
+    .await
+    .map_err(|e| format!("Event save aborted: {e}"))?
 }
 
 #[cfg(test)]
@@ -394,6 +409,24 @@ mod tests {
         assert!(own.with_extension("json.bad").exists());
         put_in(&a, &dest, "a", label("p1", "group", Some(true)), 10).unwrap();
         assert!(read_json::<Value>(&own).is_ok());
+        std::fs::remove_dir_all(dest).unwrap();
+    }
+
+    #[test]
+    fn a_change_that_failed_is_not_saved_later() {
+        let dest = scratch("failed");
+        let a = Events::default();
+        put_in(&a, &dest, "a", label("y", "group", Some(true)), 100).unwrap();
+        // A file where `.fotocull/` goes: nothing can be written.
+        let meta = PathBuf::from(&dest).join(crate::manifest::META_DIR);
+        std::fs::rename(&meta, meta.with_extension("away")).unwrap();
+        std::fs::write(&meta, "").unwrap();
+        assert!(put_in(&a, &dest, "a", label("x", "group", Some(true)), 200).is_err());
+        std::fs::remove_file(&meta).unwrap();
+        std::fs::rename(meta.with_extension("away"), &meta).unwrap();
+        put_in(&a, &dest, "a", label("z", "group", Some(true)), 300).unwrap();
+        let labels = open_in(&Events::default(), &dest, "a").labels;
+        assert!(labels.contains_key("y") && labels.contains_key("z") && !labels.contains_key("x"));
         std::fs::remove_dir_all(dest).unwrap();
     }
 }

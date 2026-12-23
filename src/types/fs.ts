@@ -3,7 +3,11 @@ export interface DirStatus {
   exists: boolean;
   isDir: boolean;
   readable: boolean;
-  writable: boolean;
+  /** Null when not tested: the source, or a destination without a source yet. */
+  writable: boolean | null;
+  /** The destination can't be used with the source: it is on the card, or the
+   * source is where the app writes in it. */
+  overlaps: boolean;
 }
 
 /** Role of the folder being picked. */
