@@ -14,6 +14,7 @@ mod machine;
 mod manifest;
 mod names;
 mod preview;
+mod rename_new;
 mod retouch;
 mod roots;
 mod scan;
@@ -21,7 +22,26 @@ mod session;
 mod shard;
 mod web;
 
-use tauri::Manager;
+use tauri::menu::{Menu, MenuItem, MenuItemKind};
+use tauri::{AppHandle, Manager, Wry};
+
+const QUIT_ID: &str = "quit";
+
+/// macOS: Tauri's default menu, but with a Quit (Cmd+Q) that closes the window.
+/// The system's own quits at once, without asking about a running copy or
+/// unsaved decisions.
+fn mac_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let menu = Menu::default(app)?;
+    if let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() {
+        // Quit is the last item of the app's own menu.
+        if let Some(MenuItemKind::Predefined(quit)) = app_menu.items()?.pop() {
+            app_menu.remove(&quit)?;
+            let label = format!("Quit {}", app.package_info().name);
+            app_menu.append(&MenuItem::with_id(app, QUIT_ID, label, true, Some("Cmd+Q"))?)?;
+        }
+    }
+    Ok(menu)
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -31,7 +51,18 @@ pub fn run() {
     // app runs. Anchor to a neutral temp dir up front.
     let _ = std::env::set_current_dir(std::env::temp_dir());
 
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    if cfg!(target_os = "macos") {
+        builder = builder.menu(mac_menu).on_menu_event(|app, event| {
+            if event.id() == QUIT_ID {
+                match app.get_webview_window("main") {
+                    Some(window) => drop(window.close()),
+                    None => app.exit(0),
+                }
+            }
+        });
+    }
+    builder
         // Two copies of the app on one computer would write the same session
         // and manifest files; a second launch just brings the first forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {

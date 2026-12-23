@@ -28,12 +28,13 @@ use crate::exif::{parse_meta, MediaMeta};
 use crate::jobs::{CancelToken, Jobs, Throttle, PROGRESS_EVERY};
 use crate::manifest::{hash_file, load_manifest, shard_files, target_stem, target_tail, write_atomic};
 use crate::names::sanitize_name;
+use crate::rename_new::rename_new;
 use crate::retouch;
 use crate::roots::Roots;
 use crate::shard::{load_own, own_path, read_json};
 use crate::web;
 
-const EXPORT_DIR: &str = "export";
+pub const EXPORT_DIR: &str = "export";
 /// Every exported file is a JPEG under this extension.
 const EXT: &str = "jpg";
 const REGISTRY_VERSION: u32 = 2;
@@ -250,7 +251,9 @@ fn archive_photos(dest_dir: &str, known: &HashSet<String>) -> Result<Vec<Archive
 /// doesn't list (the scan has theirs). Reads only the destination.
 #[tauri::command]
 pub async fn archive_meta(app: AppHandle, dest_dir: String, known: Vec<String>) -> Result<Vec<ArchivePhoto>, String> {
-    app.state::<Roots>().set_dest(&dest_dir);
+    let roots = app.state::<Roots>();
+    roots.check_dest(&dest_dir)?;
+    roots.set_dest(&dest_dir);
     tauri::async_runtime::spawn_blocking(move || archive_photos(&dest_dir, &known.into_iter().collect()))
         .await
         .map_err(|e| format!("Archive read aborted: {e}"))?
@@ -267,7 +270,9 @@ pub async fn export_categories(
     variants: Variants,
     dry_run: bool,
 ) -> Result<ExportReport, String> {
-    app.state::<Roots>().set_dest(&dest_dir);
+    let roots = app.state::<Roots>();
+    roots.check_dest(&dest_dir)?;
+    roots.set_dest(&dest_dir);
     let token = app.state::<Jobs>().start(&job_id);
     let handle = app.clone();
     let id = job_id.clone();
@@ -615,16 +620,14 @@ fn rename_all(
         let before = pending.len();
         pending.retain(|(from, to)| {
             let dst = dest.join(to);
-            if dst.exists() {
-                return true;
-            }
-            match std::fs::rename(dest.join(from), &dst) {
+            match rename_new(&dest.join(from), &dst) {
                 Ok(()) => {
                     if let Some(w) = own.files.remove(from) {
                         own.files.insert(to.clone(), w);
                     }
                     done += 1;
                 }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return true,
                 Err(e) => errors.push(format!("cannot rename {from}: {e}")),
             }
             false
@@ -1007,6 +1010,21 @@ mod tests {
         assert_eq!(d.read("export/G/full/G_004.jpg"), photos[2]);
         assert_eq!(d.read("export/G/web/G_004.jpg"), web_c, "moved, not made again");
         assert_eq!(d.names("export/G/web"), ["G_001.jpg", "G_002.jpg", "G_003.jpg", "G_004.jpg"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_replaces_nothing_the_exists_check_misses() {
+        let d = Dest::new("rename-new");
+        std::fs::write(d.dir.join("a.jpg"), b"ours").unwrap();
+        // A broken link: `exists()` says no, a plain rename replaces it.
+        std::os::unix::fs::symlink("gone", d.dir.join("b.jpg")).unwrap();
+        let mut errors = Vec::new();
+        let renames = vec![("a.jpg".to_string(), "b.jpg".to_string())];
+        assert_eq!(rename_all(&d.dir, "test", renames, &mut Registry::default(), &mut errors), 0);
+        assert_eq!(errors, ["cannot rename a.jpg: b.jpg exists"]);
+        assert_eq!(std::fs::read(d.dir.join("a.jpg")).unwrap(), b"ours");
+        assert!(d.dir.join("b.jpg").symlink_metadata().unwrap().is_symlink());
     }
 
     #[test]

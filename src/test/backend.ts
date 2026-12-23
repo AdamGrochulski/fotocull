@@ -85,9 +85,9 @@ export function mockBackend(options: BackendOptions = {}): Backend {
     "plugin:store|set": ({ key, value }) => void (stored[key as string] = value),
     "plugin:updater|check": () => null,
     "plugin:dialog|message": ({ buttons }) => pressedButton(buttons, confirms),
-    // Writing is only tried when asked for.
-    check_dir: ({ probeWrite }) =>
-      ({ exists: true, isDir: true, readable: true, writable: probeWrite === true }) satisfies DirStatus,
+    // Writing is only tested in a destination checked against its source.
+    check_dir: ({ source }) =>
+      ({ exists: true, isDir: true, readable: true, writable: source ? true : null, overlaps: false }) satisfies DirStatus,
     scan_source: () =>
       ({
         photos: names.map((n) => ({
@@ -101,6 +101,7 @@ export function mockBackend(options: BackendOptions = {}): Backend {
           path: `/card/${n}.MP4`,
           sourceDir: "/card",
         })),
+        unreadable: [],
       }) satisfies ScanResult,
     index_media: ({ paths, kind }) =>
       (paths as string[]).map((path, i) => ({

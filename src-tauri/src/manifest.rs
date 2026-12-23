@@ -55,8 +55,15 @@ pub struct Manifest {
 
 const VERSION: u32 = 2;
 
+/// The app's own records in a destination.
+pub const META_DIR: &str = ".fotocull";
+
+/// Where copies go in a destination (`unique/` has its own `jpg`, `raw` and
+/// `video`).
+pub const COPY_DIRS: [&str; 4] = ["jpg", "raw", "video", "unique"];
+
 fn meta_dir(dest_dir: &str) -> PathBuf {
-    Path::new(dest_dir).join(".fotocull")
+    Path::new(dest_dir).join(META_DIR)
 }
 
 fn own_path(dest_dir: &str, machine: &str) -> PathBuf {
@@ -264,6 +271,11 @@ impl Book {
 
 /// SHA-256 of a file's contents (hex). Reads in a stream, so large files are fine.
 pub fn hash_file(path: &str) -> Result<String, String> {
+    hash_file_with(path, &mut |_| Ok(()))
+}
+
+/// `hash_file` that reports each chunk's size; an error (cancel) stops it.
+pub fn hash_file_with(path: &str, on_chunk: &mut dyn FnMut(u64) -> Result<(), String>) -> Result<String, String> {
     let mut file =
         std::fs::File::open(path).map_err(|e| format!("Cannot open {path}: {e}"))?;
     let mut hasher = Sha256::new();
@@ -276,6 +288,7 @@ pub fn hash_file(path: &str) -> Result<String, String> {
             break;
         }
         hasher.update(&buf[..n]);
+        on_chunk(n as u64)?;
     }
     Ok(format!("{:x}", hasher.finalize()))
 }
