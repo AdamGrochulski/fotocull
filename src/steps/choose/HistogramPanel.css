@@ -1,0 +1,18 @@
+.histogram {
+  flex: none;
+  padding-bottom: var(--fc-s1);
+}
+.histogram canvas {
+  display: block;
+  background: var(--fc-well);
+}
+.histogram div {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-key);
+}
+.histogram .is-warn {
+  color: var(--fc-reject);
+}

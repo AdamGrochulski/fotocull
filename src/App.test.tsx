@@ -8,12 +8,12 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const step = (name: RegExp) => within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name });
 const inGrid = () => document.querySelector(".grid-view") !== null;
 const openDialog = () => document.querySelector<HTMLDialogElement>("dialog[open]");
-const activeFrame = () => document.querySelector(".compare-cell.is-active .compare-cell__key")?.textContent;
+const activeFrame = () => document.querySelector(".compared.is-active .compared__number")?.textContent;
 
 /** From the single view, compare the first two photos. */
 async function enterCompare(user: UserEvent) {
   await user.keyboard("c");
-  await user.click(screen.getByRole("listitem", { name: /DSC00002/ }));
+  await user.click(screen.getByRole("button", { name: /^Frame 2, DSC00002/ }));
   await user.keyboard("c");
   expect(activeFrame()).toBe("1");
 }
@@ -39,7 +39,7 @@ describe("a review from start to copy", () => {
     await user.keyboard("u");
     expect(shownPhoto()).toBe("DSC00002");
     await user.click(button("Reject"));
-    await user.click(button(/^Accept/));
+    await user.click(button("Keep"));
     expect(screen.getByRole("heading", { name: "Review complete" })).toBeTruthy();
 
     await user.keyboard("{Enter}");
@@ -107,7 +107,7 @@ describe("keys on a focused control", () => {
   it("a button pressed from the keyboard keeps the focus", async () => {
     const { user } = await openReview();
     // The mouse was used before: only the last input counts.
-    await user.click(document.querySelector<HTMLElement>(".review-name")!);
+    await user.click(document.querySelector<HTMLElement>(".bar__nav span")!);
     const here = step(/^Choose/);
     focus(here);
     await user.keyboard(" ");
@@ -115,40 +115,32 @@ describe("keys on a focused control", () => {
     expect(shownPhoto()).toBe("DSC00001");
   });
 
-  it("Space on the ARW checkbox toggles it, again and again", async () => {
+  it("Space on the RAW switch toggles it, again and again", async () => {
     const { user } = await openReview();
-    const arw = screen.getByRole<HTMLInputElement>("checkbox", { name: "+ ARW" });
-    focus(arw);
+    const raw = screen.getByRole("switch", { name: "RAW" });
+    focus(raw);
     await user.keyboard(" ");
-    expect(arw.checked).toBe(true);
+    expect(raw.getAttribute("aria-checked")).toBe("true");
     await user.keyboard(" ");
-    expect(arw.checked).toBe(false);
+    expect(raw.getAttribute("aria-checked")).toBe("false");
     expect(shownPhoto()).toBe("DSC00001");
   });
 
-  it("Space accepts after a mouse click on the ARW label", async () => {
+  it("Space accepts after a mouse click on the RAW label", async () => {
     const { user } = await openReview();
-    await user.click(screen.getByText("+ ARW"));
-    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "+ ARW" }).checked).toBe(true);
+    await user.click(screen.getByText("RAW"));
+    expect(screen.getByRole("switch", { name: "RAW" }).getAttribute("aria-checked")).toBe("true");
     await user.keyboard(" ");
     expect(shownPhoto()).toBe("DSC00002");
   });
 
-  it.each([
-    ["+ ARW", undefined],
-    ["Sync zoom", "compare"],
-    ["ARW", "compare"],
-  ])("a checkbox focused after a click on its label (%s) leaves Space alone", async (name, view) => {
+  it("a switch focused after a click on its label leaves Space alone", async () => {
     // WebKitGTK focuses it when the click is over.
     const { user } = await openReview();
-    if (view) await enterCompare(user);
-    const box = screen.getAllByRole<HTMLInputElement>("checkbox", { name })[0];
-    const before = box.checked;
-    await user.click(box.parentElement!.querySelector("span")!);
-    act(() => box.focus());
+    await user.click(screen.getByText("RAW"));
+    act(() => screen.getByRole("switch", { name: "RAW" }).focus());
     await user.keyboard(" ");
-    if (view) expect(box.checked).toBe(!before);
-    else expect(shownPhoto()).toBe("DSC00002");
+    expect(shownPhoto()).toBe("DSC00002");
   });
 
   it.each(["[MouseRight]", "[MouseMiddle]"])("Space accepts after %s on a button", async (keys) => {
@@ -174,9 +166,9 @@ describe("keys on a focused control", () => {
 
   it("Enter does nothing on a button clicked with the mouse", async () => {
     const { user } = await openReview();
-    await user.click(button(/^Accept/));
+    await user.click(button("Keep"));
     // False: the browser is told not to press it.
-    expect(fireEvent.keyDown(button(/^Accept/), { key: "Enter" })).toBe(false);
+    expect(fireEvent.keyDown(button("Keep"), { key: "Enter" })).toBe(false);
     expect(shownPhoto()).toBe("DSC00002");
   });
 
@@ -191,7 +183,7 @@ describe("keys on a focused control", () => {
 
   it("Enter pressed on past the last photo doesn't copy", async () => {
     const { backend, user } = await openReview();
-    focus(button(/^Accept/));
+    focus(button("Keep"));
     await user.keyboard("{Enter}{Enter}{Enter}");
     expect(document.activeElement).toBe(button(/Back to last photo/));
     await user.keyboard("{Enter}");
@@ -213,23 +205,20 @@ describe("keys on a focused control", () => {
     expect(shownPhoto()).toBe("DSC00002");
   });
 
-  it("the first Space after a removed category does nothing, held or not", async () => {
-    const { user } = await openReview({
-      event: {
-        event: { template: "party" },
-        categories: { one: { kind: "custom", name: "One", order: 1 } },
-        labels: { "hash-/card/DSC00001.JPG": { one: true } },
-      },
-    });
-    focus(button(/One$/));
+  it("the first Space after a button that went away does nothing, held or not", async () => {
+    const { user } = await openReview({ apart: 1 });
+    await user.keyboard("r{ArrowRight}");
+    focus(button(/^from this burst/));
     await user.keyboard("{Enter}");
-    expect(document.querySelector(".label-chip__name")).toBeNull();
+    expect(screen.queryByText(/^from this burst/)).toBeNull();
     fireEvent.keyDown(document.body, { key: " ", repeat: true });
     await user.keyboard(" ");
-    expect(shownPhoto()).toBe("DSC00001");
+    expect(shownPhoto()).toBe("DSC00002");
     // Another key first: Space is the view's again.
-    await user.keyboard("] ");
-    expect(shownPhoto()).toBe("DSC00003");
+    await user.keyboard("[[ ");
+    expect(shownPhoto()).toBe("DSC00002");
+    await user.keyboard("u");
+    expect(shownPhoto()).toBe("DSC00001");
   });
 
   it("moving in the grid takes Enter over from a filter", async () => {
@@ -269,7 +258,7 @@ describe("keys on a focused control", () => {
 
   it("held Enter presses a button once", async () => {
     await openReview();
-    const accept = button(/^Accept/);
+    const accept = button("Keep");
     focus(accept);
     // False: the browser is told not to press it.
     expect(fireEvent.keyDown(accept, { key: "Enter" })).toBe(true);
@@ -285,13 +274,13 @@ describe("compare", () => {
   }
   const rejects = () => screen.getAllByRole("button", { name: "Reject" });
   const verdicts = () =>
-    [...document.querySelectorAll(".compare-cell")].map((c) => /is-(accept|reject)/.exec(c.className)?.[1]);
+    [...document.querySelectorAll(".compared")].map((c) => /is-(accept|reject)/.exec(c.className)?.[1]);
 
   it("Tab moves the focus, [ and ] the frame", async () => {
     const { user } = await openCompare();
-    focus(button("More"));
+    focus(button("Focus"));
     await user.tab();
-    expect(document.activeElement).toBe(button(/ Back$/));
+    expect(document.activeElement).toBe(button("Back"));
     expect(activeFrame()).toBe("1");
     await user.keyboard("]");
     expect(activeFrame()).toBe("2");
@@ -317,7 +306,7 @@ describe("compare", () => {
     await user.keyboard("] ");
     act(() => rejects()[0].focus()); // not by Tab
     expect(activeFrame()).toBe("2");
-    expect(verdicts()).toEqual([undefined, undefined]);
+    expect(verdicts()).toEqual([undefined, "accept"]);
   });
 
   it.each([
@@ -336,7 +325,7 @@ describe("compare", () => {
     const { user } = await openCompare();
     focus(rejects()[0]);
     // A press that takes the frame but not the focus.
-    fireEvent.pointerDown(document.querySelectorAll(".compare-cell")[1]);
+    fireEvent.pointerDown(document.querySelectorAll(".compared")[1]);
     expect(activeFrame()).toBe("2");
     await leave(user);
     expect(activeFrame()).toBe("2");
@@ -353,6 +342,9 @@ describe("keys while a window is open", () => {
       two: { kind: "custom" as const, name: "Two", order: 2 },
     },
   };
+
+  /** The categories in the line under the name. */
+  const categories = () => document.querySelector('.info__line button[title$="(K)"]')?.textContent;
 
   it("deleting a category moves the focus on and leaves the photo alone", async () => {
     const { user } = await openReview({ event: threeCategories });
@@ -407,18 +399,18 @@ describe("keys while a window is open", () => {
   });
 
   it("Esc gives the focus back to the button that opened the list", async () => {
-    const { user } = await openReview();
-    focus(button("+ category"));
+    const { user } = await openReview({ event: { ...threeCategories, labels: { "hash-/card/DSC00001.JPG": { two: true } } } });
+    focus(button("Two"));
     await user.keyboard("{Enter}");
     expect(document.activeElement).toBe(document.querySelector(".picker__input"));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(document.querySelector(".picker")).toBeNull());
-    expect(document.activeElement).toBe(button("+ category"));
+    expect(document.activeElement).toBe(button("Two"));
   });
 
   it("a window opened with the mouse leaves Space to the review", async () => {
-    const { user } = await openReview();
-    await user.click(button("+ category"));
+    const { user } = await openReview({ event: { ...threeCategories, labels: { "hash-/card/DSC00001.JPG": { two: true } } } });
+    await user.click(button("Two"));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(document.querySelector(".picker")).toBeNull());
     await user.keyboard(" ");
@@ -451,17 +443,17 @@ describe("keys while a window is open", () => {
     expect(document.activeElement).toBe(input);
     await user.keyboard("two{Enter}{Escape}");
     await waitFor(() => expect(document.querySelector(".picker")).toBeNull());
-    expect([...document.querySelectorAll(".label-chip__name")].map((e) => e.textContent)).toEqual(["One", "Two"]);
+    expect(categories()).toBe("One, Two");
   });
 
   it("the Enter that opened the category list doesn't pick when held", async () => {
-    const { user } = await openReview({ event: threeCategories });
-    focus(button("+ category"));
+    const { user } = await openReview({ event: { ...threeCategories, labels: { "hash-/card/DSC00001.JPG": { two: true } } } });
+    focus(button("Two"));
     await user.keyboard("{Enter}");
     fireEvent.keyDown(document.activeElement!, { key: "Enter", repeat: true });
-    expect(document.querySelector(".label-chip__name")).toBeNull();
+    expect(categories()).toBe("Two");
     await user.keyboard("{Enter}");
-    expect(document.querySelector(".label-chip__name")?.textContent).toBe("One");
+    expect(categories()).toBe("One, Two");
   });
 
   it("typing and Enter in the category list label the photo", async () => {
@@ -469,21 +461,21 @@ describe("keys while a window is open", () => {
     await user.keyboard("k");
     await user.keyboard("two{Enter}{Escape}");
     await waitFor(() => expect(document.querySelector(".picker")).toBeNull());
-    expect(document.querySelector(".label-chip__name")?.textContent).toBe("Two");
+    expect(categories()).toBe("Two");
   });
 });
 
 describe("the camera clock", () => {
-  const time = () => document.querySelector(".capture-time")?.textContent;
+  const time = () => document.querySelector('.info__line button[title*="EXIF"]')?.textContent;
 
   it("without an EXIF time focuses Close, and Esc closes it", async () => {
     const { user } = await openReview({ exif: false });
     await user.keyboard("t");
-    expect(document.activeElement).toBe(within(openDialog()!).getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(within(openDialog()!).getByText("Close").closest("button"));
     await user.keyboard("a");
     expect(shownPhoto()).toBe("DSC00001");
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(document.querySelector(".clockfix")).toBeNull());
+    await waitFor(() => expect(document.querySelector(".clock")).toBeNull());
     expect(shownPhoto()).toBe("DSC00001");
   });
 
@@ -493,15 +485,15 @@ describe("the camera clock", () => {
     await user.keyboard("t");
     // Held since it opened the window.
     fireEvent.keyDown(document.activeElement!, { key: "Enter", repeat: true });
-    expect(document.querySelector(".clockfix")).toBeTruthy();
+    expect(document.querySelector(".clock")).toBeTruthy();
     await user.keyboard("10:00{Enter}");
-    expect(document.querySelector(".clockfix")).toBeNull();
+    expect(document.querySelector(".clock")).toBeNull();
     expect(time()).toContain("10:00:00");
 
     await user.keyboard("t");
     focus(button("No offset"));
     await user.keyboard("{Enter}");
-    expect(document.querySelector(".clockfix")).toBeNull();
+    expect(document.querySelector(".clock")).toBeNull();
     expect(time()).toBe("08:00:00");
   });
 });
@@ -516,19 +508,19 @@ describe("the videos", () => {
     return app;
   }
 
-  it("Space plays after a mouse click on Accept", async () => {
+  it("Space plays after a mouse click on Keep", async () => {
     const { user } = await openVideos(2);
     expect(shownPhoto()).toBe("C0001");
-    await user.click(button("Accept"));
+    await user.click(button("Keep"));
     expect(shownPhoto()).toBe("C0002");
     await user.keyboard(" ");
     expect(playing()).toBe(1);
     expect(shownPhoto()).toBe("C0002");
   });
 
-  it("Enter on a focused Accept accepts, and doesn't copy after the last", async () => {
+  it("Enter on a focused Keep keeps, and doesn't copy after the last", async () => {
     const { backend, user } = await openVideos(1);
-    focus(button("Accept"));
+    focus(button("Keep"));
     await user.keyboard("{Enter}{Enter}");
     expect(shownPhoto()).toBe("C0001");
     expect(playing()).toBe(0);

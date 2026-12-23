@@ -2,7 +2,6 @@ import { enPlural, plPlural, type Shape } from "../plural";
 
 /** Words used on many screens. */
 export const en = {
-  accept: "Accept",
   reject: "Reject",
   undo: "Undo",
   cancel: "Cancel",
@@ -14,7 +13,6 @@ export const en = {
 };
 
 export const pl: Shape<typeof en> = {
-  accept: "Zaakceptuj",
   reject: "Odrzuć",
   undo: "Cofnij",
   cancel: "Anuluj",

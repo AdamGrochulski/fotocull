@@ -1,6 +1,6 @@
 import { enPlural, plPlural, type Shape } from "../plural";
 
-/** Grid, videos and job progress. */
+/** Grid and job progress. */
 export const en = {
   results: "← Results",
   undoTitle: "Undo the last decision (U or Ctrl+Z)",
@@ -97,24 +97,6 @@ export const en = {
     unusable: "no usable name",
     original: "original names",
     apply: "Apply",
-  },
-  video: {
-    prev: "← Prev",
-    prevTitle: "Previous without deciding ([)",
-    skip: "Skip →",
-    skipTitle: "Next without deciding (])",
-    renamePlaceholder: (name: string) => `Rename… (default: ${name})`,
-    keys: {
-      accept: "Accept",
-      reject: "Reject",
-      undo: "Undo",
-      prevSkip: "Previous / skip",
-      playPause: "Play / pause",
-      clear: "Clear",
-      rename: "Rename",
-      finish: "Finish",
-      copy: "Copy",
-    },
   },
   job: {
     stopping: "Stopping…",
@@ -224,24 +206,6 @@ export const pl: Shape<typeof en> = {
     unusable: "nieprawidłowa nazwa",
     original: "oryginalne nazwy",
     apply: "Zastosuj",
-  },
-  video: {
-    prev: "← Poprzedni",
-    prevTitle: "Poprzedni bez decyzji ([)",
-    skip: "Pomiń →",
-    skipTitle: "Następny bez decyzji (])",
-    renamePlaceholder: (name) => `Zmień nazwę… (domyślnie: ${name})`,
-    keys: {
-      accept: "Akceptuj",
-      reject: "Odrzuć",
-      undo: "Cofnij",
-      prevSkip: "Poprzedni / pomiń",
-      playPause: "Odtwórz / pauza",
-      clear: "Wyczyść",
-      rename: "Zmień nazwę",
-      finish: "Zakończ",
-      copy: "Kopiuj",
-    },
   },
   job: {
     stopping: "Zatrzymywanie…",

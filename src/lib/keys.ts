@@ -74,6 +74,14 @@ export function focusByTab(): boolean {
   return tabbing;
 }
 
+/** Whether Tab goes on from here to the next control, as everywhere: the focus
+ * is on a control Tab reached, or in an open menu. Otherwise (nothing focused,
+ * or a control only clicked) a view may use the key. */
+export function tabMovesOn(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
+  return reached.has(target) || target.closest('[role="menu"]') !== null;
+}
+
 /** Leave the focused control: the keys now move through the view. */
 export function releaseFocus() {
   (document.activeElement as HTMLElement | null)?.blur();

@@ -1,0 +1,32 @@
+.name {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--fc-ink);
+  font: inherit;
+  font-size: var(--fc-type-name);
+  font-weight: var(--fc-w-strong);
+  line-height: 20px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.name {
+  text-decoration: underline dotted #858585;
+  text-underline-offset: 4px;
+  cursor: text;
+}
+button.name:hover {
+  text-decoration: underline solid var(--fc-soft);
+}
+button.name:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: -2px;
+}
+.name-edit {
+  display: flex;
+  width: min(280px, 100%);
+}

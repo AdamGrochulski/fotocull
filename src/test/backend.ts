@@ -11,8 +11,10 @@ import type { MediaMeta } from "../types/photo";
 type Handler = (args: Record<string, unknown>) => unknown;
 
 export interface BackendOptions {
-  /** How many JPG + ARW pairs are on the card (30 s apart, one camera). */
+  /** How many JPG + ARW pairs are on the card (one camera). */
   photos?: number;
+  /** Seconds between them, for all or after each photo (30). 1 makes a burst. */
+  apart?: number | number[];
   /** How many clips are on the card. */
   videos?: number;
   /** False: the photos have no EXIF time. */
@@ -55,16 +57,18 @@ function pressedButton(buttons: unknown, yes: boolean): string {
  * the test by name (`unknownCommands`).
  */
 export function mockBackend(options: BackendOptions = {}): Backend {
-  const { photos = 3, videos = 0, exif = true, confirms = true, settings, event, commands } = options;
+  const { photos = 3, apart = 30, videos = 0, exif = true, confirms = true, settings, event, commands } = options;
   const names = Array.from({ length: photos }, (_, i) => `DSC${String(i + 1).padStart(5, "0")}`);
   const stored: Record<string, unknown> = {
     sourceDir: "/card",
     destDir: "/dest",
     settings: { ...DEFAULT_SETTINGS, language: "en", detectFaces: false, ...settings },
   };
+  const seconds = (i: number) =>
+    Array.isArray(apart) ? apart.slice(0, i).reduce((a, b) => a + b, 0) : i * apart;
   // Rust sends null for what it doesn't have.
   const meta = (i: number): Required<MediaMeta> => ({
-    capturedAt: exif ? new Date(Date.UTC(2026, 0, 1, 8) + i * 30_000).toISOString().slice(0, 19) : null,
+    capturedAt: exif ? new Date(Date.UTC(2026, 0, 1, 8) + seconds(i) * 1000).toISOString().slice(0, 19) : null,
     orientation: 1,
     aperture: null,
     shutter: null,

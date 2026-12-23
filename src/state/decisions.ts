@@ -54,6 +54,8 @@ interface Snapshot {
 /** What one action changed, so undo can put it back as it was. */
 export interface UndoEntry {
   items: Snapshot[];
+  /** The photo undo goes back to, when not one of the items' choosing. */
+  at?: number;
 }
 
 export const UNDO_MAX = 500;

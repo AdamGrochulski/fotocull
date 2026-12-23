@@ -60,15 +60,6 @@ export const en = {
     resetAuto: "Talk by time",
     event: "Event",
   },
-  chips: {
-    label: "Categories",
-    add: "+ category",
-    addTitle: "Add or take off a category (K, Shift+1-9)",
-    autoTitle: (name: string) => `${name}: by the time the photo was taken. Click to take it off`,
-    manualTitle: (name: string) => `${name}: set by hand. Click to take it off`,
-    resetAuto: "by time",
-    resetAutoTitle: "Talk and break by time again (Shift+0)",
-  },
   picker: {
     title: (n: number) => `Categories of ${n} ${enPlural(n, "photo", "photos")}`,
     placeholder: "Find a category or type a new one",
@@ -122,7 +113,7 @@ export const en = {
     zeroTitle: "Double-click for 0",
     before: "Before",
     beforeTitle: "The photo as it is, to compare (\\)",
-    hint: "Used when the category folders are exported; the originals stay as they are. JPG only: the ARW is copied untouched. A retouched version is used as it is.",
+    hint: "Used when the category folders are exported; the originals stay as they are. JPG only: the RAW is copied untouched. A retouched version is used as it is.",
     chip: (name: string) => `Correction: ${name}`,
     chipOwn: "Correction: this photo",
     chipTitle: "Show the correction (D)",
@@ -190,7 +181,7 @@ export const en = {
       `To write: ${add}, to rename: ${renamed}, to delete: ${remove}, already there: ${kept}.`,
     notCopied: (n: number) =>
       `${n} ${enPlural(n, "photo", "photos")} labelled by hand ${enPlural(n, "isn't", "aren't")} in the archive yet: left out.`,
-    rawOnly: (n: number) => `${n} labelled ${enPlural(n, "photo is", "photos are")} ARW only: left out.`,
+    rawOnly: (n: number) => `${n} labelled ${enPlural(n, "photo is", "photos are")} RAW only: left out.`,
     missing: (n: number) =>
       `${n} ${enPlural(n, "photo isn't", "photos aren't")} on this disk yet (copied on another computer, not synced): left out.`,
     progress: "Exporting",
@@ -220,7 +211,6 @@ export const en = {
     noTime: "This photo has no time in its EXIF.",
     invalid: "Type a time like 10:32.",
     timeTitle: (exif: string) => `In the EXIF: ${exif}. T corrects the camera's clock`,
-    cameraTime: (time: string) => `camera ${time}`,
     key: "Camera clock",
   },
   clocks: {
@@ -327,15 +317,6 @@ export const pl: Shape<typeof en> = {
     resetAuto: "Prelekcja wg czasu",
     event: "Wydarzenie",
   },
-  chips: {
-    label: "Kategorie",
-    add: "+ kategoria",
-    addTitle: "Dodaj lub zdejmij kategorię (K, Shift+1-9)",
-    autoTitle: (name) => `${name}: wg godziny zrobienia zdjęcia. Kliknij, żeby zdjąć`,
-    manualTitle: (name) => `${name}: ustawione ręcznie. Kliknij, żeby zdjąć`,
-    resetAuto: "wg czasu",
-    resetAutoTitle: "Prelekcja i przerwa znowu wg czasu (Shift+0)",
-  },
   picker: {
     title: (n) => `Kategorie: ${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")}`,
     placeholder: "Szukaj kategorii albo wpisz nową",
@@ -389,7 +370,7 @@ export const pl: Shape<typeof en> = {
     zeroTitle: "Dwuklik ustawia 0",
     before: "Przed",
     beforeTitle: "Zdjęcie bez korekty, do porównania (\\)",
-    hint: "Stosowana przy eksporcie folderów kategorii; oryginały zostają bez zmian. Tylko JPG: ARW jest kopiowany bez zmian. Wersja wyretuszowana idzie bez korekty.",
+    hint: "Stosowana przy eksporcie folderów kategorii; oryginały zostają bez zmian. Tylko JPG: RAW jest kopiowany bez zmian. Wersja wyretuszowana idzie bez korekty.",
     chip: (name) => `Korekta: ${name}`,
     chipOwn: "Korekta: to zdjęcie",
     chipTitle: "Pokaż korektę (D)",
@@ -458,7 +439,7 @@ export const pl: Shape<typeof en> = {
     notCopied: (n) =>
       `${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")} z ręczną kategorią ${plPlural(n, "nie jest", "nie są", "nie jest")} jeszcze w archiwum: pominięte.`,
     rawOnly: (n) =>
-      `${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")} z kategorią ${plPlural(n, "jest", "są", "jest")} tylko w ARW: pominięte.`,
+      `${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")} z kategorią ${plPlural(n, "jest", "są", "jest")} tylko w RAW: pominięte.`,
     missing: (n) =>
       `${n} ${plPlural(n, "zdjęcia", "zdjęć", "zdjęć")} nie ma jeszcze na tym dysku (skopiowane na innym komputerze, niezsynchronizowane): pominięte.`,
     progress: "Eksportuję",
@@ -488,7 +469,6 @@ export const pl: Shape<typeof en> = {
     noTime: "To zdjęcie nie ma czasu w EXIF.",
     invalid: "Wpisz godzinę, np. 10:32.",
     timeTitle: (exif) => `W EXIF: ${exif}. T poprawia zegar aparatu`,
-    cameraTime: (time) => `aparat ${time}`,
     key: "Zegar aparatu",
   },
   clocks: {

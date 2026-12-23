@@ -1,0 +1,21 @@
+.clock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fc-s3);
+}
+.clock p,
+.clock dl {
+  margin: 0;
+}
+.clock__quiet,
+.clock dt {
+  color: var(--fc-soft);
+}
+.clock dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--fc-s1) var(--fc-s4);
+}
+.clock dd {
+  margin: 0;
+}

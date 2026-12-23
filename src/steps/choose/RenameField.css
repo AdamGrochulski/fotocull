@@ -1,0 +1,66 @@
+.rename {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.rename__input {
+  width: 100%;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--fc-edge);
+  border-radius: var(--fc-radius-s);
+  background: var(--fc-well);
+  color: var(--fc-ink);
+  font: inherit;
+  font-weight: var(--fc-w-strong);
+}
+.rename__input:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: -1px;
+}
+.rename__input::placeholder {
+  color: var(--fc-soft);
+  font-weight: var(--fc-w-text);
+}
+/* The names used before and how the name will be saved, above the field. */
+.rename__list,
+.rename__hint {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: var(--fc-z-menu);
+  margin: 0;
+  border: 1px solid var(--fc-rule);
+  border-radius: var(--fc-radius);
+  background: var(--fc-raise);
+  box-shadow: var(--fc-shadow-menu);
+}
+.rename__hint {
+  max-width: 340px;
+  padding: 4px 8px;
+  overflow: hidden;
+  font-size: var(--fc-type-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.rename__hint + .rename__list {
+  bottom: calc(100% + 38px);
+}
+.rename__list {
+  min-width: 100%;
+  max-width: 340px;
+  padding: 4px;
+  list-style: none;
+}
+.rename__list li {
+  padding: 5px 8px;
+  overflow: hidden;
+  border-radius: var(--fc-radius-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rename__list li[aria-selected="true"] {
+  background: var(--fc-hot-raise);
+}

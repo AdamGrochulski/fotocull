@@ -77,11 +77,11 @@ export async function openReview(options?: BackendOptions) {
   const app = await openApp(options);
   await app.user.click(await screen.findByRole("button", { name: /^Scan/ }));
   await app.user.click(await screen.findByRole("button", { name: /^Start review/ }));
-  await screen.findByText("DSC00001", { selector: ".review-name" });
+  await screen.findByText("DSC00001", { selector: ".bar__name .name" });
   return app;
 }
 
 /** Name of the photo in the single view, if that is what is shown. */
 export function shownPhoto(): string | undefined {
-  return document.querySelector(".review-name")?.textContent ?? undefined;
+  return document.querySelector(".bar__name .name")?.textContent ?? undefined;
 }

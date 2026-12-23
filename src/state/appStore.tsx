@@ -182,6 +182,13 @@ interface AppState {
     kind: DecisionKind,
     opts: { includeArw: boolean; newName: string },
   ) => void;
+  /** Keep the current photo, reject the other `frames` of its burst whatever
+   * they were, and go to the photo after them. One undo step. */
+  keepOnlyCurrent: (frames: number[], opts: { includeArw: boolean; newName: string }) => void;
+  /** Change the name and ARW choice of a decided photo or clip; its verdict stays. */
+  changeAttrs: (media: MediaTab, index: number, attrs: Attrs) => void;
+  /** Whether there is a photo to move to, forward (1) or back (-1). */
+  canMove: (step: 1 | -1) => boolean;
   /** Step back to the previous photo without deciding. */
   reviewPrev: () => void;
   /** Next photo without deciding (arrows in "navigate" mode). */
@@ -222,8 +229,9 @@ interface AppState {
   decideMany: (indices: number[], kind: DecisionKind | null) => void;
   /** Open the compare grid for these photos directly (e.g. a burst). */
   compareIndices: (indices: number[]) => void;
-  /** Begin picking frames to compare (seeds with the current photo). */
-  startCompareSelect: () => void;
+  /** Begin picking frames to compare (seeds with the current photo, or with
+   * these). */
+  startCompareSelect: (seed?: number[]) => void;
   /** Add/remove a frame from the compare selection (capped at COMPARE_MAX). */
   toggleComparePick: (index: number) => void;
   /** Open the compare grid for the current selection. */
@@ -284,6 +292,8 @@ interface AppState {
   /** Remember what was typed for a photo when leaving it undecided (null
    * forgets it). */
   keepDraft: (index: number, attrs: Attrs | null) => void;
+  /** The same for a clip's name ("" forgets it). */
+  keepClipDraft: (index: number, newName: string) => void;
   /** Turn the ARW on (or off, when all have it) for several photos. */
   toggleArwMany: (indices: number[]) => void;
   /** Give several photos one new name ("" keeps the original names). */
@@ -1210,10 +1220,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   /** The one way decisions change: applied, saved to the session soon, and
-   * recorded for undo. */
-  function commit(media: MediaTab, changes: Change[]) {
+   * recorded for undo. `at`: the photo undo goes back to, when it isn't the
+   * one changed last. */
+  function commit(media: MediaTab, changes: Change[], at?: number) {
     const { state, entry } = applyChanges(stateOf(media), changes);
     if (!entry) return;
+    if (at !== undefined) entry.at = at;
     setStateOf(media, state);
     setUndo(media, pushUndo(undoStack.current[media], entry));
     void saveSession();
@@ -1248,10 +1260,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       openReview();
     }
     if (media === "videos") {
-      setVideoIndex(indices[0]);
+      const i = indices[0];
+      if (!state.decisions[i]) keepClipDraft(i, before.decisions[i]?.newName ?? "");
+      setVideoIndex(i);
     } else if (fromDone || reviewMode !== "grid") {
       // Back to the photo, unless it went back among the earlier rejects.
-      const shown = indices.find((i) => !isHidden(photos[i]?.hash));
+      const back = entry.at === undefined ? indices : [entry.at, ...indices];
+      const shown = back.find((i) => !isHidden(photos[i]?.hash));
       if (shown !== undefined) setReviewIndex(shown);
     }
     return indices;
@@ -1272,6 +1287,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const drafts = { ...draftsRef.current };
     if (decisionsRef.current[index] || !attrs || isPlain(index, attrs)) delete drafts[h];
     else drafts[h] = { ...attrs };
+    draftsRef.current = drafts;
+  }
+
+  function keepClipDraft(index: number, newName: string) {
+    const h = videos[index]?.hash;
+    if (!h) return;
+    const drafts = { ...draftsRef.current };
+    if (videoDecisionsRef.current[index] || !newName) delete drafts[h];
+    else drafts[h] = { includeArw: false, newName };
     draftsRef.current = drafts;
   }
 
@@ -1334,6 +1358,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
     ]);
     rememberName(kind, newName);
+  }
+
+  function changeAttrs(media: MediaTab, index: number, attrs: Attrs) {
+    const hash = (media === "photos" ? photos : videos)[index]?.hash;
+    const d = stateOf(media).decisions[index];
+    if (!d || isLocked(hash)) return;
+    const newName = sanitizeName(attrs.newName);
+    commit(media, [{ index, hash, decision: { ...d, includeArw: attrs.includeArw, newName } }]);
+    rememberName(d.kind, newName);
+  }
+
+  function keepOnlyCurrent(frames: number[], opts: { includeArw: boolean; newName: string }) {
+    const at = reviewIndex;
+    const hash = photos[at]?.hash;
+    if (isLocked(hash)) return;
+    const newName = sanitizeName(opts.newName);
+    const rest = frames.filter((i) => i !== at && !isLocked(photos[i]?.hash));
+    commit(
+      "photos",
+      [
+        ...rest.map((i) => ({ index: i, hash: photos[i]?.hash, decision: verdict(i, "reject") })),
+        { index: at, hash, decision: { kind: "accept", includeArw: opts.includeArw, newName } },
+      ],
+      at,
+    );
+    rememberName("accept", newName);
+    advanceFrom(Math.max(at, ...frames));
   }
 
   /** Verdict `kind` (or none) for a photo, keeping its ARW and name choices. */
@@ -1545,8 +1596,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     opts: { includeArw: boolean; newName: string },
   ) {
     decideAt(reviewIndex, kind, opts);
-    // Advance past photos already copied; Done follows the last one.
-    const next = nextReviewable(reviewIndex, 1);
+    advanceFrom(reviewIndex);
+  }
+
+  /** On to the photo after `i`, past those already copied; Done follows the
+   * last one. */
+  function advanceFrom(i: number) {
+    const next = nextReviewable(i, 1);
     if (next === undefined) showDone();
     else setReviewIndex(next);
   }
@@ -1591,8 +1647,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   // --- compare sub-mode ---
-  function startCompareSelect() {
-    setCompareSet([reviewIndex]);
+  function startCompareSelect(seed: number[] = [reviewIndex]) {
+    setCompareSet(seed.slice(0, COMPARE_MAX));
     setReviewMode("select");
   }
 
@@ -1726,6 +1782,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     tally,
     decideCurrent,
     decideAt,
+    keepOnlyCurrent,
+    changeAttrs,
+    canMove: (step) => nextReviewable(reviewIndex, step) !== undefined,
     reviewPrev,
     reviewNext,
     goToReview,
@@ -1772,6 +1831,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     undoDepth,
     draftFor,
     keepDraft,
+    keepClipDraft,
     toggleArwMany,
     renameMany,
     event,

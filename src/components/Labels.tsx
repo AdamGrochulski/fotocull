@@ -1,79 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAppState } from "../state/appStore";
-import { useSettings } from "../state/settings";
-import { useFaces } from "../state/faces";
-import { resetAutoPatch, initials, type Label, type OrderedCategory } from "../lib/labels";
+import { initials, type Label, type OrderedCategory } from "../lib/labels";
 import { isStockCategory } from "../lib/templates";
 import { useT } from "../i18n";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import "./Labels.css";
-
-/** A photo's categories as chips: dashed ones come from the clock, solid ones
- * were set by hand. Click one to take it off. */
-export function LabelChips({ index, onAdd }: { index: number; onAdd: () => void }) {
-  const { photos, labels, photoLabels, categoryList, event, toggleLabel, resetLabels } = useAppState();
-  const t = useT().event;
-  const byId = useMemo(() => new Map(categoryList.map((c) => [c.id, c])), [categoryList]);
-  const hash = photos[index]?.hash;
-  if (!hash) return null;
-  const list = photoLabels[index] ?? [];
-  const canReset = Object.keys(resetAutoPatch(labels[hash], event.categories)).length > 0;
-  return (
-    <span className="labels" aria-label={t.chips.label}>
-      {list.map((l) => {
-        const c = byId.get(l.id);
-        if (!c) return null;
-        return (
-          <button
-            key={l.id}
-            className={`label-chip ${l.auto ? "is-auto" : ""}`}
-            onClick={() => toggleLabel([index], l.id)}
-            title={l.auto ? t.chips.autoTitle(c.name) : t.chips.manualTitle(c.name)}
-          >
-            {c.key && <kbd>{c.key}</kbd>}
-            <span className="label-chip__name">{c.name}</span>
-          </button>
-        );
-      })}
-      {canReset && (
-        <button className="label-chip is-reset" onClick={() => resetLabels([index])} title={t.chips.resetAutoTitle}>
-          <Icon name="reset" /> {t.chips.resetAuto}
-        </button>
-      )}
-      <button className="label-add" onClick={onAdd} title={t.chips.addTitle}>
-        {t.chips.add}
-      </button>
-    </span>
-  );
-}
-
-/** The photo's face count, or the "Group?" suggestion with yes and no. */
-export function FaceChips({ index }: { index: number }) {
-  const { photos, groupSuggested, acceptGroup, dismissGroup } = useAppState();
-  const { settings } = useSettings();
-  const t = useT().event.faces;
-  const boxes = useFaces(photos[index]?.hash);
-  if (!settings.detectFaces || !boxes?.length) return null;
-  if (!groupSuggested[index]) {
-    return (
-      <span className="face-count" title={t.countTitle}>
-        {t.count(boxes.length)}
-      </span>
-    );
-  }
-  return (
-    <span className="face-suggest" title={`${t.suggestTitle} ${t.countTitle}`}>
-      <span>{t.suggest(boxes.length)}</span>
-      <button className="face-suggest__btn" onClick={() => acceptGroup([index])} title={t.acceptTitle}>
-        {t.accept}
-      </button>
-      <button className="face-suggest__btn" onClick={() => dismissGroup([index])} title={t.dismissTitle}>
-        {t.dismiss}
-      </button>
-    </span>
-  );
-}
 
 /** Small marks on a grid tile: the category's key (or initials), dashed when
  * set by the clock. */

@@ -1,0 +1,39 @@
+.info__line {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.info__gap {
+  display: inline-block;
+  width: var(--fc-s3);
+}
+.info__line button {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.info__line button:hover {
+  color: var(--fc-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.info__line button:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: -2px;
+}
+.info__line .is-answer {
+  color: var(--fc-ink);
+  font-weight: var(--fc-w-strong);
+}
+.info__categories {
+  flex: 0 1 auto;
+}

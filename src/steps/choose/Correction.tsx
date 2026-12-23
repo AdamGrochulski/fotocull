@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useAppState } from "../state/appStore";
+import { useT } from "../../i18n";
 import {
   ADJUST_KEYS,
   ADJUST_RANGE,
@@ -9,10 +9,10 @@ import {
   normalizeAdjust,
   type Adjust,
   type AdjustKey,
-} from "../lib/adjust";
-import { useT } from "../i18n";
-import { Icon } from "./Icon";
-import "./AdjustPanel.css";
+} from "../../lib/adjust";
+import { useAppState } from "../../state/appStore";
+import { Button, IconButton } from "../../ui/Button";
+import "./Correction.css";
 
 /** Where a correction goes: one photo, or a category by id. */
 export type AdjustTarget = "photo" | string;
@@ -34,7 +34,7 @@ export function useAdjustView(index: number, wanted: AdjustTarget | undefined, b
 }
 
 /** Sliders for the correction of a photo or of a category it is in (D). */
-export function AdjustPanel({
+export function Correction({
   index,
   wanted,
   onTarget,
@@ -74,54 +74,44 @@ export function AdjustPanel({
   };
 
   return (
-    <div
-      className="adjust"
-      role="dialog"
-      aria-label={t.title}
-      onWheel={(e) => e.stopPropagation()}
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      <div className="adjust__head">
-        <span className="adjust__title">{t.title}</span>
-        <button className={`adjust__before ${before ? "is-on" : ""}`} onClick={onBefore} title={t.beforeTitle} aria-pressed={before}>
-          {t.before}
-        </button>
-        <button className="adjust__close" onClick={onClose} aria-label={t.close} title={`${t.close} (D)`}>
-          <Icon name="close" />
-        </button>
-      </div>
-      <label className="adjust__target">
-        <span>{t.target}</span>
-        <select
-          value={target}
-          onChange={(e) => {
-            onTarget(e.currentTarget.value);
-            e.currentTarget.blur();
-          }}
-        >
-          {ids.map((id) => (
-            <option key={id} value={id}>
-              {t.targetCategory(byId.get(id)?.name ?? id, counts.get(id) ?? 0)}
-            </option>
-          ))}
-          <option value="photo">{t.targetPhoto}</option>
-        </select>
-      </label>
+    <section className="correction" aria-label={t.title}>
+      <header>
+        <h2 title={t.hint}>{t.title}</h2>
+        <IconButton icon="close" label={t.close} keys="D" onClick={onClose} />
+      </header>
+      <select
+        aria-label={t.target}
+        title={t.target}
+        value={target}
+        onChange={(e) => {
+          onTarget(e.currentTarget.value);
+          e.currentTarget.blur();
+        }}
+      >
+        {ids.map((id) => (
+          <option key={id} value={id}>
+            {t.targetCategory(byId.get(id)?.name ?? id, counts.get(id) ?? 0)}
+          </option>
+        ))}
+        <option value="photo">{t.targetPhoto}</option>
+      </select>
       {own && (target !== "photo" || catAdjust) && (
-        <p className="adjust__note">
-          {t.ownWins}{" "}
-          <button className="adjust__link" onClick={() => updateEvent({ photoAdjust: { [hash]: null } }, true)}>
+        <p title={t.ownWins}>
+          <Button variant="link" onClick={() => updateEvent({ photoAdjust: { [hash]: null } }, true)}>
             {t.backToCategory}
-          </button>
+          </Button>
         </p>
       )}
       {ADJUST_KEYS.map((k) => {
         const [min, max, step] = ADJUST_RANGE[k];
         return (
-          <label key={k} className="adjust__row" title={t.zeroTitle} onDoubleClick={() => set(k, 0)}>
-            <span className="adjust__name">{t[k]}</span>
+          <label key={k} title={t.zeroTitle} onDoubleClick={() => set(k, 0)}>
+            <span>{t[k]}</span>
+            <b>{formatAdjust(k, current[k])}</b>
             <input
               type="range"
+              aria-label={t[k]}
+              aria-valuetext={formatAdjust(k, current[k])}
               min={min}
               max={max}
               step={step}
@@ -129,16 +119,17 @@ export function AdjustPanel({
               onChange={(e) => set(k, e.currentTarget.valueAsNumber)}
               onPointerUp={(e) => e.currentTarget.blur()}
             />
-            <span className="adjust__value">{formatAdjust(k, current[k])}</span>
           </label>
         );
       })}
-      <div className="adjust__foot">
-        <button className="fc-btn" onClick={() => put(keepsOff ? NO_ADJUST : undefined)} title={t.resetTitle}>
+      <footer>
+        <Button size="s" pressed={before} onClick={onBefore} title={t.beforeTitle}>
+          {t.before}
+        </Button>
+        <Button size="s" onClick={() => put(keepsOff ? NO_ADJUST : undefined)} title={t.resetTitle}>
           {t.reset}
-        </button>
-      </div>
-      <p className="adjust__hint">{t.hint}</p>
-    </div>
+        </Button>
+      </footer>
+    </section>
   );
 }
