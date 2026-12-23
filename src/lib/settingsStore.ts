@@ -24,6 +24,8 @@ export interface ViewPrefs {
   histogram: boolean;
   /** The grid splits the shoot into blocks at gaps this long (minutes). */
   gridBlocks: GridBlockGap;
+  /** With an agenda the grid is split by its lectures instead. */
+  gridLectures: boolean;
 }
 
 export interface Settings {
@@ -60,7 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   groupFaces: 8,
   recentSources: [],
   recentDests: [],
-  view: { gridStack: true, zoomLock: false, compareSync: true, histogram: false, gridBlocks: 60 },
+  view: { gridStack: true, zoomLock: false, compareSync: true, histogram: false, gridBlocks: 60, gridLectures: true },
 };
 
 export const RECENT_MAX = 5;
@@ -112,6 +114,7 @@ export function normalizeSettings(raw: unknown): Settings {
       compareSync: bool(v.compareSync, d.view.compareSync),
       histogram: bool(v.histogram, d.view.histogram),
       gridBlocks: pick(v.gridBlocks, GRID_BLOCK_GAPS, d.view.gridBlocks),
+      gridLectures: bool(v.gridLectures, d.view.gridLectures),
     },
   };
 }

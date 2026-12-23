@@ -41,10 +41,20 @@ export interface PhotoRowsProps<T> {
   renderItem: (item: T, pos: number) => ReactNode;
   /** Name of the list, read aloud. */
   label: string;
+  /** Height of the pictures. */
   rowHeight?: number;
+  /** Room for the caller under each picture, inside the tile. */
+  foot?: number;
   gap?: number;
   /** Start with this position in the middle. */
   startAt?: number;
+  /** Where it is scrolled to, kept by the caller while the list is away. With
+   * a place in it the list starts there, moved only if `startAt` is out of
+   * sight. */
+  place?: { current: number | null };
+  /** The photo the user is at. If it is in sight, a new layout (another width,
+   * proportions that arrived) leaves it there. */
+  current?: number;
   /** The photos on the screen changed (ask for their previews here). */
   onVisible?: (items: T[]) => void;
   /** Shown when there is no photo at all. */
@@ -55,7 +65,7 @@ export interface PhotoRowsProps<T> {
 const HEAD = 34;
 const SECTION_GAP = 14;
 /** Above and below the visible part, so scrolling shows no gaps. */
-const OVERSCAN_PX = 400;
+const OVERSCAN_PX = 280;
 const PAD = 10;
 
 /** Rows [first, last] to draw. */
@@ -77,8 +87,11 @@ export function PhotoRows<T>({
   renderItem,
   label,
   rowHeight = 128,
+  foot = 0,
   gap = 6,
   startAt,
+  place,
+  current,
   onVisible,
   empty,
   ref,
@@ -92,8 +105,8 @@ export function PhotoRows<T>({
     [sections, ratio],
   );
   const layout = useMemo(
-    () => layoutRows(bySection, box.w, { rowHeight, gap, headHeight: HEAD, sectionGap: SECTION_GAP }),
-    [bySection, box.w, rowHeight, gap],
+    () => layoutRows(bySection, box.w, { rowHeight, foot, gap, headHeight: HEAD, sectionGap: SECTION_GAP }),
+    [bySection, box.w, rowHeight, foot, gap],
   );
 
   const rangeAt = useCallback(
@@ -123,6 +136,8 @@ export function PhotoRows<T>({
 
   function onScroll() {
     const y = scroller.current?.scrollTop ?? 0;
+    if (place) place.current = y;
+    drawn.current.y = y;
     anchor.current = anchorAt(layout, items, itemKey, y - PAD);
     const next = rangeAt(y);
     if (next.first !== range.first || next.last !== range.last || scrolled?.of !== layout) {
@@ -140,17 +155,29 @@ export function PhotoRows<T>({
     if (!el || el.clientWidth - 2 * PAD !== box.w) return;
     if (!started.current) {
       started.current = true;
-      if (startAt !== undefined) scrollTo(startAt, "center");
+      const before = place?.current ?? null;
+      if (before !== null) el.scrollTop = before;
+      if (startAt !== undefined) scrollTo(startAt, before === null ? "center" : "nearest");
       return;
     }
     const a = anchor.current;
     const pos = a ? items.findIndex((it) => itemKey(it) === a.key) : -1;
+    const { layout: old, current: at, y: seen } = drawn.current;
+    const row = at === undefined ? undefined : old.rows[old.rowOf[at]];
+    const inSight = row && row.top + PAD < seen + box.h && row.top + row.height + PAD > seen;
     if (a && pos >= 0) {
       const y = layout.rows[layout.rowOf[pos]].top + a.offset + PAD;
       if (Math.abs(y - el.scrollTop) > 1) el.scrollTop = y;
     }
+    if (inSight && current !== undefined) scrollTo(current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout]);
+  /** What was on the screen before this render. */
+  const drawn = useRef({ layout, current, y: 0 });
+  useLayoutEffect(() => {
+    // Not read from the page: that would lay it out on every key press.
+    drawn.current = { layout, current, y: drawn.current.y };
+  });
 
   function scrollTo(pos: number, where: "nearest" | "center" = "nearest") {
     const el = scroller.current;
@@ -162,9 +189,12 @@ export function PhotoRows<T>({
     const top = (above && !isTiles(above) ? above.top : row.top) + PAD;
     const bottom = row.top + row.height + PAD;
     const h = el.clientHeight;
-    if (where === "center") el.scrollTop = Math.max(0, row.top + PAD - (h - row.height) / 2);
-    else if (top - gap < el.scrollTop) el.scrollTop = Math.max(0, top - PAD);
-    else if (bottom > el.scrollTop + h) el.scrollTop = bottom + PAD - h;
+    let y = el.scrollTop;
+    if (where === "center") y = Math.max(0, row.top + PAD - (h - row.height) / 2);
+    else if (top - gap < y) y = Math.max(0, top - PAD);
+    else if (bottom > y + h) y = bottom + PAD - h;
+    if (y !== el.scrollTop) el.scrollTop = y;
+    drawn.current.y = y;
   }
 
   /** Where the last move up or down led, and the column it keeps to. */
@@ -176,7 +206,7 @@ export function PhotoRows<T>({
     if (dir === "right") return Math.min(last, pos + 1);
     if (dir === "first") return 0;
     if (dir === "last") return last;
-    const page = Math.max(1, Math.floor(box.h / (rowHeight + gap)) - 1);
+    const page = Math.max(1, Math.floor(box.h / (rowHeight + foot + gap)) - 1);
     const steps = { up: -1, down: 1, pageUp: -page, pageDown: page }[dir];
     const x = column.current?.pos === pos ? column.current.x : centreOf(layout, pos);
     const to = moveByRows(layout, pos, steps, x);

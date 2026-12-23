@@ -98,10 +98,6 @@ export const en = {
     keyDismiss: "Group: no",
     keyBoxes: "Face boxes",
     filter: "Group suggestions",
-    acceptMany: (n: number) => `Group: yes (${n})`,
-    dismissMany: (n: number) => `Group: no (${n})`,
-    job: "Counting faces",
-    jobTitle: "Faces are counted on the previews in the background. Click to stop.",
   },
   adjust: {
     key: "Correction",
@@ -326,10 +322,6 @@ export const pl: Shape<typeof en> = {
     keyDismiss: "Grupowe: nie",
     keyBoxes: "Ramki twarzy",
     filter: "Podpowiedzi: grupowe",
-    acceptMany: (n) => `Grupowe: tak (${n})`,
-    dismissMany: (n) => `Grupowe: nie (${n})`,
-    job: "Liczę twarze",
-    jobTitle: "Twarze są liczone na podglądach w tle. Kliknij, żeby przerwać.",
   },
   adjust: {
     key: "Korekta",

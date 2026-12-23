@@ -33,7 +33,7 @@
   outline-offset: 1px;
 }
 .ui-segmented__count {
-  margin-left: 6px;
+  margin-left: 3px;
   font-weight: var(--fc-w-text);
   opacity: 0.8;
 }

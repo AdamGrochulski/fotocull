@@ -30,7 +30,7 @@ import {
 } from "../lib/previews";
 import { previewFrames, thumbFrames } from "../lib/frames";
 import { PhotoViewer, type PhotoViewerHandle } from "./PhotoViewer";
-import { GridView } from "./GridView";
+import { Grid } from "../steps/choose/grid/Grid";
 import { openInEditor } from "../lib/editor";
 import { useFaces } from "../state/faces";
 import { AdjustPanel, useAdjustView, type AdjustTarget } from "./AdjustPanel";
@@ -88,7 +88,7 @@ export function ReviewScreen() {
     return <CompareView />;
   }
   if (reviewMode === "grid" && photos.length > 0) {
-    return <GridView />;
+    return <Grid />;
   }
 
   const photo = photos[reviewIndex];
