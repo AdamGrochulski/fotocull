@@ -11,12 +11,6 @@ export const en = {
   photos: (n: number) => `${n} ${enPlural(n, "photo", "photos")}`,
   clips: (n: number) => `${n} ${enPlural(n, "video", "videos")}`,
   items: (n: number) => `${n} ${enPlural(n, "item", "items")}`,
-  keys: {
-    title: "Keyboard shortcuts",
-    more: "? more",
-    less: "less",
-    moreTitle: "All shortcuts (?)",
-  },
 };
 
 export const pl: Shape<typeof en> = {
@@ -29,10 +23,4 @@ export const pl: Shape<typeof en> = {
   photos: (n) => `${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")}`,
   clips: (n) => `${n} ${plPlural(n, "film", "filmy", "filmów")}`,
   items: (n) => `${n} ${plPlural(n, "plik", "pliki", "plików")}`,
-  keys: {
-    title: "Skróty klawiszowe",
-    more: "? więcej",
-    less: "mniej",
-    moreTitle: "Wszystkie skróty (?)",
-  },
 };

@@ -3,7 +3,7 @@ import { cleanup, configure, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect } from "vitest";
 import App from "../App";
-import { resetKeyLegend } from "../components/KeyLegend";
+import { openShellDialog } from "../shell/dialogs";
 import { forgetPreviews } from "../lib/previews";
 import { closeEventDialog } from "../state/eventDialog";
 import { mockBackend, unknownCommands, type BackendOptions } from "./backend";
@@ -53,7 +53,7 @@ afterEach(() => {
   cleanup();
   closeEventDialog();
   forgetPreviews();
-  resetKeyLegend();
+  openShellDialog(null);
   // The backend stays for what the app still sends while it goes away; the
   // next test replaces it.
   expect(unknownCommands(), "commands without a mock").toEqual([]);

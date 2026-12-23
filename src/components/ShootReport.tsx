@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { getPreview, usePreviewsVersion } from "../lib/previews";
 import { shootReport, shutterLabel, type Tip } from "../lib/report";
 import { useSettings } from "../state/settings";
@@ -14,14 +14,21 @@ const MIN_PHOTOS = 10;
  * clipping) and what to change next time. Read from EXIF and the cached
  * previews; nothing here is a verdict on single photos.
  */
-export function ShootReport({ photos }: { photos: Photo[] }) {
+export function ShootReport({
+  photos,
+  fallback = null,
+}: {
+  photos: Photo[];
+  /** Shown when there are too few photos with EXIF. */
+  fallback?: ReactNode;
+}) {
   const t = useT();
   const tr = t.screens.report;
   const version = usePreviewsVersion();
   const gapMs = useSettings().settings.burstGapSec * 1000;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const r = useMemo(() => shootReport(photos, getPreview, gapMs), [photos, version, gapMs]);
-  if (r.measured < MIN_PHOTOS) return null;
+  if (r.measured < MIN_PHOTOS) return fallback;
   const pct = (k: number) => Math.round((k / r.measured) * 100);
 
   return (

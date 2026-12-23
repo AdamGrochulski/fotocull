@@ -1,5 +1,5 @@
 .review {
-  height: 100vh;
+  height: 100%;
   /* Fill the width up to the cap; auto margins alone would shrink-wrap it. */
   width: 100%;
   max-width: 1600px;
@@ -85,13 +85,6 @@
   border: 1px solid var(--fc-line);
   border-radius: var(--fc-r-lg);
   overflow: hidden;
-}
-
-.review-img {
-  max-width: 100%;
-  max-height: 62vh;
-  object-fit: contain;
-  display: block;
 }
 
 /* Filmstrip of recently reviewed frames. Sits below the stage; scrolls
@@ -290,18 +283,6 @@
   border-top-right-radius: 4px;
 }
 
-.review-loading,
-.review-noimg {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--fc-s3);
-  color: var(--fc-text-faint);
-  font-size: var(--fc-fs-sm);
-  text-align: center;
-  padding: var(--fc-s6);
-}
-
 .review-meta,
 .review-info {
   display: flex;
@@ -466,12 +447,6 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
-.review-toggle__hint {
-  color: var(--fc-text-faint);
-  font-family: var(--fc-mono);
-  font-size: var(--fc-fs-xs);
-}
-
 .review-rename {
   position: relative;
   flex: 1;
@@ -533,45 +508,6 @@
   padding: 0.85em 1em;
 }
 
-/* Keyboard legend — quiet, discoverable. */
-.review-keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--fc-s2) var(--fc-s4);
-  justify-content: center;
-  margin-top: var(--fc-s1);
-  color: var(--fc-text-faint);
-  font-size: var(--fc-fs-xs);
-}
-.review-keys span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4em;
-}
-.review-keys__more {
-  appearance: none;
-  border: none;
-  background: none;
-  padding: 0;
-  font: inherit;
-  color: var(--fc-text-faint);
-  text-decoration: underline dotted;
-  cursor: pointer;
-}
-.review-keys__more:hover {
-  color: var(--fc-text-muted);
-}
-.review-keys kbd {
-  font-family: var(--fc-mono);
-  font-size: 0.9em;
-  line-height: 1;
-  padding: 2px 5px;
-  border-radius: 5px;
-  border: 1px solid var(--fc-line-hi);
-  background: var(--fc-ground-2);
-  color: var(--fc-text-muted);
-}
-
 /* --- completion --- */
 .review--done {
   justify-content: center;
@@ -610,14 +546,6 @@
 }
 
 
-.review-report {
-  display: flex;
-  flex-direction: column;
-  gap: var(--fc-s4);
-  align-items: center;
-  width: 100%;
-  max-width: 640px;
-}
 .review-report__ok {
   color: var(--fc-ok);
   font-weight: 600;

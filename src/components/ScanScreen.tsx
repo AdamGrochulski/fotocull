@@ -1,7 +1,7 @@
 import { useAppState } from "../state/appStore";
 import { baseName } from "../lib/paths";
 import { ShootReport } from "./ShootReport";
-import { JobProgress } from "./JobProgress";
+import { Progress } from "../ui/Progress";
 import { SettingsButton } from "./SettingsDialog";
 import type { Photo } from "../types/photo";
 import { useT } from "../i18n";
@@ -48,7 +48,7 @@ export function ScanScreen() {
         {indexing ? (
           // Files known from an earlier scan are counted done at once; only
           // new ones are read, so the estimate covers what is really left.
-          <JobProgress
+          <Progress
             key={indexProgress.jobId}
             label={indexProgress.kind === "video" ? ts.videos : ts.photos}
             done={indexProgress.done}

@@ -28,6 +28,7 @@ import { sanitizeName } from "../lib/names";
 import { warmPreviews } from "../lib/previews";
 import { withRecent } from "../lib/settingsStore";
 import { useSettings } from "./settings";
+import { saveWith } from "./saveNow";
 import { countFaces, faceCount, stopCountingFaces, subscribeFaces } from "./faces";
 import { clampAdjust, normalizeAdjust, type Adjust } from "../lib/adjust";
 import { GROUP_ID, suggestsGroup } from "../lib/faces";
@@ -173,8 +174,16 @@ interface AppState {
   decisions: (Decision | undefined)[];
   /** Rename autocomplete pool for the current destination (sorted, deduped). */
   nameSuggestions: string[];
-  /** Enter the review view starting at the first photo. */
+  /** Enter the review at the first photo or clip without a decision, or go to
+   * Done when there is none. */
   startReview: () => void;
+  /** The review as it was left (or `startReview` the first time), optionally
+   * at a given photo. */
+  showChoose: (index?: number) => void;
+  /** Done: what is kept, what is left and the copy. Reachable at any time. */
+  showDone: () => void;
+  /** Photos and clips without a decision, and kept; null before the review. */
+  tally: { left: number; kept: number } | null;
   /** Record a decision for the current photo and advance to the next. */
   decideCurrent: (kind: DecisionKind, opts: { includeArw: boolean; newName: string }) => void;
   /** Record a decision for a specific photo without advancing (compare mode). */
@@ -189,7 +198,7 @@ interface AppState {
   reviewNext: () => void;
   /** Jump to a specific photo index (from the filmstrip). */
   goToReview: (index: number) => void;
-  /** Return from review to the scan-result screen. */
+  /** Back to the card: the result of the scan. */
   backToResult: () => void;
 
   // --- video review (parallel "Videos" tab) ---
@@ -249,7 +258,8 @@ interface AppState {
   pendingCopies: number;
   /** Copy everything accepted so far in the background; review goes on. */
   copyNow: () => Promise<void>;
-  /** Copy what's left (or wait for the running copy), then show the summary. */
+  /** Copy everything kept from Done; `copyStage` is "done" at the end, unless
+   * the user went back to the review meanwhile. */
   finish: () => Promise<void>;
   /** Stop the running copy (the item in progress is rolled back). */
   cancelCopy: () => void;
@@ -483,6 +493,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const [reviewIndex, setReviewIndex] = useState(0);
   const [decisions, setDecisions] = useState<(Decision | undefined)[]>([]);
+  /** The scan result the decisions were set up for (`photos` of that scan). */
+  const [reviewed, setReviewed] = useState<Photo[] | null>(null);
   const [reviewMode, setReviewMode] = useState<ReviewMode>("single");
   const [compareSet, setCompareSet] = useState<number[]>([]);
   /** Where compare returns to: the single view or the grid. */
@@ -503,7 +515,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const copyJob = useRef<string | null>(null);
   /** Settles when the running copy has ended (cancelled or not). */
   const copyRun = useRef<Promise<void> | null>(null);
-  /** Show the summary once the running copy ends (Finish was clicked). */
+  /** Done waits for the running copy to end (Copy was clicked there). */
   const finishAfterCopy = useRef(false);
   // Background copies end long after the click that started them: they read
   // the decisions of that moment, not of the render that started them.
@@ -714,6 +726,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     namesRef.current = names;
     setNameSuggestions(names);
   }
+
+  // For an error that takes the store down with it.
+  useEffect(() => saveWith(() => flushSession()), []);
 
   /** Offer an accepted rename target in autocomplete from now on. */
   function rememberName(kind: DecisionKind, name: string) {
@@ -951,12 +966,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setScanError(null);
   }
 
-  function startReview() {
+  /** Set up the review of the last scan. Returns whether anything is left to
+   * decide. */
+  function seedReview(): boolean {
     // Restore decisions from a prior session, and start at the first photo
     // still undecided (resume where you left off). Earlier sessions' rejects
-    // never get here (the scan hides them), so any reject in `reviewed` was
+    // never get here (the scan hides them), so any reject saved was
     // made in this session, e.g. before stepping back to the results screen.
-    const reviewed = reviewedRef.current;
+    const saved = reviewedRef.current;
     const seeded: (Decision | undefined)[] = photos.map((p, i) => {
       // Copied this session: its accept left the session record for the
       // manifest, but the review still shows it as kept.
@@ -964,11 +981,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Rejected or copied earlier: out of this session's numbers.
       const before = p.hash ? earlierRef.current[p.hash] : undefined;
       if (before === "rejected" || before === "copied") return undefined;
-      const r = p.hash ? reviewed[p.hash] : undefined;
+      const r = p.hash ? saved[p.hash] : undefined;
       return r ? { kind: r.kind, includeArw: r.includeArw, newName: r.newName } : undefined;
     });
     const firstUndecided = seeded.findIndex((d, i) => d === undefined && !isHidden(photos[i].hash));
-    const start = firstUndecided === -1 ? photos.length : firstUndecided;
+    const start = firstUndecided === -1 ? lastShown() : firstUndecided;
     setPhotoDecisions(seeded);
     setReviewIndex(start);
 
@@ -979,7 +996,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void warmPreviews(
       order.flatMap((p) => (p.hash && p.jpgPath ? [{ hash: p.hash, path: p.jpgPath }] : [])),
     ).catch((err) => console.error("Preview warm-up failed:", err));
-    setReviewMode("single");
+    // Only photos from earlier sessions: they are in the grid's filters.
+    setReviewMode(photos.length > 0 && reviewTotal === 0 ? "grid" : "single");
     setCompareSet([]);
 
     // Seed video decisions the same way and resume at the first undecided clip.
@@ -995,9 +1013,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     const firstUndecidedV = seededV.findIndex((d) => d === undefined);
     setClipDecisions(seededV);
-    setVideoIndex(firstUndecidedV === -1 ? videos.length : firstUndecidedV);
-    setMediaTab(photos.length > 0 ? "photos" : "videos");
+    setVideoIndex(firstUndecidedV === -1 ? Math.max(0, videos.length - 1) : firstUndecidedV);
+    const clipsFirst = firstUndecided === -1 && (firstUndecidedV !== -1 || reviewTotal === 0);
+    setMediaTab(photos.length === 0 || (clipsFirst && videos.length > 0) ? "videos" : "photos");
+    setReviewed(photos);
+    return firstUndecided !== -1 || firstUndecidedV !== -1;
+  }
+
+  /** The last photo of the review. */
+  function lastShown(): number {
+    let i = photos.length - 1;
+    while (i > 0 && isHidden(photos[i].hash)) i--;
+    return Math.max(0, i);
+  }
+
+  function startReview() {
+    if (seedReview()) openReview();
+    else setPhase("summary");
+  }
+
+  /** Show the review; a copy started in Done goes on, but Done won't pick up
+   * what is decided from now on. */
+  function openReview() {
+    finishAfterCopy.current = false;
+    setCopyStage((s) => (s === "done" ? "idle" : s));
     setPhase("review");
+  }
+
+  function showChoose(index?: number) {
+    if (reviewed !== photos) seedReview();
+    if (index !== undefined) {
+      setMediaTab("photos");
+      showSingle(index);
+    }
+    openReview();
+  }
+
+  function showDone() {
+    if (reviewed !== photos) seedReview();
+    setPhase("summary");
   }
 
   /** Accepted items that still need copying, from the latest decisions. */
@@ -1030,10 +1084,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return { photos: jobs, videos: videoJobs };
   }
 
+  /** The copy asked for in Done is over: Done sums it up. */
   function showSummary() {
     finishAfterCopy.current = false;
     setCopyStage("done");
-    setPhase("summary");
   }
 
   /**
@@ -1122,7 +1176,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   async function finish() {
     finishAfterCopy.current = true;
-    // A running copy shows the summary when it ends.
+    showDone();
+    // A running copy sums up when it ends.
     if (!copyJob.current) await copyNow();
   }
 
@@ -1195,9 +1250,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     setStateOf(media, state);
     void saveSession();
+    // Undone in Done: back to where the decision was taken.
+    const fromDone = phase === "summary";
+    if (fromDone) {
+      setMediaTab(media);
+      setReviewMode("single");
+      openReview();
+    }
     if (media === "videos") {
       setVideoIndex(indices[0]);
-    } else if (reviewMode !== "grid") {
+    } else if (fromDone || reviewMode !== "grid") {
       // Back to the photo, unless it went back among the earlier rejects.
       const shown = indices.find((i) => !isHidden(photos[i]?.hash));
       if (shown !== undefined) setReviewIndex(shown);
@@ -1500,18 +1562,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     opts: { includeArw: boolean; newName: string },
   ) {
     decideAt(reviewIndex, kind, opts);
-    // Advance past photos already copied (the end shows the review summary).
-    setReviewIndex((i) => nextReviewable(i, 1));
+    // Advance past photos already copied; Done follows the last one.
+    const next = nextReviewable(reviewIndex, 1);
+    if (next === undefined) showDone();
+    else setReviewIndex(next);
   }
 
   /** The next photo from `i` in direction `step` that isn't copied yet. */
-  function nextReviewable(i: number, step: 1 | -1): number {
+  function nextReviewable(i: number, step: 1 | -1): number | undefined {
     let j = i + step;
     while (j >= 0 && j < photos.length && isHidden(photos[j]?.hash)) {
       j += step;
     }
-    if (j < 0) return i; // nothing before: stay
-    return Math.min(j, photos.length);
+    return j >= 0 && j < photos.length ? j : undefined;
   }
 
   // --- video review ---
@@ -1526,7 +1589,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // A new rename target joins the shared autocomplete pool.
       rememberName(kind, newName);
     }
-    setVideoIndex((i) => Math.min(i + 1, videos.length));
+    if (index + 1 < videos.length) setVideoIndex(index + 1);
+    else showDone();
   }
 
   function clearVideoAt(index: number) {
@@ -1540,7 +1604,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   function goToVideo(index: number) {
-    setVideoIndex(Math.max(0, Math.min(index, videos.length)));
+    setVideoIndex(Math.max(0, Math.min(index, videos.length - 1)));
   }
 
   // --- compare sub-mode ---
@@ -1589,20 +1653,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let idx = from;
     while (idx < photos.length && (decisions[idx] || isHidden(photos[idx]?.hash))) idx++;
     setCompareSet([]);
-    setReviewIndex(Math.min(idx, photos.length));
+    if (idx < photos.length) setReviewIndex(idx);
+    else {
+      setReviewIndex(lastShown());
+      showDone();
+    }
   }
 
   function reviewPrev() {
-    setReviewIndex((i) => nextReviewable(i, -1));
+    setReviewIndex((i) => nextReviewable(i, -1) ?? i);
   }
 
   /** The next photo without deciding this one. */
   function reviewNext() {
-    setReviewIndex((i) => nextReviewable(i, 1));
+    setReviewIndex((i) => nextReviewable(i, 1) ?? i);
   }
 
   function goToReview(index: number) {
-    setReviewIndex(Math.max(0, Math.min(index, photos.length)));
+    setReviewIndex(Math.max(0, Math.min(index, photos.length - 1)));
   }
 
   function showGrid() {
@@ -1627,6 +1695,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return photos.map((p) => (p.hash && earlier[p.hash] ? 0 : ++n));
   }, [photos, earlier]);
   const reviewTotal = numbers.reduce((m, x) => Math.max(m, x), 0);
+
+  const tally = useMemo(() => {
+    if (reviewed !== photos) return null;
+    const inReview = [...decisions.filter((_, i) => numbers[i] > 0), ...videoDecisions];
+    return {
+      left: reviewTotal + videos.length - inReview.filter(Boolean).length,
+      kept: inReview.filter((d) => d?.kind === "accept").length,
+    };
+  }, [reviewed, photos, videos, decisions, videoDecisions, numbers, reviewTotal]);
 
   function countPending(): number {
     const open = (ds: (Decision | undefined)[], items: { hash?: string }[]) =>
@@ -1663,6 +1740,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     decisions,
     nameSuggestions,
     startReview,
+    showChoose,
+    showDone,
+    tally,
     decideCurrent,
     decideAt,
     reviewPrev,

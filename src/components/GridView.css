@@ -1,15 +1,12 @@
 /* Grid of every photo. Same darkroom ground; decisions read at a glance:
    kept = green edge, rejected = dimmed with a warm edge. */
 .grid-view {
-  height: 100vh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   gap: var(--fc-s3);
   padding: var(--fc-s4) var(--fc-s5) var(--fc-s3);
   overflow: hidden;
-}
-.media-shell__body .grid-view {
-  height: 100%;
 }
 
 /* Two rows: where you are and what to do on top, what is shown below.
@@ -301,34 +298,10 @@
   color: var(--fc-reject);
 }
 
-.grid-keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--fc-s2) var(--fc-s4);
-  justify-content: center;
-  color: var(--fc-text-faint);
-  font-size: var(--fc-fs-xs);
-}
-.grid-keys span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4em;
-}
 .grid-keys__sel {
   font-family: var(--fc-mono);
   color: var(--fc-text-muted);
 }
-.grid-keys kbd {
-  font-family: var(--fc-mono);
-  font-size: 0.9em;
-  line-height: 1;
-  padding: 2px 5px;
-  border-radius: 5px;
-  border: 1px solid var(--fc-line-hi);
-  background: var(--fc-ground-2);
-  color: var(--fc-text-muted);
-}
-
 .grid-tile__name.is-renamed {
   color: var(--fc-text);
   font-style: italic;

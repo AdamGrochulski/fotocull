@@ -1,0 +1,98 @@
+.top {
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s1);
+  height: var(--fc-h-top);
+  padding: 0 var(--fc-s2) 0 14px;
+  background: var(--fc-desk);
+  white-space: nowrap;
+}
+.top__mark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: 10px;
+}
+.top__steps {
+  display: flex;
+  height: 100%;
+}
+.top__step {
+  position: relative;
+  height: 100%;
+  padding: 0 var(--fc-s3);
+  border: 0;
+  background: transparent;
+  color: var(--fc-soft);
+  font: inherit;
+  font-weight: var(--fc-w-control);
+  cursor: pointer;
+  transition: color var(--fc-fast);
+}
+.top__step:not(:disabled):hover {
+  color: var(--fc-ink);
+}
+.top__step:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.top__step:focus-visible,
+.top__copy:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: -4px;
+}
+.top__step[aria-current] {
+  color: var(--fc-ink);
+  font-weight: var(--fc-w-strong);
+  cursor: default;
+}
+.top__step[aria-current]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  left: 0;
+  height: 2px;
+  background: var(--fc-mark);
+}
+.top__note {
+  margin-left: 7px;
+}
+.top__space {
+  flex: 1;
+}
+.top .ui-segmented {
+  flex-wrap: nowrap;
+  margin-left: var(--fc-s3);
+}
+.top__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s1);
+}
+.top__copy {
+  min-width: 140px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--fc-radius);
+  background: transparent;
+  font: inherit;
+  font-size: var(--fc-type-small);
+  text-align: left;
+  cursor: pointer;
+}
+.top__copy:hover {
+  background: var(--fc-hot);
+}
+
+/* No room for words beside the switch or the copy: icons, with their names
+   still read aloud and shown on hover. */
+@media (max-width: 1100px) {
+  .top.is-full .top__tools .ui-button__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

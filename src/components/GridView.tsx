@@ -10,8 +10,8 @@ import { namePreview, type Attrs } from "../state/decisions";
 import { sanitizeName } from "../lib/names";
 import { RenameField } from "./ReviewScreen";
 import { digitOf, DIGITS, hintOnly, releaseFocus, SHIFT_DIGITS, type Binding } from "../lib/keys";
-import { KeyLegend, useKeymap } from "./KeyLegend";
-import { JobProgress } from "./JobProgress";
+import { useKeymap } from "../shell/keymap";
+import { Progress } from "../ui/Progress";
 import { SettingsButton } from "./SettingsDialog";
 import { EventButton } from "./EventDialog";
 import { CategoryPicker, LabelBadges } from "./Labels";
@@ -87,12 +87,9 @@ export function GridView() {
     decideMany,
     compareIndices,
     copyStage,
-    copyProgress,
     copyState,
     pendingCopies,
     copyNow,
-    cancelCopy,
-    cancelling,
     earlier,
     reviewTotal,
     photoNumber,
@@ -385,7 +382,7 @@ export function GridView() {
   // Ctrl+C is the system's (copy), not compare.
   const keymap: Binding[] = [
     { keys: ["A"], run: () => decideMany(targets(), "accept"), hint: { label: tg.keys.keep } },
-    { keys: ["X", "Delete"], run: () => decideMany(targets(), "reject"), hint: { label: tg.keys.reject, keys: ["X"] } },
+    { keys: ["X", "Delete"], run: () => decideMany(targets(), "reject"), hint: { label: tg.keys.reject } },
     {
       keys: ["0"],
       run: () => decideMany(targets(), null),
@@ -398,10 +395,9 @@ export function GridView() {
       run: (e) => toggleLabelKey(targets(), digitOf(e) ?? 0),
       hint: { label: te.keys.categories, keys: ["1-9"] },
     },
-    { keys: ["Shift+0"], run: () => resetLabels(targets()), hint: { label: te.keys.resetAuto, more: true } },
-    { keys: ["K"], run: () => (selCount ? setPicker(true) : false), hint: { label: te.keys.pick, more: true } },
-    { keys: ["E"], run: () => openEventDialog(), hint: { label: te.keys.event, more: true } },
-    { keys: ["O"], run: () => void openInEditor(targets().map((i) => photos[i]?.hash), t.review.editor), hint: { label: t.review.editor.key, more: true } },
+    { keys: ["Shift+0"], run: () => resetLabels(targets()), hint: { label: te.keys.resetAuto } },
+    { keys: ["K"], run: () => (selCount ? setPicker(true) : false), hint: { label: te.keys.pick }, menu: {} },
+    { keys: ["O"], run: () => void openInEditor(targets().map((i) => photos[i]?.hash), t.review.editor), hint: { label: t.review.editor.key }, menu: {} },
     {
       keys: ["Y"],
       run: (e) => {
@@ -409,10 +405,10 @@ export function GridView() {
         if (!sel.length) return false;
         (e.shiftKey ? dismissGroup : acceptGroup)(sel);
       },
-      hint: { label: te.faces.keyAccept, more: true },
+      hint: { label: te.faces.keyAccept },
     },
     hintOnly(te.faces.keyDismiss, ["Shift+Y"]),
-    { keys: ["U", "Backspace", "Mod+Z"], run: undoHere, hint: { label: tg.keys.undo, keys: ["U"] } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: undoHere, hint: { label: tg.keys.undo } },
     {
       keys: ["C"],
       run: () => {
@@ -421,6 +417,7 @@ export function GridView() {
         else compareSelection();
       },
       hint: { label: tg.keys.compare },
+      menu: {},
     },
     {
       keys: ["S"],
@@ -435,12 +432,10 @@ export function GridView() {
     {
       keys: ["Enter", "Space", "G", "Escape"],
       run: (e) => (naming && e.key === "Escape" ? setNaming(false) : showSingle(focus)),
-      hint: { label: tg.keys.open, keys: ["Enter"] },
+      hint: { label: tg.keys.open },
     },
-    hintOnly(tg.keys.undo, ["Backspace", "Mod+Z"]),
-    { keys: ["Mod+A"], run: () => setSelected(new Set(items.map((it) => it.index))), hint: { label: tg.keys.selectAll, more: true } },
+    { keys: ["Mod+A"], run: () => setSelected(new Set(items.map((it) => it.index))), hint: { label: tg.keys.selectAll }, menu: {} },
     hintOnly(tg.keys.clickSelect, ["Shift", "Ctrl"]),
-    hintOnly(tg.keys.single, ["G"]),
     { keys: ["ArrowRight"], run: move(1), repeat: true },
     { keys: ["ArrowLeft"], run: move(-1), repeat: true },
     { keys: ["ArrowDown"], run: moveRow(1), repeat: true },
@@ -450,7 +445,7 @@ export function GridView() {
     { keys: ["Home"], run: move(-pos), repeat: true },
     { keys: ["End"], run: move(items.length), repeat: true },
   ];
-  useKeymap(keymap);
+  useKeymap(keymap, t.shell.keymaps.grid);
 
   // --- header numbers ---------------------------------------------------------
   const inReview = (i: number) => photoNumber(i) > 0;
@@ -519,12 +514,12 @@ export function GridView() {
           <SettingsButton />
           {faceJob.kind === "running" && faceJob.total > 0 && (
             <button className="grid-export-job" onClick={stopCountingFaces} title={te.faces.jobTitle}>
-              <JobProgress key={faceJob.jobId} compact label={te.faces.job} done={faceJob.done} total={faceJob.total} />
+              <Progress key={faceJob.jobId} compact label={te.faces.job} done={faceJob.done} total={faceJob.total} />
             </button>
           )}
           {exportJob.kind === "running" && (
             <button className="grid-export-job" onClick={() => openEventDialog("export")} title={t.event.export.progress}>
-              <JobProgress
+              <Progress
                 key={exportJob.jobId}
                 compact
                 label={tg.exporting}
@@ -535,18 +530,7 @@ export function GridView() {
               />
             </button>
           )}
-          {copyStage === "copying" ? (
-            <JobProgress
-              compact
-              label={tg.copying}
-              done={copyProgress?.done ?? 0}
-              total={copyProgress?.total ?? pendingCopies}
-              bytesDone={copyProgress?.bytesDone}
-              bytesTotal={copyProgress?.bytesTotal}
-              onCancel={cancelCopy}
-              cancelling={cancelling}
-            />
-          ) : (
+          {copyStage !== "copying" && (
             <button
               className="fc-btn fc-btn--primary"
               onClick={() => void copyNow()}
@@ -742,11 +726,7 @@ export function GridView() {
         )}
       </div>
 
-      <KeyLegend
-        className="grid-keys"
-        lead={<span className="grid-keys__sel">{tg.top.selected(selCount)}</span>}
-        bindings={keymap}
-      />
+      <span className="grid-keys__sel">{tg.top.selected(selCount)}</span>
     </div>
   );
 }

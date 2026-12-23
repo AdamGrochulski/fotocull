@@ -1,0 +1,46 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--fc-desk);
+}
+.shell > * {
+  flex: none;
+}
+/* The step fills it with `height: 100%`, or gets longer and scrolls. */
+.shell > .shell__body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--fc-room);
+}
+.shell > .shell__body--choose {
+  overflow: hidden;
+}
+.shell__line:empty,
+.shell__bar:empty {
+  display: none;
+}
+.shell__line {
+  height: var(--fc-h-line);
+}
+.shell__bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--fc-h-bar);
+  padding: 0 10px 0 var(--fc-s4);
+  white-space: nowrap;
+}
+.shell.is-solo .top,
+.shell.is-solo .shell__bar {
+  display: none;
+}
+.shell__warning {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fc-s3);
+  padding: var(--fc-s1) var(--fc-s4);
+  background: var(--fc-reject-tint);
+}

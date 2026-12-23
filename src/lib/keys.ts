@@ -1,3 +1,5 @@
+import type { IconName } from "../components/Icon";
+
 /** Input types that don't take typed text: shortcuts keep working on them. */
 const NON_TEXT_INPUTS = new Set([
   "checkbox", "radio", "button", "submit", "reset", "color", "file", "image",
@@ -140,17 +142,22 @@ export const SHIFT_DIGITS = Array.from({ length: 9 }, (_, i) => `Shift+${i + 1}`
 /** 1 .. 9. */
 export const DIGITS = Array.from({ length: 9 }, (_, i) => `${i + 1}`);
 
-/** One shortcut of a view. The same table handles the keys and draws the legend. */
+/** One shortcut of a view. The same table handles the keys, draws the list of
+ * shortcuts and fills the "..." menu, so a key is written once. */
 export interface Binding {
-  /** Combos as `combo()` names them. */
+  /** Combos as `combo()` names them; the first is the one shown in menus and
+   * on buttons. Empty for a menu entry without a key. */
   keys: string[];
   /** Return false to leave the key to the browser (it isn't handled then). */
   run: (e: KeyboardEvent) => void | false;
   /** Runs again while the key is held (moving, zooming). Off by default: a
    * held key must not sweep decisions through a dozen photos. */
   repeat?: boolean;
-  /** In the legend: on the main line, or behind "? more". */
-  hint?: { label: string; keys?: string[]; more?: boolean };
+  /** In the list of shortcuts, and its name in the menu. `keys` replaces what
+   * is shown when listing every one is too much ("Shift+1-9"). */
+  hint?: { label: string; keys?: string[] };
+  /** Also in the "..." menu (needs a hint). `checked` makes it a toggle. */
+  menu?: { checked?: boolean; disabled?: boolean; icon?: IconName };
 }
 
 /** The binding a key press runs, if any. */
@@ -191,7 +198,7 @@ const KEY_NAMES: Record<string, string> = {
   "-": "−",
 };
 
-/** How a combo is written in the legend: "Ctrl+Z" (or "⌘Z"), "→", "Del",
+/** How a combo is written: "Ctrl+Z" (or "⌘Z"), "→", "Del",
  * "Shift+1" (or "⇧1"). */
 export function keyLabel(k: string): string {
   const [, alt, mod, shift, key] = /^(Alt\+)?(Mod\+)?(Shift\+)?(.+)$/.exec(k) ?? ["", "", "", "", k];
@@ -200,8 +207,8 @@ export function keyLabel(k: string): string {
   return prefix + (KEY_NAMES[key] ?? key);
 }
 
-/** A legend entry with no key of its own (another name for a bound key, or a
+/** An entry of the list with no key of its own (a bound key with Shift, or a
  * mouse hint). */
-export function hintOnly(label: string, keys: string[], more = true): Binding {
-  return { keys: [], run: () => {}, hint: { label, keys, more } };
+export function hintOnly(label: string, keys: string[]): Binding {
+  return { keys: [], run: () => {}, hint: { label, keys } };
 }

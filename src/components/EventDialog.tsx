@@ -29,13 +29,14 @@ import { estimatePeople } from "../lib/faces";
 import { countFaces, faceCount, useFacesVersion } from "../state/faces";
 import { useSettings } from "../state/settings";
 import type { MediaMeta } from "../types/photo";
-import { JobProgress } from "./JobProgress";
+import { Progress } from "../ui/Progress";
 import { formatOffset, parseOffset } from "../lib/clock";
 import { agendaDates, commonDate, parseAgenda, planImport, type RowKind } from "../lib/agenda";
 import type { Category, EventInfo } from "../lib/event";
 import { agendaDay, agendaOn, isStockCategory, TEMPLATE_IDS } from "../lib/templates";
 import { useLang, useT } from "../i18n";
-import "./SettingsDialog.css";
+import { Dialog } from "../ui/Dialog";
+import { Segmented } from "../ui/Segmented";
 import { Icon } from "./Icon";
 import "./EventDialog.css";
 
@@ -51,51 +52,35 @@ export function EventButton() {
 
 const TABS = ["categories", "agenda", "clocks", "export", "report"] as const satisfies readonly EventSection[];
 
-/** The event window: categories, the agenda (and, later, clocks and export). */
+/** The event window: categories, agenda, clocks, export and report. Opens once
+ * a card was scanned: that is when the destination's event is known. */
 export function EventDialog() {
   const section = useEventDialog();
   const { phase, event } = useAppState();
-  const tabs = TABS.filter((s) => s !== "agenda" || agendaOn(event.info));
   const t = useT().event;
-  const ref = useRef<HTMLDialogElement>(null);
-
+  const known = phase !== "setup" && phase !== "scanning";
   useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    const open = section !== null && phase === "review";
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [section, phase]);
+    if (!known) closeEventDialog();
+  }, [known]);
+  if (!section || !known) return null;
+  const tabs = TABS.filter((s) => s !== "agenda" || agendaOn(event.info));
 
   return (
-    <dialog ref={ref} className="settings event-dialog" onClose={closeEventDialog}>
-      <div className="settings__body">
-        <h2>{t.dialog.title}</h2>
-        <nav className="ev-tabs grid-filters" role="tablist">
-          {tabs.map((s) => (
-            <button
-              key={s}
-              role="tab"
-              aria-selected={section === s}
-              className={`grid-filter ${section === s ? "is-active" : ""}`}
-              onClick={() => openEventDialog(s)}
-            >
-              {t.tabs[s]}
-            </button>
-          ))}
-        </nav>
+    <Dialog title={t.dialog.title} size="l" onClose={closeEventDialog}>
+      <div className="ev-body">
+        <Segmented
+          label={t.dialog.title}
+          options={tabs.map((s) => ({ value: s, label: t.tabs[s] }))}
+          value={section}
+          onChange={openEventDialog}
+        />
         {section === "categories" && <Categories />}
         {section === "agenda" && <Agenda />}
         {section === "clocks" && <Clocks />}
         {section === "export" && <Export />}
         {section === "report" && <Report />}
-        <div className="settings__actions">
-          <button className="fc-btn" onClick={closeEventDialog}>
-            {t.dialog.close}
-          </button>
-        </div>
       </div>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -812,7 +797,7 @@ function Export() {
       {job.kind === "failed" && <p className="ev-notes is-warn">{job.error}</p>}
       {(error ?? readError) && <p className="ev-notes is-warn">{error ?? readError}</p>}
       {job.kind === "running" && (
-        <JobProgress
+        <Progress
           key={job.jobId}
           label={tx.progress}
           done={job.progress?.done ?? 0}

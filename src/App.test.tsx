@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { openApp, openReview, shownPhoto } from "./test/app";
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const step = (name: RegExp) => within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name });
 const inGrid = () => document.querySelector(".grid-view") !== null;
 const openDialog = () => document.querySelector<HTMLDialogElement>("dialog[open]");
 const activeFrame = () => document.querySelector(".compare-cell.is-active .compare-cell__key")?.textContent;
@@ -37,7 +38,7 @@ describe("a review from start to copy", () => {
     expect(shownPhoto()).toBe("DSC00003");
     await user.keyboard("u");
     expect(shownPhoto()).toBe("DSC00002");
-    await user.click(button(/ Reject$/));
+    await user.click(button("Reject"));
     await user.click(button(/^Accept/));
     expect(screen.getByRole("heading", { name: "Review complete" })).toBeTruthy();
 
@@ -80,7 +81,7 @@ describe("keys on a focused control", () => {
     focus(button("Grid"));
     await user.keyboard(" ");
     expect(inGrid()).toBe(true);
-    expect(screen.getByText("3 left")).toBeTruthy();
+    expect(step(/^Choose/).textContent).toBe("Choose3 left");
   });
 
   it("other shortcuts still work there", async () => {
@@ -92,10 +93,10 @@ describe("keys on a focused control", () => {
 
   it("Space accepts after a mouse click on a toolbar button", async () => {
     const { user } = await openReview();
-    const more = screen.getByTitle("All shortcuts (?)");
+    const here = step(/^Choose/);
     const pressed = vi.fn();
-    more.addEventListener("click", pressed);
-    await user.click(more);
+    here.addEventListener("click", pressed);
+    await user.click(here);
     await user.keyboard(" ");
     // Let go, so it isn't outlined.
     expect(document.activeElement).toBe(document.body);
@@ -107,10 +108,10 @@ describe("keys on a focused control", () => {
     const { user } = await openReview();
     // The mouse was used before: only the last input counts.
     await user.click(document.querySelector<HTMLElement>(".review-name")!);
-    const more = screen.getByTitle("All shortcuts (?)");
-    focus(more);
+    const here = step(/^Choose/);
+    focus(here);
     await user.keyboard(" ");
-    expect(document.activeElement).toBe(more);
+    expect(document.activeElement).toBe(here);
     expect(shownPhoto()).toBe("DSC00001");
   });
 
@@ -152,7 +153,7 @@ describe("keys on a focused control", () => {
 
   it.each(["[MouseRight]", "[MouseMiddle]"])("Space accepts after %s on a button", async (keys) => {
     const { user } = await openReview();
-    await user.pointer({ keys, target: button(/ Reject$/) });
+    await user.pointer({ keys, target: button("Reject") });
     await user.keyboard(" ");
     expect(shownPhoto()).toBe("DSC00002");
     await user.keyboard("g");
@@ -161,7 +162,7 @@ describe("keys on a focused control", () => {
 
   it("a key held during the click changes nothing", async () => {
     const { user } = await openReview();
-    const reject = button(/ Reject$/);
+    const reject = button("Reject");
     await user.keyboard("{Shift>}");
     await user.pointer({ keys: "[MouseLeft>]", target: reject });
     fireEvent.keyDown(reject, { key: "Shift", repeat: true });
@@ -181,8 +182,8 @@ describe("keys on a focused control", () => {
 
   it("a mouse click on a button reached with Tab gives Space back", async () => {
     const { user } = await openReview();
-    focus(button(/ Reject$/));
-    await user.click(button(/ Reject$/));
+    focus(button("Reject"));
+    await user.click(button("Reject"));
     await user.keyboard(" g");
     expect(screen.getByText("1 rejected")).toBeTruthy();
     expect(screen.getByText("1 kept")).toBeTruthy();
@@ -288,6 +289,7 @@ describe("compare", () => {
 
   it("Tab moves the focus, [ and ] the frame", async () => {
     const { user } = await openCompare();
+    focus(button("More"));
     await user.tab();
     expect(document.activeElement).toBe(button(/ Back$/));
     expect(activeFrame()).toBe("1");
@@ -394,11 +396,10 @@ describe("keys while a window is open", () => {
     const dialog = openDialog()!;
     act(() => (document.activeElement as HTMLElement).blur());
     expect(document.activeElement).toBe(document.body);
-    const legend = document.querySelector(".review-keys")!.textContent;
     await user.keyboard("ax g?{ArrowRight}{Backspace}");
     expect(openDialog()).toBe(dialog);
     expect(shownPhoto()).toBe("DSC00001");
-    expect(document.querySelector(".review-keys")!.textContent).toBe(legend);
+    expect(document.querySelectorAll("dialog[open]")).toHaveLength(1);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(openDialog()).toBeNull());
     await user.keyboard("a");
@@ -511,7 +512,7 @@ describe("the videos", () => {
   async function openVideos(videos: number) {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     const app = await openReview({ videos });
-    await app.user.click(screen.getByRole("tab", { name: /^Videos/ }));
+    await app.user.click(button("Videos"));
     return app;
   }
 
@@ -534,14 +535,5 @@ describe("the videos", () => {
     await user.keyboard("a{Enter}");
     await waitFor(() => expect(backend.count("copy_media")).toBe(1));
     expect(backend.calls.find((c) => c.cmd === "copy_media")!.args.videos).toMatchObject([{ path: "/card/C0001.MP4" }]);
-  });
-});
-
-describe("the shortcut list", () => {
-  it.each([1, 2])("starts folded in every test (%i)", async () => {
-    const { user } = await openReview();
-    expect(screen.getByTitle("All shortcuts (?)").textContent).toMatch(/more/);
-    await user.keyboard("?");
-    expect(screen.getByTitle("All shortcuts (?)").textContent).not.toMatch(/more/);
   });
 });

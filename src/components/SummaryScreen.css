@@ -1,5 +1,5 @@
 .summary {
-  min-height: 100vh;
+  min-height: 100%;
   max-width: 720px;
   margin: 0 auto;
   padding: var(--fc-s6) var(--fc-s5);

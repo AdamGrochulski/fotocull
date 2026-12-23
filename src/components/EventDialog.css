@@ -1,11 +1,7 @@
-.event-dialog {
-  width: min(760px, calc(100vw - 2rem));
-  max-height: calc(100vh - 2rem);
-}
-
-.event-dialog .settings__body {
-  max-height: calc(100vh - 2rem);
-  overflow-y: auto;
+.ev-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fc-s4);
 }
 
 .ev-section {
@@ -17,10 +13,8 @@
 .ev-section h3 {
   margin: 0;
   color: var(--fc-text-muted);
-  font-size: var(--fc-fs-xs);
+  font-size: var(--fc-fs-sm);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .ev-hint {
@@ -138,9 +132,9 @@ select.ev-input {
   padding-right: 1.4rem;
 }
 
-.ev-input:focus {
-  border-color: var(--fc-line-hi);
-  outline: none;
+.ev-input:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: 0;
 }
 
 .ev-add {
@@ -150,10 +144,6 @@ select.ev-input {
 
 .ev-add .ev-input {
   flex: 1;
-}
-
-.ev-tabs {
-  align-self: flex-start;
 }
 
 .ev-row {
@@ -346,8 +336,6 @@ ul.ev-notes {
   color: var(--fc-text-muted);
   font-size: var(--fc-fs-xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .ev-tag {

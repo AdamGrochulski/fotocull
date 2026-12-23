@@ -11,7 +11,9 @@ import {
 import { useAppState, COMPARE_MAX } from "../state/appStore";
 import { sanitizeName } from "../lib/names";
 import { digitOf, focusByTab, focusInstead, hintOnly, releaseFocus, SHIFT_DIGITS, type Binding } from "../lib/keys";
-import { KeyLegend, useKeymap } from "./KeyLegend";
+import { DECIDE_KEYS } from "../lib/keyStyle";
+import { useKeymap } from "../shell/keymap";
+import { Button } from "../ui/Button";
 import { useSettings } from "../state/settings";
 import { attrsFor, type Attrs } from "../state/decisions";
 import { useBursts } from "../state/useBursts";
@@ -29,7 +31,7 @@ import {
 import { previewFrames, thumbFrames } from "../lib/frames";
 import { PhotoViewer, type PhotoViewerHandle } from "./PhotoViewer";
 import { GridView } from "./GridView";
-import { JobProgress } from "./JobProgress";
+import { Progress } from "../ui/Progress";
 import { openInEditor } from "../lib/editor";
 import { useFaces } from "../state/faces";
 import { AdjustPanel, useAdjustView, type AdjustTarget } from "./AdjustPanel";
@@ -37,7 +39,6 @@ import { SettingsButton } from "./SettingsDialog";
 import { EventButton } from "./EventDialog";
 import { CategoryPicker, FaceChips, LabelChips } from "./Labels";
 import { CaptureTime, ClockFix } from "./ClockFix";
-import { openEventDialog } from "../state/eventDialog";
 import { useT } from "../i18n";
 import type { MediaMeta, Photo } from "../types/photo";
 import { Icon } from "./Icon";
@@ -91,12 +92,8 @@ export function ReviewScreen() {
     return <GridView />;
   }
 
-  // Past the last photo → review is complete.
-  if (reviewIndex >= photos.length) {
-    return <ReviewComplete />;
-  }
-
-  return <ReviewCard photo={photos[reviewIndex]} />;
+  const photo = photos[reviewIndex];
+  return photo ? <ReviewCard photo={photo} /> : null;
 }
 
 function ReviewCard({ photo }: { photo: Photo }) {
@@ -117,10 +114,6 @@ function ReviewCard({ photo }: { photo: Photo }) {
     showGrid,
     decideMany,
     copyState,
-    copyStage,
-    copyProgress,
-    cancelCopy,
-    cancelling,
     earlier,
     reviewTotal,
     photoNumber,
@@ -172,7 +165,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
   const typed = useRef({ includeArw, newName });
   typed.current = { includeArw, newName };
   const zoomLock = settings.view.zoomLock;
-  const navArrows = settings.arrowKeys === "navigate";
+  const decideKeys = DECIDE_KEYS[settings.keyStyle];
   const preview = usePreview(photo.hash);
   const previewError = usePreviewError(photo.hash);
   useNeighbourPrefetch(photos, reviewIndex);
@@ -249,65 +242,47 @@ function ReviewCard({ photo }: { photo: Photo }) {
 
   const renameRef = useRef<HTMLInputElement>(null);
   const viewer = () => viewerRef.current;
-  const nav = navArrows;
-  // One table for the keys and the legend. With "navigate" arrows, ← and →
-  // only move; A and X decide.
+  // One table for the keys, the menu and the list of shortcuts.
   const keymap: Binding[] = [
-    {
-      keys: nav ? ["X", "Delete"] : ["ArrowLeft", "X", "Delete"],
-      run: reject,
-      hint: { label: lbl.reject, keys: nav ? ["X"] : ["ArrowLeft", "X"] },
-    },
-    {
-      keys: nav ? ["A", "Space"] : ["ArrowRight", "A", "Space"],
-      run: accept,
-      hint: { label: lbl.accept, keys: nav ? ["A"] : ["ArrowRight", "A"] },
-    },
-    {
-      keys: nav ? ["ArrowLeft", "["] : ["["],
-      run: reviewPrev,
-      repeat: true,
-      hint: nav ? { label: lbl.previous, keys: ["ArrowLeft"] } : undefined,
-    },
-    {
-      keys: nav ? ["ArrowRight", "]"] : ["]"],
-      run: reviewNext,
-      repeat: true,
-      hint: nav ? { label: lbl.next, keys: ["ArrowRight"] } : undefined,
-    },
-    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo, keys: ["U"] } },
+    { keys: decideKeys.keep, run: accept, hint: { label: lbl.accept } },
+    { keys: decideKeys.reject, run: reject, hint: { label: lbl.reject } },
+    { keys: decideKeys.previous, run: reviewPrev, repeat: true, hint: { label: lbl.previous } },
+    { keys: decideKeys.next, run: reviewNext, repeat: true, hint: { label: lbl.next } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo } },
     { keys: ["G"], run: () => (selecting ? false : showGrid()), hint: { label: lbl.grid } },
-    { keys: ["1"], run: () => viewer()?.actual(), hint: { label: "100%" } },
+    { keys: ["1"], run: () => viewer()?.actual(), hint: { label: "100%" }, menu: {} },
     {
       keys: SHIFT_DIGITS,
       run: (e) => toggleLabelKey([reviewIndex], digitOf(e) ?? 0),
       hint: { label: te.keys.categories, keys: ["Shift+1-9"] },
     },
-    { keys: ["Shift+0"], run: () => resetLabels([reviewIndex]), hint: { label: te.keys.resetAuto, more: true } },
-    { keys: ["K"], run: () => setPicker(true), hint: { label: te.keys.pick, more: true } },
-    { keys: ["E"], run: () => openEventDialog(), hint: { label: te.keys.event, more: true } },
-    { keys: ["T"], run: () => setClockFix(true), hint: { label: te.clock.key, more: true } },
+    { keys: ["Shift+0"], run: () => resetLabels([reviewIndex]), hint: { label: te.keys.resetAuto } },
+    { keys: ["K"], run: () => setPicker(true), hint: { label: te.keys.pick }, menu: {} },
+    { keys: ["T"], run: () => setClockFix(true), hint: { label: te.clock.key }, menu: {} },
     {
       keys: ["Y"],
       run: (e) => (groupSuggested[reviewIndex] ? (e.shiftKey ? dismissGroup : acceptGroup)([reviewIndex]) : false),
-      hint: { label: te.faces.keyAccept, more: true },
+      hint: { label: te.faces.keyAccept },
     },
     hintOnly(te.faces.keyDismiss, ["Shift+Y"]),
-    { keys: ["B"], run: () => setShowFaces((v) => !v), hint: { label: te.faces.keyBoxes, more: true } },
-    { keys: ["D"], run: () => (hasJpg ? setAdjustOpen((v) => !v) : false), hint: { label: te.adjust.key, more: true } },
-    { keys: ["\\"], run: () => setBefore((v) => !v), hint: { label: te.adjust.keyBefore, more: true } },
+    { keys: ["B"], run: () => setShowFaces((v) => !v), hint: { label: te.faces.keyBoxes }, menu: { checked: showFaces } },
+    {
+      keys: ["D"],
+      run: () => (hasJpg ? setAdjustOpen((v) => !v) : false),
+      hint: { label: te.adjust.key },
+      menu: { checked: adjustOpen, disabled: !hasJpg },
+    },
+    { keys: ["\\"], run: () => setBefore((v) => !v), hint: { label: te.adjust.keyBefore } },
     {
       keys: ["O"],
       run: () => void openInEditor([photos[reviewIndex]?.hash], t.review.editor),
-      hint: { label: t.review.editor.key, more: true },
+      hint: { label: t.review.editor.key },
+      menu: {},
     },
-    hintOnly(lbl.accept, ["Space"]),
-    hintOnly(lbl.undo, ["Backspace", "Mod+Z"]),
-    hintOnly(lbl.previousNext, ["[", "]"]),
     {
       keys: ["0"],
       run: () => decideMany([reviewIndex], null),
-      hint: { label: lbl.clear, more: true },
+      hint: { label: lbl.clear },
     },
     {
       keys: ["R"],
@@ -315,30 +290,30 @@ function ReviewCard({ photo }: { photo: Photo }) {
         earlierStatus === "noRaw"
           ? toggleAddRaw([reviewIndex])
           : hasArw && !earlierStatus && setIncludeArw((v) => !v),
-      hint: { label: "ARW", more: true },
+      hint: { label: "ARW" },
     },
-    { keys: ["N"], run: () => renameRef.current?.focus(), hint: { label: lbl.rename, more: true } },
+    { keys: ["N"], run: () => renameRef.current?.focus(), hint: { label: lbl.rename } },
     {
       keys: ["C"],
       run: () => (selecting ? openCompare() : startCompareSelect()),
-      hint: { label: lbl.compare, more: true },
+      hint: { label: lbl.compare },
+      menu: {},
     },
     { keys: ["Escape"], run: () => (selecting ? cancelCompare() : false) },
-    { keys: ["P"], run: () => viewer()?.togglePeaking(), hint: { label: lbl.peaking, more: true } },
-    { keys: ["J"], run: () => viewer()?.toggleClipping(), hint: { label: lbl.clipping, more: true } },
-    { keys: ["H"], run: toggleHistogram, hint: { label: lbl.histogram, more: true } },
-    { keys: ["F"], run: () => viewer()?.fit(), hint: { label: lbl.fit, more: true } },
-    { keys: ["L"], run: toggleZoomLock, hint: { label: lbl.lockZoom, more: true } },
+    { keys: ["P"], run: () => viewer()?.togglePeaking(), hint: { label: lbl.peaking } },
+    { keys: ["J"], run: () => viewer()?.toggleClipping(), hint: { label: lbl.clipping }, menu: {} },
+    { keys: ["H"], run: toggleHistogram, hint: { label: lbl.histogram }, menu: { checked: settings.view.histogram } },
+    { keys: ["F"], run: () => viewer()?.fit(), hint: { label: lbl.fit } },
+    { keys: ["L"], run: toggleZoomLock, hint: { label: lbl.lockZoom }, menu: { checked: zoomLock } },
     {
       keys: ["+", "="],
       run: () => viewer()?.zoomIn(),
       repeat: true,
-      hint: { label: lbl.zoom, keys: ["+", "-"], more: true },
+      hint: { label: lbl.zoom, keys: ["+", "-"] },
     },
     { keys: ["-", "_"], run: () => viewer()?.zoomOut(), repeat: true },
   ];
-  useKeymap(keymap);
-
+  useKeymap(keymap, t.shell.keymaps.choose);
 
   return (
     <div className="review">
@@ -351,18 +326,6 @@ function ReviewCard({ photo }: { photo: Photo }) {
           <span className="review-counter__sep">/</span>
           <span>{reviewTotal}</span>
         </div>
-        {copyStage === "copying" && (
-          <JobProgress
-            compact
-            label={tx.copyingJob}
-            done={copyProgress?.done ?? 0}
-            total={copyProgress?.total ?? 0}
-            bytesDone={copyProgress?.bytesDone}
-            bytesTotal={copyProgress?.bytesTotal}
-            onCancel={cancelCopy}
-            cancelling={cancelling}
-          />
-        )}
         <span className="review-top__right">
           <button
             className="fc-btn"
@@ -563,39 +526,30 @@ function ReviewCard({ photo }: { photo: Photo }) {
         )}
         {!selecting && !copyStatus && !earlierStatus && (
           <>
-            <button
-              className="fc-btn fc-btn--reject review-btn"
-              onClick={reject}
-              title={navArrows ? tx.rejectTitle : tx.rejectTitleArrows}
-            >
-              ← {t.common.reject}
-            </button>
-            <button
-              className="fc-btn fc-btn--keep review-btn"
-              onClick={accept}
-              title={navArrows ? tx.acceptTitle : tx.acceptTitleArrows}
-            >
-              {t.common.accept} →
-            </button>
+            <Button variant="reject" keys={decideKeys.reject[0]} pressed={existing?.kind === "reject"} onClick={reject}>
+              {t.common.reject}
+            </Button>
+            <Button variant="keep" keys={decideKeys.keep[0]} pressed={existing?.kind === "accept"} onClick={accept}>
+              {t.common.accept}
+            </Button>
           </>
         )}
       </div>
 
-      <KeyLegend bindings={keymap} />
       {picker && <CategoryPicker indices={[reviewIndex]} onClose={() => setPicker(false)} />}
       {clockFix && <ClockFix photo={photo} onClose={() => setClockFix(false)} />}
     </div>
   );
 }
 
-function ReviewComplete() {
+export function ReviewComplete() {
   const {
     photos,
     videos,
     destDir,
     decisions,
     videoDecisions,
-    reviewPrev,
+    showChoose,
     copyStage,
     copyProgress,
     pendingCopies,
@@ -606,22 +560,28 @@ function ReviewComplete() {
     reviewTotal,
     photoNumber,
     undo,
+    tally,
   } = useAppState();
   const t = useT();
   const lbl = t.review.keys;
   const tx = t.review.done;
+  const left = tally?.left ?? 0;
   const idle = copyStage !== "copying";
+  const lookOver = () => {
+    showChoose();
+    showGrid();
+  };
   const keymap: Binding[] = [
     {
       keys: ["Enter"],
       run: () => (idle ? void finish() : false),
       hint: idle ? { label: pendingCopies === 0 ? lbl.finish : lbl.copy } : undefined,
     },
-    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo, keys: ["U"] } },
-    { keys: ["[", "ArrowLeft"], run: reviewPrev, hint: { label: lbl.lastPhoto, keys: ["["] } },
-    { keys: ["G"], run: () => (photos.length ? showGrid() : false), hint: { label: lbl.grid } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo } },
+    { keys: ["["], run: () => showChoose(), hint: { label: lbl.back } },
+    { keys: ["G"], run: () => (photos.length ? lookOver() : false), hint: { label: lbl.grid } },
   ];
-  useKeymap(keymap);
+  useKeymap(keymap, t.shell.keymaps.done);
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => focusInstead(back.current), []);
 
@@ -635,8 +595,8 @@ function ReviewComplete() {
 
   return (
     <div className="review review--done">
-      <h2>{tx.title}</h2>
-      <p className="review-done-sub">{tx.reviewed(reviewTotal)}</p>
+      <h2>{left > 0 ? t.done.step : tx.title}</h2>
+      <p className="review-done-sub">{left > 0 ? t.choose.left(left) : tx.reviewed(reviewTotal)}</p>
 
       <div className="scan-stats">
         <Stat label={tx.accepted} value={accepted} />
@@ -651,10 +611,10 @@ function ReviewComplete() {
             {tx.noteBefore} <code>{destDir}</code> {tx.noteAfter}
           </p>
           <div className="review-done-actions">
-            <button ref={back} className="fc-btn" onClick={reviewPrev}>
+            <button ref={back} className="fc-btn" onClick={() => showChoose()}>
               ← {tx.backToLast}
             </button>
-            <button className="fc-btn" onClick={showGrid} disabled={photos.length === 0}>
+            <button className="fc-btn" onClick={lookOver} disabled={photos.length === 0}>
               <Icon name="grid" /> {tx.lookOver}
             </button>
             <button
@@ -672,7 +632,7 @@ function ReviewComplete() {
       )}
 
       {copyStage === "copying" && (
-        <JobProgress
+        <Progress
           label={tx.copyingJob}
           done={copyProgress?.done ?? 0}
           total={copyProgress?.total ?? pendingCopies}
@@ -683,7 +643,6 @@ function ReviewComplete() {
           cancelling={cancelling}
         />
       )}
-      <KeyLegend bindings={keymap} />
     </div>
   );
 }
@@ -1021,7 +980,7 @@ function CompareView() {
       hint: { label: lbl.frame, keys: ["1", "2", "3", "4"].slice(0, n) },
     },
     { keys: ["A"], run: () => cell()?.accept(), hint: { label: lbl.accept } },
-    { keys: ["X", "Delete"], run: () => cell()?.reject(), hint: { label: lbl.reject, keys: ["X"] } },
+    { keys: ["X", "Delete"], run: () => cell()?.reject(), hint: { label: lbl.reject } },
     { keys: ["R"], run: () => cell()?.toggleArw(), hint: { label: "ARW" } },
     {
       keys: SHIFT_DIGITS,
@@ -1034,37 +993,37 @@ function CompareView() {
       keys: ["[", "]"],
       run: (e) => pickFrame((active + (e.key === "[" ? n - 1 : 1)) % n),
       repeat: true,
-      hint: { label: lbl.previousNextFrame, more: true },
+      hint: { label: lbl.previousNextFrame },
     },
-    { keys: ["N"], run: () => cell()?.rename(), hint: { label: lbl.rename, more: true } },
-    { keys: ["0"], run: () => decideMany([indices[active]], null), hint: { label: lbl.clear, more: true } },
-    { keys: ["Shift+0"], run: () => resetLabels([indices[active]]), hint: { label: te.keys.resetAuto, more: true } },
-    { keys: ["K"], run: () => setPicker(true), hint: { label: te.keys.pick, more: true } },
+    { keys: ["N"], run: () => cell()?.rename(), hint: { label: lbl.rename } },
+    { keys: ["0"], run: () => decideMany([indices[active]], null), hint: { label: lbl.clear } },
+    { keys: ["Shift+0"], run: () => resetLabels([indices[active]]), hint: { label: te.keys.resetAuto } },
+    { keys: ["K"], run: () => setPicker(true), hint: { label: te.keys.pick }, menu: {} },
     {
       keys: ["O"],
       run: () => void openInEditor([photos[indices[active]]?.hash], t.review.editor),
-      hint: { label: t.review.editor.key, more: true },
+      hint: { label: t.review.editor.key },
     },
     {
       keys: ["Y"],
       run: (e) =>
         groupSuggested[indices[active]] ? (e.shiftKey ? dismissGroup : acceptGroup)([indices[active]]) : false,
-      hint: { label: te.faces.keyAccept, more: true },
+      hint: { label: te.faces.keyAccept },
     },
-    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo, keys: ["U"], more: true } },
-    { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: lbl.syncZoom, more: true } },
-    { keys: ["P"], run: () => cell()?.viewer()?.togglePeaking(), hint: { label: lbl.peaking, more: true } },
-    { keys: ["J"], run: () => cell()?.viewer()?.toggleClipping(), hint: { label: lbl.clipping, more: true } },
-    { keys: ["F"], run: () => cell()?.viewer()?.fit(), hint: { label: lbl.fit, more: true } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void undo("photos"), hint: { label: lbl.undo } },
+    { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: lbl.syncZoom }, menu: { checked: sync } },
+    { keys: ["P"], run: () => cell()?.viewer()?.togglePeaking(), hint: { label: lbl.peaking } },
+    { keys: ["J"], run: () => cell()?.viewer()?.toggleClipping(), hint: { label: lbl.clipping }, menu: {} },
+    { keys: ["F"], run: () => cell()?.viewer()?.fit(), hint: { label: lbl.fit } },
     {
       keys: ["+", "="],
       run: () => cell()?.viewer()?.zoomIn(),
       repeat: true,
-      hint: { label: lbl.zoom, keys: ["+", "-"], more: true },
+      hint: { label: lbl.zoom, keys: ["+", "-"] },
     },
     { keys: ["-", "_"], run: () => cell()?.viewer()?.zoomOut(), repeat: true },
   ];
-  useKeymap(keymap);
+  useKeymap(keymap, t.shell.keymaps.compare);
 
   return (
     <div className="review compare">
@@ -1105,7 +1064,6 @@ function CompareView() {
           />
         ))}
       </div>
-      <KeyLegend bindings={keymap} />
       {picker && <CategoryPicker indices={[indices[active]]} onClose={() => setPicker(false)} />}
     </div>
   );
