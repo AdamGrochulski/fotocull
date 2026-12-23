@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useAppState } from "../state/appStore";
 import { videoSrc } from "../lib/media";
 import { openDestFolder } from "../lib/fs";
-import { hintOnly, type Binding } from "../lib/keys";
+import { focusInstead, hintOnly, type Binding } from "../lib/keys";
 import { JobProgress } from "./JobProgress";
 import { KeyLegend, useKeymap } from "./KeyLegend";
-import { RenameField, releaseButtonFocus } from "./ReviewScreen";
+import { RenameField } from "./ReviewScreen";
 import { useT } from "../i18n";
 import type { Video } from "../types/video";
 import "./VideoReviewScreen.css";
@@ -51,11 +51,9 @@ function VideoCard({ clip }: { clip: Video }) {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   function accept() {
-    releaseButtonFocus();
     decideVideoCurrent("accept", { newName });
   }
   function reject() {
-    releaseButtonFocus();
     decideVideoCurrent("reject", { newName });
   }
   function togglePlay() {
@@ -75,8 +73,7 @@ function VideoCard({ clip }: { clip: Video }) {
     { keys: ["]"], run: () => goToVideo(videoIndex + 1), repeat: true },
     {
       keys: ["Space"],
-      // A focused <video> handles Space itself; anywhere else Space would
-      // press whatever button was clicked last.
+      // A focused <video> handles Space itself.
       run: (e) => ((e.target as HTMLElement | null)?.tagName === "VIDEO" ? false : togglePlay()),
       hint: { label: k.playPause },
     },
@@ -204,6 +201,8 @@ function VideoReviewComplete() {
     { keys: ["["], run: videoPrev, hint: { label: k.lastClip } },
   ];
   useKeymap(keymap);
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => focusInstead(back.current), []);
 
   const accepted = videoDecisions.filter((d) => d?.kind === "accept").length;
   const rejected = videoDecisions.filter((d) => d?.kind === "reject").length;
@@ -228,7 +227,7 @@ function VideoReviewComplete() {
             {tx.noteTo} <code>video/</code> {tx.noteIn} <code>{destDir}</code> {tx.noteRest}
           </p>
           <div className="review-done-actions">
-            <button className="fc-btn" onClick={videoPrev}>
+            <button ref={back} className="fc-btn" onClick={videoPrev}>
               {tx.back}
             </button>
             <button

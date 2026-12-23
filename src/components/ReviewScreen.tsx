@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useAppState, COMPARE_MAX } from "../state/appStore";
 import { sanitizeName } from "../lib/names";
-import { digitOf, hintOnly, SHIFT_DIGITS, type Binding } from "../lib/keys";
+import { digitOf, focusByTab, focusInstead, hintOnly, releaseFocus, SHIFT_DIGITS, type Binding } from "../lib/keys";
 import { KeyLegend, useKeymap } from "./KeyLegend";
 import { useSettings } from "../state/settings";
 import { attrsFor, type Attrs } from "../state/decisions";
@@ -78,13 +78,6 @@ function useNeighbourPrefetch(photos: Photo[], index: number) {
       cancelled = true;
     };
   }, [photos, index]);
-}
-
-/** After a mouse click on Accept/Reject the button keeps focus, and the next
- * Enter or Space would press it again on the following photo. Drop it. */
-export function releaseButtonFocus() {
-  const el = document.activeElement;
-  if (el instanceof HTMLButtonElement) el.blur();
 }
 
 export function ReviewScreen() {
@@ -248,11 +241,9 @@ function ReviewCard({ photo }: { photo: Photo }) {
   const viewerRef = useRef<PhotoViewerHandle>(null);
 
   function accept() {
-    releaseButtonFocus();
     decideCurrent("accept", { includeArw, newName });
   }
   function reject() {
-    releaseButtonFocus();
     decideCurrent("reject", { includeArw, newName });
   }
 
@@ -508,10 +499,7 @@ function ReviewCard({ photo }: { photo: Photo }) {
             type="checkbox"
             checked={hasArw ? includeArw : false}
             disabled={!hasArw}
-            onChange={(e) => {
-              setIncludeArw(e.currentTarget.checked);
-              e.currentTarget.blur();
-            }}
+            onChange={(e) => setIncludeArw(e.currentTarget.checked)}
           />
           <span>+ ARW</span>
         </label>
@@ -634,6 +622,8 @@ function ReviewComplete() {
     { keys: ["G"], run: () => (photos.length ? showGrid() : false), hint: { label: lbl.grid } },
   ];
   useKeymap(keymap);
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => focusInstead(back.current), []);
 
   const inReview = decisions.filter((_, i) => photoNumber(i) > 0);
   const accepted = inReview.filter((d) => d?.kind === "accept").length;
@@ -661,7 +651,7 @@ function ReviewComplete() {
             {tx.noteBefore} <code>{destDir}</code> {tx.noteAfter}
           </p>
           <div className="review-done-actions">
-            <button className="fc-btn" onClick={reviewPrev}>
+            <button ref={back} className="fc-btn" onClick={reviewPrev}>
               ← {tx.backToLast}
             </button>
             <button className="fc-btn" onClick={showGrid} disabled={photos.length === 0}>
@@ -1009,10 +999,15 @@ function CompareView() {
   const indices = [...compareSet].sort((a, b) => a - b);
   const { settings, updateView } = useSettings();
   const sync = settings.view.compareSync;
-  // The frame the keys act on: 1-4 or Tab picks it, a click too.
+  // The frame the keys act on: 1-4 or [ and ] pick it, a click or Tab
+  // into it too.
   const [active, setActive] = useState(0);
   const cells = useRef<(CellHandle | null)[]>([]);
   const cell = () => cells.current[active];
+  const pickFrame = (k: number) => {
+    releaseFocus(); // Space must not press a button of the frame just left
+    setActive(k);
+  };
   const n = indices.length;
 
   const keymap: Binding[] = [
@@ -1021,7 +1016,7 @@ function CompareView() {
       run: (e) => {
         const k = Number(e.key) - 1;
         if (k >= n) return false;
-        setActive(k);
+        pickFrame(k);
       },
       hint: { label: lbl.frame, keys: ["1", "2", "3", "4"].slice(0, n) },
     },
@@ -1036,9 +1031,10 @@ function CompareView() {
     { keys: ["Enter"], run: finishCompare, hint: { label: lbl.done } },
     { keys: ["Escape"], run: cancelCompare, hint: { label: lbl.back } },
     {
-      keys: ["Tab"],
-      run: (e) => setActive((a) => (a + (e.shiftKey ? n - 1 : 1)) % n),
-      hint: { label: lbl.nextFrame, more: true },
+      keys: ["[", "]"],
+      run: (e) => pickFrame((active + (e.key === "[" ? n - 1 : 1)) % n),
+      repeat: true,
+      hint: { label: lbl.previousNextFrame, more: true },
     },
     { keys: ["N"], run: () => cell()?.rename(), hint: { label: lbl.rename, more: true } },
     { keys: ["0"], run: () => decideMany([indices[active]], null), hint: { label: lbl.clear, more: true } },
@@ -1179,11 +1175,9 @@ function CompareCell({
 
   const decision = decisions[index];
   function accept() {
-    releaseButtonFocus();
     decideAt(index, "accept", { includeArw, newName });
   }
   function reject() {
-    releaseButtonFocus();
     decideAt(index, "reject", { includeArw, newName });
   }
   useImperativeHandle(handle, () => ({
@@ -1198,6 +1192,7 @@ function CompareCell({
     <div
       className={`compare-cell ${decision ? `is-${decision.kind}` : ""} ${active ? "is-active" : ""}`}
       onPointerDown={onActivate}
+      onFocus={() => focusByTab() && onActivate()}
     >
       <div className="compare-cell__stage">
         {hasJpg ? (
@@ -1244,10 +1239,7 @@ function CompareCell({
             type="checkbox"
             checked={hasArw ? includeArw : false}
             disabled={!hasArw}
-            onChange={(e) => {
-              setIncludeArw(e.currentTarget.checked);
-              e.currentTarget.blur();
-            }}
+            onChange={(e) => setIncludeArw(e.currentTarget.checked)}
           />
           <span>ARW</span>
         </label>

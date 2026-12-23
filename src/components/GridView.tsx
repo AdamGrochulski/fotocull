@@ -9,7 +9,7 @@ import { useBursts } from "../state/useBursts";
 import { namePreview, type Attrs } from "../state/decisions";
 import { sanitizeName } from "../lib/names";
 import { RenameField } from "./ReviewScreen";
-import { digitOf, DIGITS, hintOnly, SHIFT_DIGITS, type Binding } from "../lib/keys";
+import { digitOf, DIGITS, hintOnly, releaseFocus, SHIFT_DIGITS, type Binding } from "../lib/keys";
 import { KeyLegend, useKeymap } from "./KeyLegend";
 import { JobProgress } from "./JobProgress";
 import { SettingsButton } from "./SettingsDialog";
@@ -361,12 +361,15 @@ export function GridView() {
 
   // --- keyboard ---------------------------------------------------------------
   const pos = position.get(focus) ?? 0;
-  const move = (delta: number) => (e: KeyboardEvent) => {
-    const next = items[Math.max(0, Math.min(items.length - 1, pos + delta))];
+  const goTo = (at: number, e: KeyboardEvent) => {
+    const next = items[at];
     if (!next) return false;
+    releaseFocus(); // Enter is for this photo now
     scrollToFocus.current = true;
     select(next.index, e.shiftKey ? "range" : "only");
   };
+  const move = (delta: number) => (e: KeyboardEvent) =>
+    goTo(Math.max(0, Math.min(items.length - 1, pos + delta)), e);
   const page = Math.max(1, Math.floor(box.h / rowH));
   /** Select the cells of these photos (a block); false when none is shown. */
   const selectPhotos = (indices: number[]) => {
@@ -377,12 +380,7 @@ export function GridView() {
     setSelected(new Set(heads.map((it) => it.index)));
     return true;
   };
-  const moveRow = (steps: number) => (e: KeyboardEvent) => {
-    const next = items[moveRows(layout, pos, steps)];
-    if (!next) return false;
-    scrollToFocus.current = true;
-    select(next.index, e.shiftKey ? "range" : "only");
-  };
+  const moveRow = (steps: number) => (e: KeyboardEvent) => goTo(moveRows(layout, pos, steps), e);
   // Moving may auto-repeat; verdicts may not (a held key would sweep).
   // Ctrl+C is the system's (copy), not compare.
   const keymap: Binding[] = [

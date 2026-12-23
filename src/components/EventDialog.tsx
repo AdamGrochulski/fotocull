@@ -106,6 +106,17 @@ function Categories() {
   const t = useT().event;
   const td = t.dialog;
   const [adding, setAdding] = useState("");
+  const list = useRef<HTMLOListElement>(null);
+  const addInput = useRef<HTMLInputElement>(null);
+  /** Place of the category just deleted: its button had the focus. */
+  const removedAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (removedAt.current === null) return;
+    const buttons = list.current?.querySelectorAll<HTMLElement>(".ev-cat__remove") ?? [];
+    const next = buttons[Math.min(removedAt.current, buttons.length - 1)] ?? addInput.current;
+    removedAt.current = null;
+    next?.focus();
+  }, [categoryList]);
 
   const counts = useMemo(() => {
     const out = new Map<string, { auto: number; manual: number }>();
@@ -134,13 +145,14 @@ function Categories() {
     updateEvent({ categories: { [c.id]: { ...strip(c), name: clean } } });
   }
 
-  async function remove(c: OrderedCategory) {
+  async function remove(c: OrderedCategory, k: number) {
     // Labels set by hand on any photo of this destination, not just the listed ones.
     const byHand = Object.values(labels).filter((l) => l[c.id] === true).length;
     if (byHand > 0) {
       const ok = await ask(td.removeConfirm(c.name, byHand), { title: "fotocull", kind: "warning" });
       if (!ok) return;
     }
+    removedAt.current = k;
     deleteCategory(c.id);
   }
 
@@ -195,7 +207,7 @@ function Categories() {
         )}
       </div>
       <h3>{td.categories}</h3>
-      <ol className="ev-cats">
+      <ol className="ev-cats" ref={list}>
         {categoryList.map((c, k) => {
           const n = counts.get(c.id) ?? { auto: 0, manual: 0 };
           // The kind says nothing for categories an event kind made.
@@ -226,7 +238,13 @@ function Categories() {
                 >
                   <Icon name="down" />
                 </button>
-                <button className="fc-btn ev-icon" onClick={() => void remove(c)} title={td.removeTitle}>
+                <button
+                  className="fc-btn ev-icon ev-cat__remove"
+                  onClick={() => void remove(c, k)}
+                  // The focus moves to the next one: held Enter must not go on.
+                  onKeyDown={(e) => e.repeat && e.key === "Enter" && e.preventDefault()}
+                  title={td.removeTitle}
+                >
                   <Icon name="close" />
                 </button>
               </span>
@@ -236,6 +254,7 @@ function Categories() {
       </ol>
       <div className="ev-add">
         <input
+          ref={addInput}
           className="ev-input"
           value={adding}
           placeholder={td.addPlaceholder}

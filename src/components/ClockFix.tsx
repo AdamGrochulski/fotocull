@@ -5,6 +5,7 @@ import { formatOffset, nearHours, offsetFor } from "../lib/clock";
 import type { Clock } from "../lib/event";
 import type { Photo } from "../types/photo";
 import { useT } from "../i18n";
+import { Modal } from "./Modal";
 import "./Labels.css";
 
 /** When the photo was taken, after its camera's offset; click corrects it. */
@@ -37,8 +38,9 @@ export function ClockFix({ photo, onClose }: { photo: Photo; onClose: () => void
   );
   const [round, setRound] = useState(true);
   const input = useRef<HTMLInputElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    input.current?.focus();
+    (input.current ?? close.current)?.focus();
     input.current?.select();
   }, []);
 
@@ -58,71 +60,70 @@ export function ClockFix({ photo, onClose }: { photo: Photo; onClose: () => void
   }
 
   return (
-    <div className="picker-backdrop" onMouseDown={onClose}>
-      <div
-        className="picker clockfix"
-        role="dialog"
-        aria-label={t.title}
-        onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            save(final);
-          }
-        }}
-      >
-        <div className="picker__title">{t.title}</div>
-        <div className="clockfix__camera">
-          {t.camera(model)}
-          {serial && <span className="clockfix__serial"> {t.serial(serial)}</span>}
-        </div>
-        {exif === undefined ? (
-          <p className="clockfix__note">{t.noTime}</p>
-        ) : (
-          <>
-            <div className="clockfix__row">
-              <span>{t.exif}</span>
-              <span className="clockfix__mono">
-                {formatLocal(exif).date} {formatLocal(exif).time}
-              </span>
-            </div>
-            <label className="clockfix__row" title={t.realTitle}>
-              <span>{t.real}</span>
-              <input
-                ref={input}
-                className="picker__input clockfix__mono"
-                value={typed}
-                onChange={(e) => setTyped(e.currentTarget.value)}
-              />
+    <Modal
+      className="picker clockfix"
+      label={t.title}
+      onClose={onClose}
+      onKeyDown={(e) => {
+        // On a button Enter presses that button.
+        if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
+        e.preventDefault();
+        if (!e.repeat) save(final);
+      }}
+    >
+      <div className="picker__title">{t.title}</div>
+      <div className="clockfix__camera">
+        {t.camera(model)}
+        {serial && <span className="clockfix__serial"> {t.serial(serial)}</span>}
+      </div>
+      {exif === undefined ? (
+        <p className="clockfix__note">{t.noTime}</p>
+      ) : (
+        <>
+          <div className="clockfix__row">
+            <span>{t.exif}</span>
+            <span className="clockfix__mono">
+              {formatLocal(exif).date} {formatLocal(exif).time}
+            </span>
+          </div>
+          <label className="clockfix__row" title={t.realTitle}>
+            <span>{t.real}</span>
+            <input
+              ref={input}
+              className="picker__input clockfix__mono"
+              value={typed}
+              onChange={(e) => setTyped(e.currentTarget.value)}
+            />
+          </label>
+          <div className="clockfix__row">
+            <span>{t.offset}</span>
+            <span className="clockfix__mono">{final === undefined ? t.invalid : formatOffset(final)}</span>
+          </div>
+          {hours !== undefined && (
+            <label className="settings__choice">
+              <input type="checkbox" checked={round} onChange={(e) => setRound(e.currentTarget.checked)} />
+              <span>{t.round(formatOffset(hours))}</span>
             </label>
-            <div className="clockfix__row">
-              <span>{t.offset}</span>
-              <span className="clockfix__mono">{final === undefined ? t.invalid : formatOffset(final)}</span>
-            </div>
-            {hours !== undefined && (
-              <label className="settings__choice">
-                <input type="checkbox" checked={round} onChange={(e) => setRound(e.currentTarget.checked)} />
-                <span>{t.round(formatOffset(hours))}</span>
-              </label>
-            )}
-            <p className="clockfix__note">{t.applies(count)}</p>
-          </>
-        )}
-        <div className="clockfix__actions">
-          {stored !== 0 && (
-            <button className="fc-btn" onClick={() => save(0)}>
-              {t.clear}
-            </button>
           )}
+          <p className="clockfix__note">{t.applies(count)}</p>
+        </>
+      )}
+      <div className="clockfix__actions">
+        {stored !== 0 && (
+          <button className="fc-btn" onClick={() => save(0)}>
+            {t.clear}
+          </button>
+        )}
+        {exif === undefined ? (
+          <button ref={close} className="fc-btn" onClick={onClose}>
+            {t.close}
+          </button>
+        ) : (
           <button className="fc-btn fc-btn--primary" onClick={() => save(final)} disabled={final === undefined}>
             {t.save}
           </button>
-        </div>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }

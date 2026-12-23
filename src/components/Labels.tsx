@@ -6,6 +6,7 @@ import { resetAutoPatch, initials, type Label, type OrderedCategory } from "../l
 import { isStockCategory } from "../lib/templates";
 import { useT } from "../i18n";
 import { Icon } from "./Icon";
+import { Modal } from "./Modal";
 import "./Labels.css";
 
 /** A photo's categories as chips: dashed ones come from the clock, solid ones
@@ -137,10 +138,8 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
   const count = (id: string) => indices.filter((i) => photoLabels[i]?.some((l) => l.id === id)).length;
 
   function onKey(e: React.KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
+    if (e.key === "Tab") {
+      e.preventDefault(); // the filter is the only field
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
       setActive(Math.min(at + 1, rows - 1));
@@ -149,69 +148,59 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
       setActive(Math.max(at - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
+      if (e.repeat) return;
       if (shown[at]) toggleLabel(indices, shown[at].id);
       else if (canCreate) create();
     }
   }
 
   return (
-    <div className="picker-backdrop" onMouseDown={onClose}>
-      <div
-        className="picker"
-        role="dialog"
-        aria-label={t.picker.title(indices.length)}
-        onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={onKey}
-      >
-        <div className="picker__title">{t.picker.title(indices.length)}</div>
-        <input
-          ref={input}
-          className="picker__input"
-          value={query}
-          placeholder={t.picker.placeholder}
-          onChange={(e) => {
-            setQuery(e.currentTarget.value);
-            setActive(0);
-          }}
-        />
-        <ul className="picker__list" role="listbox">
-          {rows === 0 && <li className="picker__empty">{t.picker.empty}</li>}
-          {shown.map((c, k) => {
-            const n = count(c.id);
-            const state = n === 0 ? "" : n === indices.length ? <Icon name="check" /> : t.picker.some;
-            return (
-              <li
-                key={c.id}
-                role="option"
-                aria-selected={k === at}
-                className={`picker__item ${k === at ? "is-active" : ""} ${n === indices.length && n > 0 ? "is-on" : ""}`}
-                onMouseEnter={() => setActive(k)}
-                // Keep typing in the filter after a click.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => toggleLabel(indices, c.id)}
-              >
-                <kbd className="picker__key">{c.key ?? ""}</kbd>
-                <span className="picker__name">{c.name}</span>
-                <span className="picker__kind">{c.kind === "custom" && isStockCategory(c.id) ? "" : t.kinds[c.kind]}</span>
-                <span className="picker__state">{state}</span>
-              </li>
-            );
-          })}
-          {canCreate && (
+    <Modal className="picker" label={t.picker.title(indices.length)} onClose={onClose} onKeyDown={onKey}>
+      <div className="picker__title">{t.picker.title(indices.length)}</div>
+      <input
+        ref={input}
+        className="picker__input"
+        value={query}
+        placeholder={t.picker.placeholder}
+        onChange={(e) => {
+          setQuery(e.currentTarget.value);
+          setActive(0);
+        }}
+      />
+      <ul className="picker__list" role="listbox">
+        {rows === 0 && <li className="picker__empty">{t.picker.empty}</li>}
+        {shown.map((c, k) => {
+          const n = count(c.id);
+          const state = n === 0 ? "" : n === indices.length ? <Icon name="check" /> : t.picker.some;
+          return (
             <li
+              key={c.id}
               role="option"
-              aria-selected={at === shown.length}
-              className={`picker__item picker__item--new ${at === shown.length ? "is-active" : ""}`}
-              onMouseEnter={() => setActive(shown.length)}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={create}
+              aria-selected={k === at}
+              className={`picker__item ${k === at ? "is-active" : ""} ${n === indices.length && n > 0 ? "is-on" : ""}`}
+              onMouseEnter={() => setActive(k)}
+              onClick={() => toggleLabel(indices, c.id)}
             >
-              <kbd className="picker__key">+</kbd>
-              <span className="picker__name">{t.picker.create(query.trim())}</span>
+              <kbd className="picker__key">{c.key ?? ""}</kbd>
+              <span className="picker__name">{c.name}</span>
+              <span className="picker__kind">{c.kind === "custom" && isStockCategory(c.id) ? "" : t.kinds[c.kind]}</span>
+              <span className="picker__state">{state}</span>
             </li>
-          )}
-        </ul>
-      </div>
-    </div>
+          );
+        })}
+        {canCreate && (
+          <li
+            role="option"
+            aria-selected={at === shown.length}
+            className={`picker__item picker__item--new ${at === shown.length ? "is-active" : ""}`}
+            onMouseEnter={() => setActive(shown.length)}
+            onClick={create}
+          >
+            <kbd className="picker__key">+</kbd>
+            <span className="picker__name">{t.picker.create(query.trim())}</span>
+          </li>
+        )}
+      </ul>
+    </Modal>
   );
 }
