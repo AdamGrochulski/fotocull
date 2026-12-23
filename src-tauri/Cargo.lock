@@ -1269,6 +1269,7 @@ dependencies = [
  "kamadak-exif",
  "qcms",
  "rayon",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
@@ -1283,6 +1284,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tract-onnx",
  "walkdir",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
