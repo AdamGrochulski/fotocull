@@ -45,7 +45,18 @@ fast_image_resize = { version = "5", features = ["image"] }
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_WindowsProgramming",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+libc = "0.2"
 
 # Dependencies (image decoding, hashing) are optimized even in dev builds: an
 # unoptimized JPEG decode or SHA-256 is ~10x slower and makes `tauri dev` crawl.

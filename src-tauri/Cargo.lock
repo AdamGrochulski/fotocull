@@ -1262,11 +1262,13 @@ name = "fotocull"
 version = "1.5.1"
 dependencies = [
  "chrono",
+ "core-foundation 0.10.1",
  "fast_image_resize",
  "image",
  "jpeg-decoder",
  "jpeg-encoder",
  "kamadak-exif",
+ "libc",
  "qcms",
  "rayon",
  "rustix",
