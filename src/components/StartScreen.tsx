@@ -1,4 +1,5 @@
-import { useAppState, isSourceValid, isDestValid } from "../state/appStore";
+import { useAppState } from "../state/appStore";
+import { folderProblem } from "../lib/folders";
 import { baseName } from "../lib/paths";
 import type { DirStatus, FolderRole } from "../types/fs";
 import { UpdateBanner } from "./UpdateBanner";
@@ -24,7 +25,7 @@ function openLink(e: React.MouseEvent<HTMLAnchorElement>) {
  * The media scan (Stage 2) only starts once both valid folders are chosen.
  */
 export function StartScreen() {
-  const { loading, canProceed, startScan, scanError } = useAppState();
+  const { loading, canProceed, startScan, scanError, destStatus } = useAppState();
   const t = useT();
   const ts = t.screens.start;
 
@@ -53,7 +54,7 @@ export function StartScreen() {
         className="fc-btn fc-btn--primary start-screen__proceed"
         disabled={!canProceed || loading}
         onClick={startScan}
-        title={canProceed ? ts.scan : ts.needFolders}
+        title={canProceed ? ts.scan : destStatus?.overlaps ? ts.overlap : ts.needFolders}
       >
         {ts.scan} →
       </button>
@@ -80,7 +81,7 @@ function FolderCard({ role }: { role: FolderRole }) {
   const isSource = role === "source";
   const dir = isSource ? sourceDir : destDir;
   const status = isSource ? sourceStatus : destStatus;
-  const valid = isSource ? isSourceValid(status) : isDestValid(status);
+  const valid = !!status && folderProblem(role, status) === null;
   const label = isSource ? ts.source : ts.dest;
   const buttonLabel = dir ? ts.change : ts.choose;
   const recent = (isSource ? settings.recentSources : settings.recentDests).filter(
@@ -139,20 +140,14 @@ function ValidationMsg({
   const ts = useT().screens.start;
   if (!status) return null;
 
-  const valid = role === "source" ? isSourceValid(status) : isDestValid(status);
-  if (valid) {
+  const problem = folderProblem(role, status);
+  if (!problem) {
     return <div className="folder-card__msg is-ok">
         <Icon name="check" /> {ts.ok}
       </div>;
   }
 
-  let reason = ts.invalid;
-  if (!status.exists) reason = ts.notFound;
-  else if (!status.isDir) reason = ts.notDir;
-  else if (role === "source" && !status.readable) reason = ts.noRead;
-  else if (role === "dest" && !status.writable) reason = ts.noWrite;
-
   return <div className="folder-card__msg is-err">
-      <Icon name="close" /> {reason}
+      <Icon name="close" /> {ts[problem]}
     </div>;
 }

@@ -3,7 +3,10 @@ export interface DirStatus {
   exists: boolean;
   isDir: boolean;
   readable: boolean;
-  writable: boolean;
+  /** Null when not tested: the source, or a destination without a source yet. */
+  writable: boolean | null;
+  /** The destination is the source, inside it or around it. */
+  overlaps: boolean;
 }
 
 /** Role of the folder being picked. */

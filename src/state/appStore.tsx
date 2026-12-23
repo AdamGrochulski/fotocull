@@ -10,7 +10,8 @@ import {
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { checkDir, pickDirectory } from "../lib/fs";
+import { checkFolders, pickDirectory } from "../lib/fs";
+import { canScan } from "../lib/folders";
 import { scanSource, onScanProgress, type ScanProgress } from "../lib/scan";
 import { renamedTargets } from "../lib/manifest";
 import { indexMedia, onIndexProgress, type IndexProgress, type IndexResult } from "../lib/index";
@@ -27,6 +28,7 @@ import { cancelJob, isCancelled, newJobId } from "../lib/jobs";
 import { sanitizeName } from "../lib/names";
 import { warmPreviews } from "../lib/previews";
 import { withRecent } from "../lib/settingsStore";
+import { mayQuit, savedWithin } from "./leaving";
 import { useSettings } from "./settings";
 import { countFaces, faceCount, stopCountingFaces, subscribeFaces } from "./faces";
 import { clampAdjust, normalizeAdjust, type Adjust } from "../lib/adjust";
@@ -94,16 +96,8 @@ const KEY_DEST = "destDir";
 const LEGACY_SESSIONS_FILE = "sessions.json";
 /** Decisions are written to the destination this long after the last change. */
 const SAVE_DELAY_MS = 300;
-
-/** The source folder is OK when it exists, is a directory, and is readable. */
-export function isSourceValid(s: DirStatus | null): boolean {
-  return !!s && s.exists && s.isDir && s.readable;
-}
-
-/** The destination folder is OK when it exists, is a directory, and is writable. */
-export function isDestValid(s: DirStatus | null): boolean {
-  return !!s && s.exists && s.isDir && s.writable;
-}
+/** Closing the window waits this long for a save, and for a copy to stop. */
+const QUIT_WAIT_MS = 3000;
 
 /** Application phase. */
 export type Phase = "setup" | "scanning" | "scanned" | "review" | "summary";
@@ -146,7 +140,7 @@ interface AppState {
   /** Which sub-stage of "scanning" is active: file walk, then indexing (hash + EXIF). */
   scanStage: "scan" | "index" | null;
   indexProgress: IndexProgress | null;
-  /** Files that couldn't be read during indexing; left out of the review. */
+  /** Files and folders that couldn't be read; left out of the review. */
   unreadable: { path: string; error: string }[];
   /** Every readable photo of the last scan, including ones already handled:
    * the shoot report describes the whole shoot, not just what's left. */
@@ -270,7 +264,7 @@ interface AppState {
   /** Review progress couldn't be saved in the destination (offline, removed). */
   sessionError: string | null;
   /** Try saving review progress again now. */
-  retrySave: () => Promise<void>;
+  retrySave: () => Promise<boolean>;
   /** Undo the last change of photo or clip decisions. Returns the indices
    * put back, or null when there was nothing to undo. */
   undo: (media: MediaTab) => number[] | null;
@@ -420,8 +414,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const { store, settings, update: updateSettings } = useSettings();
   // The close handler is registered once; it reads the latest texts here.
   const t = useT();
-  const quitTexts = useRef(t.screens.quit);
-  quitTexts.current = t.screens.quit;
+  const texts = useRef(t.screens);
+  texts.current = t.screens;
   const [legacySessions, setLegacySessions] = useState<Store | null>(null);
   // The destination's session record lives in refs, not state: every change
   // builds on the latest value, so decisions made while a copy runs (or several
@@ -456,7 +450,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const pendingEvent = useRef<EventDelta>({});
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The save in progress; saves run one after another. */
-  const saving = useRef<Promise<void>>(Promise.resolve());
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
   const [sessionError, setSessionError] = useState<string | null>(null);
   /** Rename autocomplete pool (manifest history + this destination's sessions). */
   const [nameSuggestions, setNameSuggestions] = useState<string[]>([]);
@@ -466,6 +460,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [sourceStatus, setSourceStatus] = useState<DirStatus | null>(null);
   const [destStatus, setDestStatus] = useState<DirStatus | null>(null);
   const [loading, setLoading] = useState(true);
+  /** The folders last chosen; their check may still be running. */
+  const chosen = useRef<Record<FolderRole, string | null>>({ source: null, dest: null });
 
   const [phase, setPhase] = useState<Phase>("setup");
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -555,6 +551,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** Set by Cancel, so the scan doesn't start its next step. */
   const scanCancelled = useRef(false);
   const [cancelling, setCancelling] = useState(false);
+  /** Closing the window is saving or asking right now. */
+  const closing = useRef(false);
+  /** Starting a scan is saving or asking right now. */
+  const starting = useRef(false);
 
   function cancelActive() {
     setCancelling(true);
@@ -575,14 +575,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const savedSource = (await store?.get<string>(KEY_SOURCE)) ?? null;
         const savedDest = (await store?.get<string>(KEY_DEST)) ?? null;
 
-        if (savedSource) {
-          setSourceDir(savedSource);
-          setSourceStatus(await checkDir(savedSource, "source"));
-        }
-        if (savedDest) {
-          setDestDir(savedDest);
-          setDestStatus(await checkDir(savedDest, "dest"));
-        }
+        // A folder picked meanwhile counts more than the remembered one.
+        await applyFolders({
+          source: chosen.current.source ?? savedSource,
+          dest: chosen.current.dest ?? savedDest,
+        });
       } catch (err) {
         console.error("Failed to load remembered paths:", err);
       } finally {
@@ -595,30 +592,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Closing the window mid-copy loses the item in progress (it's rolled back
-  // on the next start), so ask first. Decisions not saved yet are saved.
+  // on the next start), so ask first. Decisions not saved yet are saved, and
+  // if that fails, losing them is asked about too.
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
-      if (!copyJob.current) {
-        await Promise.race([flushSession(), new Promise((r) => setTimeout(r, 3000))]);
-        return;
-      }
-      const texts = quitTexts.current;
-      const quit = await ask(texts.message, {
-        title: "fotocull",
-        kind: "warning",
-        okLabel: texts.quit,
-        cancelLabel: texts.keepCopying,
-      });
-      if (!quit) {
-        event.preventDefault();
-        return;
-      }
-      // Stop cleanly so no half-written file stays behind, but don't hang
-      // the quit on a slow disk.
-      const id = copyJob.current;
-      if (id) void cancelJob(id).catch(() => {});
-      await Promise.race([copyRun.current, new Promise((r) => setTimeout(r, 3000))]);
-      await Promise.race([flushSession(), new Promise((r) => setTimeout(r, 2000))]);
+      // Clicked again while the first click is saving or asking.
+      if (closing.current) return event.preventDefault();
+      closing.current = true;
+      const quit = await mayQuit({
+        copying: () => !!copyJob.current,
+        askStopCopy: () => {
+          const { message, quit, keepCopying } = texts.current.quit;
+          return askFirst(message, quit, keepCopying);
+        },
+        // Stop cleanly so no half-written file stays behind, but don't hang
+        // the quit on a slow disk.
+        stopCopy: async () => {
+          const id = copyJob.current;
+          if (id) void cancelJob(id).catch(() => {});
+          await Promise.race([copyRun.current, new Promise((r) => setTimeout(r, QUIT_WAIT_MS))]);
+        },
+        save: () => savedWithin(flushSession(), QUIT_WAIT_MS),
+        askLose: () => {
+          const { quit, quitAnyway, keepOpen } = texts.current.unsaved;
+          return askFirst(quit, quitAnyway, keepOpen);
+        },
+      }).finally(() => (closing.current = false));
+      if (!quit) event.preventDefault();
     });
     return () => {
       void unlisten.then((off) => off());
@@ -635,18 +635,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await chooseFolder(role, picked);
   }
 
+  /** Check both folders and show them. When another one is chosen before the
+   * check ends, that choice's own check covers both and this one is dropped. */
+  async function applyFolders(next: Record<FolderRole, string | null>) {
+    chosen.current = next;
+    const status = await checkFolders(next.source, next.dest);
+    if (chosen.current !== next) return;
+    setSourceDir(next.source);
+    setSourceStatus(status.source);
+    setDestDir(next.dest);
+    setDestStatus(status.dest);
+  }
+
   /** Use a folder (picked, or one of the recent ones). */
   async function chooseFolder(role: FolderRole, path: string) {
-    const status = await checkDir(path, role);
-    if (role === "source") {
-      setSourceDir(path);
-      setSourceStatus(status);
-      await store?.set(KEY_SOURCE, path);
-    } else {
-      setDestDir(path);
-      setDestStatus(status);
-      await store?.set(KEY_DEST, path);
-    }
+    await applyFolders({ ...chosen.current, [role]: path });
+    await store?.set(role === "source" ? KEY_SOURCE : KEY_DEST, path);
   }
 
   /** Save review progress to the destination soon: a burst of decisions is
@@ -657,15 +661,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   /** Save what changed since the last save to this computer's session file in
-   * the destination. Only refs are read, so a stale closure saves the latest. */
-  function flushSession(): Promise<void> {
+   * the destination; false when that failed. Only refs are read, so a stale
+   * closure saves the latest. */
+  function flushSession(): Promise<boolean> {
     if (saveTimer.current) {
       clearTimeout(saveTimer.current);
       saveTimer.current = null;
     }
     const run = saving.current.then(async () => {
       const saved = savedRef.current;
-      if (!saved.dest) return;
+      if (!saved.dest) return true;
       const photos = { ...reviewedRef.current };
       const videos = { ...videoReviewedRef.current };
       const names = namesRef.current.filter((n) => !saved.names.has(n));
@@ -676,7 +681,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
       const labels = { ...labelsRef.current };
       const eventDelta: EventDelta = { ...pendingEvent.current, labels: diffLabels(saved.labels, labels) };
-      if (isEmptyDelta(delta) && isEmptyEventDelta(eventDelta)) return;
+      if (isEmptyDelta(delta) && isEmptyEventDelta(eventDelta)) return true;
       try {
         if (!isEmptyDelta(delta)) {
           await sessionPut(saved.dest, delta);
@@ -700,10 +705,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
           savedRef.current = { ...savedRef.current, labels };
         }
         setSessionError(null);
+        return true;
       } catch (err) {
         // Kept in memory; the next decision or "Try again" saves it.
         console.error("Failed to save review progress:", err);
         setSessionError(String(err));
+        return false;
       }
     });
     saving.current = run;
@@ -732,9 +739,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPhase("setup");
   }
 
+  /** A question with "no" as the way out: closing it changes nothing. */
+  function askFirst(message: string, okLabel: string, cancelLabel: string): Promise<boolean> {
+    return ask(message, { title: "fotocull", kind: "warning", okLabel, cancelLabel });
+  }
+
+  /** Start a scan, unless decisions of the last review can't be saved and the
+   * person would rather keep them. */
   async function startScan() {
+    if (starting.current) return;
+    starting.current = true;
+    try {
+      const { scan, scanAnyway, goBack } = texts.current.unsaved;
+      if (!(await flushSession()) && !(await askFirst(scan, scanAnyway, goBack))) return;
+    } finally {
+      starting.current = false;
+    }
+    await runScan();
+  }
+
+  async function runScan() {
     if (!sourceDir || !destDir) return;
-    await flushSession();
     // Folders count as recent once they are used, not when picked by mistake.
     updateSettings({
       recentSources: withRecent(settings.recentSources, sourceDir),
@@ -771,12 +796,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const unlistenScan = await onScanProgress(setScanProgress);
     let found: Photo[];
     let foundVideos: Video[];
+    let bad: { path: string; error: string }[];
     const scanJob = newJobId("scan");
     activeJob.current = scanJob;
     try {
       const result = await scanSource(sourceDir, scanJob);
       found = result.photos;
       foundVideos = result.videos;
+      bad = [...result.unreadable];
     } catch (err) {
       if (isCancelled(err)) scanStopped();
       else {
@@ -810,6 +837,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const photoIndex = await index(photoPaths, "photo");
       const videoIndex = await index(foundVideos.map((v) => v.path), "video");
 
+      // Decisions that couldn't be saved here before may get through now.
+      if (savedRef.current.dest === destDir) await flushSession();
+
       // This destination's review history, from every computer that works on
       // it: rejects are a permanent skip-list, accepted-but-not-copied
       // decisions are restored later (resume).
@@ -817,9 +847,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const record = await sessionOpen(destDir, legacy);
       setSharedWith(record.otherComputers);
       const rev = record.photos;
-      reviewedRef.current = { ...rev };
       const vrev = record.videos;
-      videoReviewedRef.current = { ...vrev };
 
       // Rename autocomplete pool: manifest history (past copies) + names saved in
       // this destination's sessions. Merged, deduplicated, sorted.
@@ -827,9 +855,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const pool = Array.from(new Set([...record.names, ...manifestNames])).sort((a, b) =>
         a.localeCompare(b),
       );
-      setNames(pool);
       // Categories, labels and clocks of the event this destination holds.
       const ev = await eventOpen(destDir);
+      // Saves still going to the last destination end first; then everything
+      // changes over at once, so no save mixes the two.
+      for (let last; last !== saving.current; ) await (last = saving.current);
+      reviewedRef.current = { ...rev };
+      videoReviewedRef.current = { ...vrev };
+      setNames(pool);
       setLabels(ev.labels);
       setEventStored({
         info: ev.event,
@@ -848,7 +881,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
       setSessionError(null);
 
-      const bad: { path: string; error: string }[] = [];
       // One photo per content hash: the same file in two card folders is shown
       // and copied once. The copy with an ARW companion wins.
       const everything: Photo[] = [];
@@ -1620,7 +1652,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPhase("scanned");
   }
 
-  const canProceed = isSourceValid(sourceStatus) && isDestValid(destStatus);
+  const canProceed = canScan(sourceStatus, destStatus);
 
   const numbers = useMemo(() => {
     let n = 0;

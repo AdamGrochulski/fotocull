@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::manifest::{shard_files, write_atomic};
+use crate::roots::Roots;
 use crate::shard::{load_own, now_ms, read_json};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -268,9 +269,11 @@ fn put_in(state: &Sessions, dest_dir: &str, machine: &str, delta: SessionDelta, 
 #[tauri::command]
 pub async fn session_open(
     state: tauri::State<'_, Sessions>,
+    roots: tauri::State<'_, Roots>,
     dest_dir: String,
     legacy: Option<LegacyRecord>,
 ) -> Result<SessionView, String> {
+    roots.check_dest(&dest_dir)?;
     open_in(&state, &dest_dir, crate::machine::id(), legacy)
 }
 
@@ -278,9 +281,11 @@ pub async fn session_open(
 #[tauri::command]
 pub async fn session_put(
     state: tauri::State<'_, Sessions>,
+    roots: tauri::State<'_, Roots>,
     dest_dir: String,
     delta: SessionDelta,
 ) -> Result<(), String> {
+    roots.check_dest(&dest_dir)?;
     put_in(&state, &dest_dir, crate::machine::id(), delta, now_ms())
 }
 

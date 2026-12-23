@@ -3,7 +3,7 @@ import { enPlural, plPlural, type Shape } from "../plural";
 /** Polish decimal comma ("1,7"). */
 const plNum = (x: number, digits: number) => x.toFixed(digits).replace(".", ",");
 
-/** Start, scan, shoot report, summary, settings, update, save warning, quit. */
+/** Start, scan, shoot report, summary, settings, update, save warning, quit, unsaved decisions. */
 export const en = {
   start: {
     tagline: "Fast photo culling from your SD card: keep, reject, copy.",
@@ -21,11 +21,11 @@ export const en = {
     notSelected: "Not selected.",
     recent: "Recent",
     ok: "OK",
-    invalid: "Invalid folder.",
     notFound: "Path does not exist.",
     notDir: "Not a folder.",
     noRead: "No read permission.",
     noWrite: "No write permission.",
+    overlap: "Must be outside the source folder and not contain it.",
   },
   scan: {
     checking: "Checking files…",
@@ -57,8 +57,8 @@ export const en = {
       "the folder syncs, it is copied twice; nothing is lost.",
     unreadable: (n: number) =>
       n === 1
-        ? "1 file could not be read and was left out"
-        : `${n} files could not be read and were left out`,
+        ? "1 file or folder could not be read and was left out"
+        : `${n} files or folders could not be read and were left out`,
     total: "Photos total",
     pairs: "JPG+ARW pairs",
     jpgOnly: "JPG only",
@@ -204,6 +204,14 @@ export const en = {
     quit: "Quit",
     keepCopying: "Keep copying",
   },
+  unsaved: {
+    quit: "Your latest decisions aren't saved in the destination folder. Quit and lose them?",
+    quitAnyway: "Quit anyway",
+    keepOpen: "Keep open",
+    scan: "Your latest decisions aren't saved in the destination folder. Start a new scan and lose them?",
+    scanAnyway: "Scan anyway",
+    goBack: "Go back",
+  },
 };
 
 const zdjec = (n: number) => plPlural(n, "zdjęcie", "zdjęcia", "zdjęć");
@@ -227,11 +235,11 @@ export const pl: Shape<typeof en> = {
     notSelected: "Nie wybrano.",
     recent: "Ostatnie",
     ok: "OK",
-    invalid: "Nieprawidłowy folder.",
     notFound: "Ta ścieżka nie istnieje.",
     notDir: "To nie jest folder.",
     noRead: "Brak uprawnień do odczytu.",
     noWrite: "Brak uprawnień do zapisu.",
+    overlap: "Musi leżeć poza folderem źródłowym i go nie zawierać.",
   },
   scan: {
     checking: "Sprawdzam pliki…",
@@ -261,7 +269,7 @@ export const pl: Shape<typeof en> = {
       "to, co tam skopiowano lub odrzucono, jest pomijane także tutaj. Jeśli dwie osoby skopiują " +
       "to samo zdjęcie, zanim folder się zsynchronizuje, znajdzie się w nim dwa razy. Nic nie przepadnie.",
     unreadable: (n) =>
-      `Pominięto ${n} ${plPlural(n, "plik, którego", "pliki, których", "plików, których")} nie udało się odczytać`,
+      `Pominięto ${n} ${plPlural(n, "plik lub folder, którego", "pliki lub foldery, których", "plików lub folderów, których")} nie udało się odczytać`,
     total: "Wszystkie zdjęcia",
     pairs: "Pary JPG+ARW",
     jpgOnly: "Tylko JPG",
@@ -410,5 +418,13 @@ export const pl: Shape<typeof en> = {
       "pozostaną zaakceptowane na następny raz.",
     quit: "Zamknij",
     keepCopying: "Kopiuj dalej",
+  },
+  unsaved: {
+    quit: "Ostatnie decyzje nie są zapisane w folderze docelowym. Zamknąć i je stracić?",
+    quitAnyway: "Zamknij mimo to",
+    keepOpen: "Nie zamykaj",
+    scan: "Ostatnie decyzje nie są zapisane w folderze docelowym. Zacząć nowe skanowanie i je stracić?",
+    scanAnyway: "Skanuj mimo to",
+    goBack: "Wróć",
   },
 };

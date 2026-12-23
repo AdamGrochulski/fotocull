@@ -13,6 +13,8 @@ export interface ScanProgress {
 export interface ScanResult {
   photos: Photo[];
   videos: Video[];
+  /** Folders and files the walk could not read. */
+  unreadable: { path: string; error: string }[];
 }
 
 /** Run a recursive scan of the source folder. Returns photo pairs and clips.

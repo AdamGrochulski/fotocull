@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::manifest::{shard_files, write_atomic};
+use crate::roots::Roots;
 use crate::shard::{load_own, now_ms, read_json};
 
 /// A value and when it was written (ms since 1970); no value is a tombstone.
@@ -247,7 +248,12 @@ fn put_in(state: &Events, dest_dir: &str, machine: &str, delta: EventDelta, ts: 
 
 /// Open the destination's event: every computer's values merged.
 #[tauri::command]
-pub async fn event_open(state: tauri::State<'_, Events>, dest_dir: String) -> Result<EventView, String> {
+pub async fn event_open(
+    state: tauri::State<'_, Events>,
+    roots: tauri::State<'_, Roots>,
+    dest_dir: String,
+) -> Result<EventView, String> {
+    roots.check_dest(&dest_dir)?;
     Ok(open_in(&state, &dest_dir, crate::machine::id()))
 }
 
@@ -255,9 +261,11 @@ pub async fn event_open(state: tauri::State<'_, Events>, dest_dir: String) -> Re
 #[tauri::command]
 pub async fn event_put(
     state: tauri::State<'_, Events>,
+    roots: tauri::State<'_, Roots>,
     dest_dir: String,
     delta: EventDelta,
 ) -> Result<(), String> {
+    roots.check_dest(&dest_dir)?;
     put_in(&state, &dest_dir, crate::machine::id(), delta, now_ms())
 }
 
