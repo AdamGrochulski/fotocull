@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { ShootReport } from "../components/ShootReport";
+import { ShootReport } from "../steps/card/ShootReport";
 import { useAppState } from "../state/appStore";
 import { useT } from "../i18n";
 import { Dialog } from "../ui/Dialog";

@@ -105,13 +105,6 @@
   background: color-mix(in srgb, var(--fc-reject) 10%, transparent);
 }
 
-/* Card / panel */
-.fc-card {
-  background: var(--fc-panel);
-  border: 1px solid var(--fc-line);
-  border-radius: var(--fc-r-lg);
-}
-
 /* File chip (JPG / ARW) */
 .fc-chip {
   font-family: var(--fc-mono);
@@ -134,14 +127,6 @@
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--fc-text-faint);
-}
-
-/* Numeric readout (instrument) */
-.fc-readout {
-  font-family: var(--fc-mono);
-  font-size: var(--fc-fs-sm);
-  color: var(--fc-accent);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Text input */
@@ -169,7 +154,26 @@
   font-size: var(--fc-fs-sm);
 }
 
-/* The gear and the scroll of screens made to fill a whole window. */
-.start-screen__gear {
-  display: none;
+/* Figures of SummaryScreen. */
+.scan-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--fc-s3);
+}
+.scan-stat {
+  border: 1px solid var(--fc-line-hi);
+  border-radius: var(--fc-r);
+  padding: var(--fc-s4);
+  text-align: center;
+  background: var(--fc-panel);
+}
+.scan-stat__value {
+  font-size: var(--fc-fs-2xl);
+  font-weight: 700;
+  line-height: 1;
+}
+.scan-stat__label {
+  margin-top: var(--fc-s2);
+  font-size: var(--fc-fs-xs);
+  color: var(--fc-text-faint);
 }

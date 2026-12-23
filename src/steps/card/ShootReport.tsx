@@ -1,9 +1,9 @@
 import { useMemo, type ReactNode } from "react";
-import { getPreview, usePreviewsVersion } from "../lib/previews";
-import { shootReport, shutterLabel, type Tip } from "../lib/report";
-import { useSettings } from "../state/settings";
-import { useT, type Dict } from "../i18n";
-import type { Photo } from "../types/photo";
+import { getPreview, usePreviewsVersion } from "../../lib/previews";
+import { shootReport, shutterLabel, type Tip } from "../../lib/report";
+import { useSettings } from "../../state/settings";
+import { useT, type Dict } from "../../i18n";
+import type { Photo } from "../../types/photo";
 import "./ShootReport.css";
 
 /** Fewer photos than this say too little about how a shoot went. */
@@ -23,7 +23,7 @@ export function ShootReport({
   fallback?: ReactNode;
 }) {
   const t = useT();
-  const tr = t.screens.report;
+  const tr = t.report;
   const version = usePreviewsVersion();
   const gapMs = useSettings().settings.burstGapSec * 1000;
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -32,11 +32,8 @@ export function ShootReport({
   const pct = (k: number) => Math.round((k / r.measured) * 100);
 
   return (
-    <section className="report" aria-label={tr.title}>
-      <header className="report-head">
-        <h3>{tr.title}</h3>
-        <span className="report-head__sub">{tr.fromExif(r.measured)}</span>
-      </header>
+    <div className="report">
+      <p className="report-from">{tr.fromExif(r.measured)}</p>
 
       <div className="report-figures">
         <Figure
@@ -56,7 +53,7 @@ export function ShootReport({
           note={tr.framesInBursts(r.framesInBursts)}
         />
         <Figure
-          value={r.analysed ? String(r.overexposed) : "…"}
+          value={r.analysed ? String(r.overexposed) : "..."}
           label={tr.overexposed(r.overexposed)}
           warn={r.analysed > 0 && r.overexposed > r.analysed * 0.1}
           note={r.analysed < photos.length ? tr.checked(r.analysed, photos.length) : tr.allChecked}
@@ -94,12 +91,12 @@ export function ShootReport({
       ) : (
         <p className="report-ok">{tr.allGood}</p>
       )}
-    </section>
+    </div>
   );
 }
 
 /** A tip's headline and reason in the chosen language. */
-function tipText(d: Dict["screens"]["report"]["tips"], tip: Tip): { title: string; detail: string } {
+function tipText(d: Dict["report"]["tips"], tip: Tip): { title: string; detail: string } {
   switch (tip.code) {
     case "isoLimit":
       return {

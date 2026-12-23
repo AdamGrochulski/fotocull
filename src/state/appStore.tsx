@@ -10,7 +10,7 @@ import {
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { checkFolders, pickDirectory } from "../lib/fs";
+import { checkFolders } from "../lib/fs";
 import { scanSource, onScanProgress, type ScanProgress } from "../lib/scan";
 import { renamedTargets } from "../lib/manifest";
 import { indexMedia, onIndexProgress, type IndexProgress, type IndexResult } from "../lib/index";
@@ -27,6 +27,7 @@ import { cancelJob, cancellableWait, cancelWhile, isCancelled, newJobId } from "
 import { sanitizeName } from "../lib/names";
 import { warmPreviews } from "../lib/previews";
 import { withRecent } from "../lib/settingsStore";
+import { newCardSession, type CardSession } from "./cardSession";
 import { folderChoice, NO_FOLDERS, scanFolders, type Folders } from "./folderChoice";
 import { mayQuit, mayScan, saveAll, savedWithin } from "./leaving";
 import { progressSaver, withUnsaved, type Progress } from "./saving";
@@ -118,12 +119,17 @@ interface AppState {
   /** The destination of the running review. A folder picked later counts only
    * from the next scan. */
   destDir: string | null;
+  /** The source of the last scan. */
+  sourceDir: string | null;
+  /** Scans begun so far: tells one from the next. */
+  scanCount: number;
+  /** What the Card step knows about cards; it changes this in place. */
+  cardSession: CardSession;
   /** The remembered folders are being loaded. */
   loading: boolean;
-  /** Open the dialog and pick a folder for the given role. */
-  selectFolder: (role: FolderRole) => Promise<void>;
-  /** Use a folder without the picker (a recent one). */
-  chooseFolder: (role: FolderRole, path: string) => Promise<void>;
+  /** Use a folder for the next scan. A card (`isCard`) is found
+   * again by itself, so it isn't remembered as the last or a recent folder. */
+  chooseFolder: (role: FolderRole, path: string, isCard?: boolean) => Promise<void>;
   /** Both folders selected and checked, and no scan about to start. */
   canProceed: boolean;
 
@@ -452,6 +458,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [folders, setFolders] = useState<Folders>(NO_FOLDERS);
   const [choice] = useState(() => folderChoice(checkFolders, setFolders));
   const [destDir, setDestDir] = useState<string | null>(null);
+  const [sourceDir, setSourceDir] = useState<string | null>(null);
+  const [scanCount, setScanCount] = useState(0);
+  const [cardSession] = useState(newCardSession);
+  /** The source picked last, when it is a card. */
+  const cardPath = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [phase, setPhase] = useState<Phase>("setup");
@@ -626,19 +637,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  async function selectFolder(role: FolderRole) {
-    const title =
-      role === "source"
-        ? t.screens.start.pickSource
-        : t.screens.start.pickDest;
-    const picked = await pickDirectory(title);
-    if (!picked) return; // cancelled
-    await chooseFolder(role, picked);
-  }
-
   /** Use a folder (picked, or one of the recent ones). */
-  async function chooseFolder(role: FolderRole, path: string) {
+  async function chooseFolder(role: FolderRole, path: string, isCard = false) {
     void choice.choose(role, path);
+    if (role === "source") cardPath.current = isCard ? path : null;
+    if (isCard) return;
     await store?.set(role === "source" ? KEY_SOURCE : KEY_DEST, path);
   }
 
@@ -718,7 +721,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function runScan(sourceDir: string, destDir: string) {
     // Folders count as recent once they are used, not when picked by mistake.
     updateSettings({
-      recentSources: withRecent(settings.recentSources, sourceDir),
+      ...(sourceDir !== cardPath.current && { recentSources: withRecent(settings.recentSources, sourceDir) }),
       recentDests: withRecent(settings.recentDests, destDir),
     });
     scanCancelled.current = false;
@@ -726,6 +729,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     cancelScanWait.current = cancel;
     setCancelling(false);
     setPhase("scanning");
+    setSourceDir(sourceDir);
+    setScanCount((n) => n + 1);
     setScanError(null);
     setScanProgress(null);
     setIndexProgress(null);
@@ -1697,8 +1702,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value: AppState = {
     folders,
     destDir,
+    sourceDir,
+    scanCount,
+    cardSession,
     loading,
-    selectFolder,
     chooseFolder,
     canProceed,
     phase,

@@ -1,0 +1,210 @@
+.card-step {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.card-step__column {
+  width: min(620px, calc(100% - 2 * var(--fc-s4)));
+  margin: auto;
+  padding: var(--fc-s5) 0;
+}
+.card-step p {
+  margin: 0;
+}
+
+.card-title {
+  margin: 0 0 var(--fc-s1);
+  overflow-wrap: anywhere;
+  font-size: var(--fc-type-hero);
+  font-weight: var(--fc-w-strong);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+.card-text,
+.card-problem {
+  overflow-wrap: anywhere;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-large);
+}
+.card-problem {
+  color: var(--fc-reject);
+}
+.card-problem b {
+  font-weight: var(--fc-w-strong);
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fc-s2);
+  margin: 18px 0;
+}
+
+/* --- the strip --- */
+.card-peek {
+  display: flex;
+  gap: var(--fc-s1);
+  height: 120px;
+  margin-bottom: 20px;
+}
+.card-peek__slot {
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  background: #333333;
+  color: var(--fc-open);
+}
+.card-peek__slot img {
+  display: block;
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+}
+.card-peek__slot .fc-icon {
+  width: 24px;
+  height: 24px;
+}
+
+/* --- the scan --- */
+.card-step .ui-progress {
+  width: 100%;
+}
+.card-walk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fc-s3);
+  box-sizing: content-box;
+  min-height: var(--fc-h-s);
+  padding-bottom: 14px; /* where the bar will be */
+}
+.card-walk .ui-button {
+  margin-right: calc(-1 * var(--fc-s3));
+}
+
+/* --- where photos go, and what else there is to know --- */
+.card-dest {
+  margin-top: 26px;
+  padding-top: var(--fc-s4);
+  border-top: 1px solid #444444;
+  color: var(--fc-soft);
+}
+.card-dest p {
+  overflow-wrap: anywhere;
+}
+.card-dest b {
+  color: var(--fc-ink);
+  font-weight: var(--fc-w-strong);
+}
+.card-dest .ui-button {
+  margin-left: var(--fc-s1);
+}
+.card-notes {
+  margin-top: var(--fc-s3);
+  color: var(--fc-soft);
+}
+.card-notes .ui-button {
+  margin-left: -2px;
+}
+.card-notes:empty {
+  display: none;
+}
+
+/* --- folders to choose from --- */
+.card-recent h2 {
+  margin: var(--fc-s5) 0 var(--fc-s1);
+  font-size: var(--fc-type);
+  font-weight: var(--fc-w-strong);
+}
+.card-rows {
+  margin: 0 -10px;
+  padding: 0;
+  list-style: none;
+}
+.card-title ~ .card-rows {
+  margin-top: var(--fc-s3);
+}
+.card-rows__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--fc-radius);
+  background: transparent;
+  color: var(--fc-soft);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--fc-fast);
+}
+.card-rows__row:not(:disabled):hover {
+  background: var(--fc-hot-raise);
+}
+.card-rows__row:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: -2px;
+}
+.card-rows__row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.card-rows__row .fc-icon {
+  width: 18px;
+  height: 18px;
+}
+.card-rows__name,
+.card-rows__path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-rows__name {
+  flex: 0 1 auto;
+  max-width: 60%;
+  color: var(--fc-ink);
+  font-weight: var(--fc-w-control);
+}
+.card-rows__path {
+  flex: 1 1 0;
+  font-size: var(--fc-type-small);
+}
+.card-rows__note.is-error {
+  color: var(--fc-reject);
+}
+
+/* --- files that were left out --- */
+.card-unread {
+  margin: 0;
+  padding: 0;
+  color: var(--fc-soft);
+  list-style: none;
+}
+.card-unread li {
+  padding: var(--fc-s1) 0;
+  overflow-wrap: anywhere;
+}
+.card-unread span {
+  color: var(--fc-ink);
+}
+
+/* --- a newer version --- */
+.card-update {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fc-s2);
+  padding: var(--fc-s1) var(--fc-s4);
+  background: var(--fc-desk);
+  color: var(--fc-soft);
+}
+.card-update__text {
+  margin-right: var(--fc-s2);
+  overflow-wrap: anywhere;
+}

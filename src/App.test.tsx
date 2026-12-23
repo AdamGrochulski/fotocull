@@ -2,7 +2,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { openApp, openReview, shownPhoto } from "./test/app";
+import { openApp, openReview, scanFolder, shownPhoto } from "./test/app";
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const step = (name: RegExp) => within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name });
@@ -28,8 +28,8 @@ function focus(el: HTMLElement) {
 describe("a review from start to copy", () => {
   it("scans the card, takes decisions, undoes one and copies", async () => {
     const { backend, user } = await openApp();
-    await user.click(await screen.findByRole("button", { name: /^Scan/ }));
-    await user.click(await screen.findByRole("button", { name: /^Start review/ }));
+    await scanFolder(user);
+    await user.click(button("Start choosing"));
     expect(shownPhoto()).toBe("DSC00001");
 
     await user.keyboard("a");

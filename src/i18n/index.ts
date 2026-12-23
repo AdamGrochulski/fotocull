@@ -7,12 +7,13 @@ import * as grid from "./sections/grid";
 import * as event from "./sections/event";
 import * as shell from "./sections/shell";
 import * as card from "./sections/card";
+import * as report from "./sections/report";
 import * as choose from "./sections/choose";
 import * as done from "./sections/done";
 
 const en = {
   common: common.en,
-  /** Start, scan, shoot report, summary, settings, update, save warning. */
+  /** Summary, settings, save warning, quit, unsaved decisions. */
   screens: screens.en,
   /** Single view, compare, the photo viewer, review complete. */
   review: review.en,
@@ -23,6 +24,7 @@ const en = {
   /** The frame around every step: menu, shortcuts, errors. */
   shell: shell.en,
   card: card.en,
+  report: report.en,
   choose: choose.en,
   done: done.en,
 };
@@ -38,6 +40,7 @@ const pl: Dict = {
   event: event.pl,
   shell: shell.pl,
   card: card.pl,
+  report: report.pl,
   choose: choose.pl,
   done: done.pl,
 };

@@ -50,9 +50,9 @@ function pressedButton(buttons: unknown, yes: boolean): string {
 }
 
 /**
- * A Tauri backend in memory, enough for the whole app: a card at /card, a
- * destination at /dest, both already chosen. A command it doesn't know fails
- * the test by name (`unknownCommands`).
+ * A Tauri backend in memory, enough for the whole app: photos at /card, the
+ * last folder, and a destination at /dest. No card is connected (`find_cards`).
+ * A command it doesn't know fails the test by name (`unknownCommands`).
  */
 export function mockBackend(options: BackendOptions = {}): Backend {
   const { photos = 3, videos = 0, exif = true, confirms = true, settings, event, commands } = options;
@@ -88,6 +88,7 @@ export function mockBackend(options: BackendOptions = {}): Backend {
     // Writing is only tested in a destination checked against its source.
     check_dir: ({ source }) =>
       ({ exists: true, isDir: true, readable: true, writable: source ? true : null, overlaps: false }) satisfies DirStatus,
+    find_cards: () => [],
     scan_source: () =>
       ({
         photos: names.map((n) => ({
