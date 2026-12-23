@@ -42,7 +42,7 @@ async function open(cards: Card[], options: BackendOptions & { stored?: Record<s
   const backend = mockBackend({
     ...rest,
     commands: {
-      find_cards: () => now,
+      find_cards: () => ({ cards: now, busy: false }),
       "plugin:store|get": ({ key }) => [store[key as string] ?? null, store[key as string] != null],
       "plugin:store|set": ({ key, value }) => void (store[key as string] = value),
       cancel_job: () => true,
@@ -220,7 +220,7 @@ describe("a card taken out", () => {
   it("just before the end leaves no half result", async () => {
     let cards = [SONY];
     const job = held<unknown>();
-    await open([], { commands: { find_cards: () => cards, scan_source: job.run } });
+    await open([], { commands: { find_cards: () => ({ cards, busy: false }), scan_source: job.run } });
     await screen.findByRole("button", { name: "Cancel" });
     cards = [];
     await job.end({ photos: [photo(1)], videos: [], unreadable: [{ path: "/media/SONY/DCIM/101", error: "gone" }] });

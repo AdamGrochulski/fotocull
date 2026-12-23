@@ -108,7 +108,7 @@ export function mockBackend(options: BackendOptions = {}): Backend {
     // Writing is only tested in a destination checked against its source.
     check_dir: ({ source }) =>
       ({ exists: true, isDir: true, readable: true, writable: source ? true : null, overlaps: false }) satisfies DirStatus,
-    find_cards: () => [],
+    find_cards: () => ({ cards: [], busy: false }),
     scan_source: () =>
       ({
         photos: names.map((n) => ({
