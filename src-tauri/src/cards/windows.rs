@@ -7,7 +7,9 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::{ERROR_NOT_READY, ERROR_NO_MEDIA_IN_DRIVE};
+use windows_sys::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_INVALID_FUNCTION, ERROR_NOT_READY, ERROR_NOT_SUPPORTED, ERROR_NO_MEDIA_IN_DRIVE,
+};
 use windows_sys::Win32::Storage::FileSystem::{
     GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
 };
@@ -46,9 +48,23 @@ pub fn volumes() -> Vec<Volume> {
 }
 
 /// The number of the medium in a drive (it changes with every card put in);
-/// nothing for an empty reader.
-pub fn medium(root: &Path) -> Option<u32> {
-    media_count(&open(root.to_str()?.trim_end_matches('\\')).ok()?)
+/// nothing for an empty reader. An error means the drive did not say.
+pub fn medium(root: &Path) -> io::Result<Option<u32>> {
+    let root = root.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+    answer(open(root.trim_end_matches('\\')).and_then(|device| media_count(&device)))
+}
+
+fn answer(count: io::Result<u32>) -> io::Result<Option<u32>> {
+    let error = match count {
+        Ok(count) => return Ok(Some(count)),
+        Err(e) => e,
+    };
+    match error.raw_os_error().map(|code| code as u32) {
+        Some(ERROR_NOT_READY | ERROR_NO_MEDIA_IN_DRIVE | ERROR_FILE_NOT_FOUND) => Ok(None),
+        // A driver that does not count never does, so this stays the same.
+        Some(ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED) => Ok(Some(0)),
+        _ => Err(error),
+    }
 }
 
 /// The device behind a letter, with no read or write access: enough to ask
@@ -60,7 +76,7 @@ fn open(drive: &str) -> io::Result<File> {
         .open(format!(r"\\.\{drive}"))
 }
 
-fn media_count(device: &File) -> Option<u32> {
+fn media_count(device: &File) -> io::Result<u32> {
     let mut count = 0u32;
     let mut returned = 0u32;
     // SAFETY: the output buffer is `count`, with its size.
@@ -76,19 +92,15 @@ fn media_count(device: &File) -> Option<u32> {
             null_mut(),
         )
     };
-    if ok != 0 {
-        return Some(count);
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
     }
-    let code = io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32;
-    // Any other answer does not say that the reader is empty.
-    (code != ERROR_NOT_READY && code != ERROR_NO_MEDIA_IN_DRIVE).then_some(0)
+    Ok(count)
 }
 
 /// Serial number and label of a volume.
-pub fn identity(root: &Path) -> Identity {
-    let Some(root) = root.to_str().map(wide) else {
-        return Identity::default();
-    };
+pub fn identity(root: &Path) -> io::Result<Identity> {
+    let root = root.to_str().map(wide).ok_or(io::ErrorKind::InvalidInput)?;
     let mut label = [0u16; 261];
     let mut serial = 0u32;
     // SAFETY: `root` ends with a zero, `label` is passed with its length, and
@@ -106,13 +118,13 @@ pub fn identity(root: &Path) -> Identity {
         )
     };
     if ok == 0 {
-        return Identity::default();
+        return Err(io::Error::last_os_error());
     }
     let end = label.iter().position(|c| *c == 0).unwrap_or(label.len());
-    Identity {
+    Ok(Identity {
         id: (serial != 0).then(|| format!("{:04X}-{:04X}", serial >> 16, serial & 0xffff)),
         label: Some(String::from_utf16_lossy(&label[..end])),
-    }
+    })
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -134,13 +146,26 @@ mod tests {
 
     #[test]
     fn asks_a_real_drive() {
-        assert!(medium(&system_drive()).is_some());
-        assert_eq!(identity(&system_drive()).id.map(|id| id.len()), Some(9));
+        assert!(medium(&system_drive()).unwrap().is_some());
+        assert_eq!(identity(&system_drive()).unwrap().id.map(|id| id.len()), Some(9));
     }
 
     #[test]
     fn missing_drive() {
-        assert_eq!(medium(Path::new("?:\\")), None);
-        assert_eq!(identity(Path::new("no such root")), Identity::default());
+        assert!(!matches!(medium(Path::new("?:\\")), Ok(Some(_))));
+        assert!(identity(Path::new("no such root")).is_err());
+    }
+
+    #[test]
+    fn unknown_error_is_no_answer() {
+        let of = |code: u32| answer(Err(io::Error::from_raw_os_error(code as i32)));
+        assert_eq!(answer(Ok(7)).unwrap(), Some(7));
+        assert_eq!(of(ERROR_NOT_READY).unwrap(), None);
+        assert_eq!(of(ERROR_NO_MEDIA_IN_DRIVE).unwrap(), None);
+        assert_eq!(of(ERROR_NOT_SUPPORTED).unwrap(), Some(0));
+        // ERROR_MEDIA_CHANGED, ERROR_IO_DEVICE, ERROR_ACCESS_DENIED.
+        for code in [1110, 1117, 5] {
+            assert!(of(code).is_err(), "{code}");
+        }
     }
 }
