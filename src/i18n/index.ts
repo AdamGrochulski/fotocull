@@ -12,9 +12,9 @@ import * as done from "./sections/done";
 
 const en = {
   common: common.en,
-  /** Start, scan, shoot report, summary, settings, update, save warning. */
+  /** Start, scan, shoot report, settings, update, save warning. */
   screens: screens.en,
-  /** Single view, compare, the photo viewer, review complete. */
+  /** Single view, compare, the photo viewer. */
   review: review.en,
   /** Grid, videos, media tabs, job progress. */
   grid: grid.en,

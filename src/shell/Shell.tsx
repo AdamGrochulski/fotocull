@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { EventDialog } from "../components/EventDialog";
+import { EventDialog } from "../event/EventDialog";
 import { SettingsDialog } from "../components/SettingsDialog";
 import type { Binding } from "../lib/keys";
 import { useAppState } from "../state/appStore";

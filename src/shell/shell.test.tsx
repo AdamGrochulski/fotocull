@@ -141,7 +141,7 @@ describe("the copy and the steps", () => {
     await user.click(button(/^Copy 1/));
     await waitFor(() => expect(backend.count("copy_media")).toBe(1));
     copy.end();
-    expect(await screen.findByText(/^Copied 1 photo/)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /^1\sphoto copied$/ })).toBeTruthy();
     await user.click(step("Choose"));
     await user.keyboard("a");
     await user.click(step("Done"));

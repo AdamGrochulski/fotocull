@@ -1,6 +1,6 @@
 import { enPlural, plPlural, type Shape } from "../plural";
 
-/** Single view, compare, the photo viewer, review complete. */
+/** Single view, compare, the photo viewer. */
 export const en = {
   /** Names of the keys, in the menu and the list of shortcuts. */
   keys: {
@@ -19,8 +19,6 @@ export const en = {
     fit: "Fit",
     lockZoom: "Lock zoom",
     zoom: "Zoom",
-    finish: "Finish",
-    copy: "Copy",
     frame: "Frame",
     previousNextFrame: "Previous / next frame",
     done: "Done",
@@ -31,7 +29,6 @@ export const en = {
     results: "Results",
     /** In the counter, for a photo from an earlier session. */
     earlier: "earlier",
-    copyingJob: "Copying",
     grid: "Grid",
     gridTitle: "All photos in a grid, bursts stacked (G)",
     compare: "Compare",
@@ -91,26 +88,6 @@ export const en = {
     rejected: "Rejected",
     renamePlaceholder: (name: string) => `Rename… (${name})`,
   },
-  done: {
-    title: "Review complete",
-    reviewed: (n: number) => `Reviewed all ${n} ${enPlural(n, "photo", "photos")}.`,
-    accepted: "Accepted",
-    rejected: "Rejected",
-    withArw: "With ARW",
-    renamed: "Renamed",
-    /** Around the destination folder: "...copied to <folder> and recorded...". */
-    noteBefore: "Accepted photos will be copied to",
-    noteAfter: "and recorded in the manifest. The source is never touched.",
-    backToLast: "Back to last photo",
-    lookOver: "Look over in grid",
-    finish: "Finish",
-    finishTitle: "Nothing left to copy: finish the session",
-    copyN: (n: number) => `Copy ${n} accepted`,
-    copyTitle: "Copy accepted",
-    videos: (n: number) =>
-      `Includes ${n} accepted ${enPlural(n, "video", "videos")} from the Videos tab.`,
-    copyingJob: "Copying",
-  },
   viewer: {
     loadFailed: "Could not load JPG preview.",
     inspect: (name: string) => `Inspect ${name}`,
@@ -159,8 +136,6 @@ export const pl: Shape<typeof en> = {
     fit: "Dopasuj",
     lockZoom: "Blokada powiększenia",
     zoom: "Powiększenie",
-    finish: "Zakończ",
-    copy: "Kopiuj",
     frame: "Klatka",
     previousNextFrame: "Poprzednia / następna klatka",
     done: "Gotowe",
@@ -170,7 +145,6 @@ export const pl: Shape<typeof en> = {
   single: {
     results: "Wyniki",
     earlier: "wcześniej",
-    copyingJob: "Kopiowanie",
     grid: "Siatka",
     gridTitle: "Wszystkie zdjęcia w siatce, serie zgrupowane (G)",
     compare: "Porównaj",
@@ -229,25 +203,6 @@ export const pl: Shape<typeof en> = {
     accepted: "Zaakceptowane",
     rejected: "Odrzucone",
     renamePlaceholder: (name) => `Zmień nazwę… (${name})`,
-  },
-  done: {
-    title: "Przegląd zakończony",
-    reviewed: (n) => `Przejrzano ${n} ${plPlural(n, "zdjęcie", "zdjęcia", "zdjęć")}.`,
-    accepted: "Zaakceptowane",
-    rejected: "Odrzucone",
-    withArw: "Z ARW",
-    renamed: "Z nową nazwą",
-    noteBefore: "Zaakceptowane zdjęcia zostaną skopiowane do",
-    noteAfter: "i zapisane w manifeście. Źródło zostaje nietknięte.",
-    backToLast: "Wróć do ostatniego zdjęcia",
-    lookOver: "Przejrzyj w siatce",
-    finish: "Zakończ",
-    finishTitle: "Nie ma nic do skopiowania: zakończ sesję",
-    copyN: (n) => `Kopiuj zaakceptowane (${n})`,
-    copyTitle: "Kopiuj zaakceptowane",
-    videos: (n) =>
-      `W tym ${n} ${plPlural(n, "zaakceptowany film", "zaakceptowane filmy", "zaakceptowanych filmów")} z zakładki Filmy.`,
-    copyingJob: "Kopiowanie",
   },
   viewer: {
     loadFailed: "Nie udało się wczytać podglądu JPG.",

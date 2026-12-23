@@ -3,7 +3,7 @@ import { enPlural, plPlural, type Shape } from "../plural";
 /** Polish decimal comma ("1,7"). */
 const plNum = (x: number, digits: number) => x.toFixed(digits).replace(".", ",");
 
-/** Start, scan, shoot report, summary, settings, update, save warning, quit, unsaved decisions. */
+/** Start, scan, shoot report, settings, update, save warning, quit, unsaved decisions. */
 export const en = {
   start: {
     tagline: "Fast photo culling from your SD card: keep, reject, copy.",
@@ -125,32 +125,6 @@ export const en = {
           "windows, or turn on zebras.",
       },
     },
-  },
-  summary: {
-    title: "Session complete",
-    copied: (photos: number, videos: number, files: number) =>
-      "Copied " +
-      [
-        photos > 0 || videos === 0 ? `${photos} ${enPlural(photos, "photo", "photos")}` : "",
-        videos > 0 ? `${videos} ${enPlural(videos, "video", "videos")}` : "",
-      ]
-        .filter(Boolean)
-        .join(" and ") +
-      ` (${files} ${enPlural(files, "file", "files")}).`,
-    accepted: "Accepted",
-    rejected: "Rejected",
-    withArw: "With ARW",
-    renamed: "Renamed",
-    videosKept: "Videos kept",
-    savedTo: "Saved to",
-    openFolder: "Open folder",
-    stopped:
-      "Copying was stopped. The accepted photos that weren't copied are kept: scan again to finish them.",
-    errors: (n: number) => `${n} ${enPlural(n, "error", "errors")} during copy:`,
-    scanAgain: "Scan again",
-    newSession: "New session",
-    scanAgainNote:
-      "“Scan again” re-scans the same source: photos already copied are now hidden via the manifest.",
   },
   settings: {
     language: "Language",
@@ -344,33 +318,6 @@ export const pl: Shape<typeof en> = {
           "ekspozycji -0,7 EV albo włącz zebrę.",
       },
     },
-  },
-  summary: {
-    title: "Sesja zakończona",
-    copied: (photos, videos, files) =>
-      "Skopiowano " +
-      [
-        photos > 0 || videos === 0 ? `${photos} ${zdjec(photos)}` : "",
-        videos > 0 ? `${videos} ${plPlural(videos, "film", "filmy", "filmów")}` : "",
-      ]
-        .filter(Boolean)
-        .join(" i ") +
-      ` (${files} ${plPlural(files, "plik", "pliki", "plików")}).`,
-    accepted: "Zaakceptowane",
-    rejected: "Odrzucone",
-    withArw: "Z ARW",
-    renamed: "Z nową nazwą",
-    videosKept: "Zaakceptowane filmy",
-    savedTo: "Zapisano w",
-    openFolder: "Otwórz folder",
-    stopped:
-      "Kopiowanie zostało przerwane. Zaakceptowane zdjęcia, których nie skopiowano, są zapamiętane: " +
-      "zeskanuj ponownie, żeby dokończyć ich kopiowanie.",
-    errors: (n) => `${n} ${plPlural(n, "błąd", "błędy", "błędów")} podczas kopiowania:`,
-    scanAgain: "Skanuj ponownie",
-    newSession: "Nowa sesja",
-    scanAgainNote:
-      "„Skanuj ponownie” przeskanuje to samo źródło. Zdjęcia już skopiowane będą ukryte, bo zapisuje je manifest.",
   },
   settings: {
     language: "Język",
