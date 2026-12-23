@@ -114,3 +114,41 @@ export function isEmptyEventDelta(d: EventDelta): boolean {
     (m) => !m || Object.keys(m).length === 0,
   );
 }
+
+/** A map with changes applied (`null` deletes). */
+export function patched<T>(map: Record<string, T>, changes: Record<string, T | null> | undefined): Record<string, T> {
+  if (!changes) return map;
+  const next = { ...map };
+  for (const [k, v] of Object.entries(changes)) {
+    if (v === null) delete next[k];
+    else next[k] = v;
+  }
+  return next;
+}
+
+/** The same for labels, per photo. */
+export function patchedLabels(
+  labels: Record<string, LabelOverrides>,
+  changes: EventDelta["labels"],
+): Record<string, LabelOverrides> {
+  const next = { ...labels };
+  for (const [hash, cats] of Object.entries(changes ?? {})) {
+    next[hash] = patched(next[hash] ?? {}, cats);
+    if (!Object.keys(next[hash]).length) delete next[hash];
+  }
+  return next;
+}
+
+/** Two unsaved event deltas as one (the later wins). */
+export function mergeEventDeltas(a: EventDelta, b: EventDelta): EventDelta {
+  const labels = { ...a.labels };
+  for (const [h, cats] of Object.entries(b.labels ?? {})) labels[h] = { ...labels[h], ...cats };
+  return {
+    event: { ...a.event, ...b.event },
+    categories: { ...a.categories, ...b.categories },
+    clocks: { ...a.clocks, ...b.clocks },
+    adjust: { ...a.adjust, ...b.adjust },
+    photoAdjust: { ...a.photoAdjust, ...b.photoAdjust },
+    labels,
+  };
+}

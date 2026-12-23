@@ -164,6 +164,7 @@ export const en = {
     copied: "Copied.",
     save: "Save CSV…",
     saved: (path: string) => `Saved: ${path}`,
+    onSource: "Nothing is saved on the source card, choose another place.",
     fileName: (date?: string) => (date ? `event-${date}.csv` : "event.csv"),
   },
   export: {
@@ -431,6 +432,7 @@ export const pl: Shape<typeof en> = {
     copied: "Skopiowano.",
     save: "Zapisz CSV…",
     saved: (path) => `Zapisano: ${path}`,
+    onSource: "Na karcie źródłowej nic nie jest zapisywane, wybierz inne miejsce.",
     fileName: (date) => (date ? `wydarzenie-${date}.csv` : "wydarzenie.csv"),
   },
   export: {

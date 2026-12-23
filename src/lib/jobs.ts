@@ -16,6 +16,30 @@ export async function cancelJob(jobId: string): Promise<void> {
   await invoke("cancel_job", { jobId });
 }
 
+/** Cancel a job the backend may not know yet: ask until it does, or until the
+ * job is over (`running` says no). */
+export async function cancelWhile(jobId: string, running: () => boolean): Promise<void> {
+  while (running() && !(await invoke<boolean>("cancel_job", { jobId }))) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+/** Waits the user can give up, for work the backend can't stop (a folder on a
+ * drive that doesn't answer). After `cancel` every `wait` fails like a cancelled
+ * job, and an answer that comes later is dropped. */
+export function cancellableWait() {
+  let cancel = () => {};
+  const cancelled = new Promise<never>((_, reject) => {
+    cancel = () => reject(new Error(CANCELLED));
+  });
+  // It may come when nothing is waiting.
+  cancelled.catch(() => {});
+  return {
+    cancel: () => cancel(),
+    wait: <T>(work: Promise<T>): Promise<T> => Promise.race([cancelled, work]),
+  };
+}
+
 /** Whether an error from a job means the user stopped it. */
 export function isCancelled(err: unknown): boolean {
   return String(err).includes(CANCELLED);

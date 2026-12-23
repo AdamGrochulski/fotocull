@@ -6,12 +6,13 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
 
 use crate::manifest::{shard_files, write_atomic};
-use crate::shard::{load_own, now_ms, read_json};
+use crate::roots::Roots;
+use crate::shard::{load_own, locked, now_ms, read_json, PerDest};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -151,7 +152,8 @@ fn merge(shards: &[Shard]) -> SessionView {
 }
 
 /// This computer's file of one destination, kept in memory between saves.
-struct Open {
+#[derive(Clone)]
+pub struct Open {
     dest_dir: String,
     machine: String,
     shard: Shard,
@@ -236,52 +238,62 @@ fn other_computers(dest_dir: &str, machine: &str) -> usize {
     ids.len()
 }
 
-/// Tauri managed state: the open destination's session.
-#[derive(Default)]
-pub struct Sessions(Mutex<Option<Open>>);
-
-impl Sessions {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Open>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
+/// Tauri managed state: the open destinations.
+pub type Sessions = PerDest<Open>;
 
 fn open_in(state: &Sessions, dest_dir: &str, machine: &str, legacy: Option<LegacyRecord>) -> Result<SessionView, String> {
+    let slot = state.slot(dest_dir);
+    let mut guard = locked(&slot);
     let open = Open::load(dest_dir, machine, legacy)?;
     let view = open.view();
-    *state.lock() = Some(open);
+    *guard = Some(open);
     Ok(view)
 }
 
 fn put_in(state: &Sessions, dest_dir: &str, machine: &str, delta: SessionDelta, ts: u64) -> Result<(), String> {
-    let mut guard = state.lock();
-    if guard.as_ref().is_none_or(|o| o.dest_dir != dest_dir) {
-        *guard = Some(Open::load(dest_dir, machine, None)?);
-    }
-    let open = guard.as_mut().expect("loaded above");
-    open.apply(delta, ts);
-    open.save()
+    let slot = state.slot(dest_dir);
+    let mut guard = locked(&slot);
+    let mut next = match &*guard {
+        Some(open) => open.clone(),
+        None => Open::load(dest_dir, machine, None)?,
+    };
+    next.apply(delta, ts);
+    next.save()?;
+    // Only what was written: a change that failed can be undone before the next
+    // save, and must not go along with it.
+    *guard = Some(next);
+    Ok(())
 }
 
 /// Open the destination's review session: every computer's decisions merged.
 /// `legacy` is this destination's record from before 1.4, imported once.
 #[tauri::command]
 pub async fn session_open(
-    state: tauri::State<'_, Sessions>,
+    app: AppHandle,
     dest_dir: String,
     legacy: Option<LegacyRecord>,
 ) -> Result<SessionView, String> {
-    open_in(&state, &dest_dir, crate::machine::id(), legacy)
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Roots>().check_dest(&dest_dir)?;
+        open_in(&app.state::<Sessions>(), &dest_dir, crate::machine::id(), legacy)
+    })
+    .await
+    .map_err(|e| format!("Session read aborted: {e}"))?
 }
 
 /// Save decisions made since the last save to this computer's file.
 #[tauri::command]
 pub async fn session_put(
-    state: tauri::State<'_, Sessions>,
+    app: AppHandle,
     dest_dir: String,
     delta: SessionDelta,
 ) -> Result<(), String> {
-    put_in(&state, &dest_dir, crate::machine::id(), delta, now_ms())
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Roots>().check_dest(&dest_dir)?;
+        put_in(&app.state::<Sessions>(), &dest_dir, crate::machine::id(), delta, now_ms())
+    })
+    .await
+    .map_err(|e| format!("Session save aborted: {e}"))?
 }
 
 #[cfg(test)]
@@ -381,6 +393,29 @@ mod tests {
         assert!(own.with_extension("json.bad").exists());
         put_in(&a, &dest, "a", delta("p1", Some(d(Kind::Reject))), 10).unwrap();
         assert!(read_shard(&own).is_ok());
+        std::fs::remove_dir_all(dest).unwrap();
+    }
+
+    #[test]
+    fn a_change_that_failed_is_not_saved_later() {
+        let dest = scratch("failed");
+        let a = Sessions::default();
+        let put = |hash: &str| put_in(&a, &dest, "a", delta(hash, Some(d(Kind::Reject))), 100);
+        // A file where `.fotocull/` goes: nothing can be written.
+        let meta = Path::new(&dest).join(crate::manifest::META_DIR);
+        std::fs::write(&meta, "").unwrap();
+        assert!(put("x").is_err());
+        std::fs::remove_file(&meta).unwrap();
+        put("y").unwrap();
+        // The same with the file already open.
+        std::fs::rename(&meta, meta.with_extension("away")).unwrap();
+        std::fs::write(&meta, "").unwrap();
+        assert!(put("x").is_err());
+        std::fs::remove_file(&meta).unwrap();
+        std::fs::rename(meta.with_extension("away"), &meta).unwrap();
+        put("z").unwrap();
+        let photos = open_in(&Sessions::default(), &dest, "a", None).unwrap().photos;
+        assert_eq!(photos.keys().collect::<BTreeSet<_>>(), ["y", "z"].map(String::from).iter().collect());
         std::fs::remove_dir_all(dest).unwrap();
     }
 }
