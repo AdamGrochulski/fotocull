@@ -8,6 +8,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::jobs::{CancelToken, Jobs, Throttle, PROGRESS_EVERY};
 use crate::manifest::{hash_file, target_key, target_stem, Book, ManifestEntry, VideoEntry};
 use crate::names::sanitize_name;
+use crate::rename_new::rename_new;
 use crate::roots::Roots;
 
 /// One accepted photo to copy, sent from the frontend.
@@ -126,11 +127,16 @@ pub(crate) fn candidate_name(base: &str, n: usize, ext: &str) -> String {
 }
 
 /// Lowercased names of the files in `dir` (none if it doesn't exist yet).
-fn dir_names(dir: &Path) -> HashSet<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return HashSet::new();
+/// A folder that can't be listed is an error: its files would look like free
+/// names.
+fn dir_names(dir: &Path) -> Result<HashSet<String>, String> {
+    let entries = match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(HashSet::new()),
+        other => other,
     };
-    entries.flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()).collect()
+    entries
+        .and_then(|list| list.map(|e| Ok(e?.file_name().to_string_lossy().to_lowercase())).collect())
+        .map_err(|e| format!("Cannot list {}: {e}", dir.display()))
 }
 
 /// A target name is free when no file, no copy in flight (from any computer)
@@ -156,9 +162,18 @@ pub(crate) fn part_path(dst: &Path, machine: &str) -> PathBuf {
     dst.with_file_name(name)
 }
 
+/// Give a verified part file its real name; a file already there stays.
+fn finish(tmp: &Path, dst: &Path) -> Result<(), String> {
+    rename_new(tmp, dst).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => format!("{} already exists", dst.display()),
+        _ => format!("cannot finish {}: {e}", dst.display()),
+    })
+}
+
 /// Copy `src` to `dst` safely: stream into a `.fotocull-part` file while hashing
 /// the source bytes, flush to disk, re-read the copy and compare hashes, and
-/// only then rename it into place. Returns the SHA-256 of the content.
+/// only then rename it into place. An existing `dst` is an error, never
+/// replaced. Returns the SHA-256 of the content.
 /// On any failure (or cancel, via `on_chunk`) the partial file is removed.
 /// Never touches `src`.
 pub(crate) fn copy_verified(src: &Path, dst: &Path, machine: &str, on_chunk: OnChunk) -> Result<String, String> {
@@ -195,7 +210,7 @@ pub(crate) fn copy_verified(src: &Path, dst: &Path, machine: &str, on_chunk: OnC
         if copy_hash != source_hash {
             return Err(format!("copy of {} is corrupted (hash mismatch)", src.display()));
         }
-        std::fs::rename(&tmp, dst).map_err(|e| format!("cannot finish {}: {e}", dst.display()))?;
+        finish(&tmp, dst)?;
         Ok(source_hash)
     })();
     if result.is_err() {
@@ -205,7 +220,8 @@ pub(crate) fn copy_verified(src: &Path, dst: &Path, machine: &str, on_chunk: OnC
 }
 
 /// Write `bytes` to `dst` the way `copy_verified` copies: into a
-/// `.fotocull-part` file, flushed, re-read and compared by hash, then renamed.
+/// `.fotocull-part` file, flushed, re-read and compared by hash, then renamed,
+/// never over an existing file.
 /// Returns the SHA-256 of the content.
 pub(crate) fn write_verified(bytes: &[u8], dst: &Path, machine: &str) -> Result<String, String> {
     use sha2::{Digest, Sha256};
@@ -225,7 +241,7 @@ pub(crate) fn write_verified(bytes: &[u8], dst: &Path, machine: &str) -> Result<
         if hash_file(&tmp.to_string_lossy())? != want {
             return Err(format!("{} is corrupted (hash mismatch)", dst.display()));
         }
-        std::fs::rename(&tmp, dst).map_err(|e| format!("cannot finish {}: {e}", dst.display()))?;
+        finish(&tmp, dst)?;
         Ok(want)
     })();
     if result.is_err() {
@@ -415,7 +431,8 @@ fn copy_one(dest: &Path, job: &CopyJob, book: &mut Book, on_chunk: OnChunk) -> R
     // Resolve a suffix that is free for every file we're about to write, so the
     // JPG and ARW of a pair keep a common base name.
     let sub = if renamed { "unique/" } else { "" };
-    let (jpg_names, raw_names) = (dir_names(&jpg_dir), dir_names(&raw_dir));
+    let jpg_names = if has_jpg { dir_names(&jpg_dir)? } else { HashSet::new() };
+    let raw_names = if copy_arw { dir_names(&raw_dir)? } else { HashSet::new() };
     let mut n = 0usize;
     loop {
         let jpg_free = jpg_ext.as_ref().is_none_or(|ext| {
@@ -508,6 +525,7 @@ fn copy_one(dest: &Path, job: &CopyJob, book: &mut Book, on_chunk: OnChunk) -> R
 /// `[unique/]raw/<stem of the JPG>.ARW`. A file already there with the same
 /// content is taken as is; a different one is never overwritten, and the ARW
 /// is never renamed around it (the pair would lose its common name).
+/// The JPG on the card is hashed again first: only it says whose ARW this is.
 fn add_arw(
     dest: &Path,
     job: &CopyJob,
@@ -515,9 +533,14 @@ fn add_arw(
     mut entry: ManifestEntry,
     on_chunk: OnChunk,
 ) -> Result<Outcome, String> {
-    let (Some(src), Some(jpg)) = (job.arw_path.as_deref(), entry.target_jpg_path.clone()) else {
+    let (Some(card_jpg), Some(src), Some(jpg)) =
+        (job.jpg_path.as_deref(), job.arw_path.as_deref(), entry.target_jpg_path.clone())
+    else {
         return Err("Nothing to add".to_string());
     };
+    if hash_file(card_jpg)? != job.hash {
+        return Err("JPG changed on the card since the scan; scan again".to_string());
+    }
     let rel_dir = if target_key(&jpg).starts_with("unique/") { "unique/raw" } else { "raw" };
     let name = format!("{}.{}", target_stem(&jpg), extension_of(src));
     let rel = format!("{rel_dir}/{name}");
@@ -531,7 +554,7 @@ fn add_arw(
         }
         (have, 0)
     } else {
-        if book.is_taken(&rel) || !is_free(&dir_names(&raw_dir), book, &rel, &name) {
+        if book.is_taken(&rel) || !is_free(&dir_names(&raw_dir)?, book, &rel, &name) {
             return Err(format!("{rel} is taken by another photo"));
         }
         std::fs::create_dir_all(&raw_dir)
@@ -584,7 +607,7 @@ fn copy_one_video(
 
     // Find a free suffix so a name clash doesn't overwrite an earlier clip.
     let sub = if renamed { "unique/" } else { "" };
-    let names = dir_names(&dir);
+    let names = dir_names(&dir)?;
     let free = |n: usize| {
         let name = candidate_name(target_base, n, &ext);
         is_free(&names, book, &format!("{sub}video/{name}"), &name)
@@ -598,8 +621,13 @@ fn copy_one_video(
         .map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
     let dst = dir.join(candidate_name(target_base, n, &ext));
     let machine = book.machine().to_string();
-    copy_verified(Path::new(&job.path), &dst, &machine, on_chunk)
+    let hash = copy_verified(Path::new(&job.path), &dst, &machine, on_chunk)
         .map_err(|e| format!("MP4: {e}"))?;
+    if job.hash != hash {
+        // As for the JPG: another clip would be recorded as this one.
+        let _ = std::fs::remove_file(&dst);
+        return Err("MP4 changed on the card since the scan; scan again".to_string());
+    }
 
     let entry = VideoEntry {
         original_name: job.base_name.clone(),
@@ -1058,5 +1086,149 @@ mod tests {
         let entry = &load_manifest(&dest_dir).unwrap().entries[&j.hash];
         assert!(entry.target_arw_path.is_none());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn clip_job(clip: &Path, hash: &str) -> VideoJob {
+        VideoJob {
+            base_name: "C0001".into(),
+            path: clip.to_string_lossy().to_string(),
+            hash: hash.to_string(),
+            new_name: None,
+        }
+    }
+
+    #[test]
+    fn video_swapped_since_the_scan_is_not_recorded() {
+        let (root, src, dest) = card_and_dest("video-swap");
+        let clip = src.join("C0001.MP4");
+        std::fs::write(&clip, b"clip A").unwrap();
+        let hash_a = hash_file(&clip.to_string_lossy()).unwrap();
+        // Another card in the reader: same path, another clip.
+        std::fs::write(&clip, b"clip B").unwrap();
+        let dest_dir = dest.to_string_lossy().to_string();
+        let run = |hash: &str| {
+            run_batch(&dest_dir, "test", vec![], vec![clip_job(&clip, hash)], &CancelToken::default(), |_| {})
+                .unwrap()
+                .videos
+        };
+        let report = run(&hash_a);
+        assert_eq!((report.copied, report.failed.len()), (0, 1));
+        assert!(report.failed[0].error.contains("changed on the card"), "{}", report.failed[0].error);
+        assert_eq!(std::fs::read_dir(dest.join("video")).unwrap().count(), 0, "no file left");
+        assert!(load_manifest(&dest_dir).unwrap().videos.is_empty());
+        // The right card again: clip A copies under its own name.
+        std::fs::write(&clip, b"clip A").unwrap();
+        assert_eq!(run(&hash_a).copied_hashes, vec![hash_a.clone()]);
+        assert_eq!(std::fs::read(dest.join("video/C0001.MP4")).unwrap(), b"clip A");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn add_arw_refuses_another_photos_raw() {
+        let (root, src, dest) = card_and_dest("add-swap");
+        let j = job(&src, "DSC1", true, None);
+        let dest_dir = dest.to_string_lossy().to_string();
+        photos_batch(&dest_dir, vec![CopyJob { include_arw: false, ..j.clone() }]);
+        // Another card in the reader: same names, another photo.
+        std::fs::write(src.join("DSC1.JPG"), b"another photo").unwrap();
+        std::fs::write(src.join("DSC1.ARW"), b"another raw").unwrap();
+        let refused = |why: &str| {
+            let report = photos_batch(&dest_dir, vec![j.clone()]);
+            assert_eq!((report.copied, report.failed.len()), (0, 1), "{why}");
+            let entry = &load_manifest(&dest_dir).unwrap().entries[&j.hash];
+            assert!(entry.target_arw_path.is_none() && entry.arw_hash.is_none(), "{why}");
+            report.failed[0].error.clone()
+        };
+        assert!(refused("swapped card").contains("changed on the card"));
+        assert!(!dest.join("raw").exists());
+        // Nor is a matching file already in `raw/` taken for this photo's.
+        std::fs::create_dir_all(dest.join("raw")).unwrap();
+        std::fs::write(dest.join("raw/DSC1.ARW"), b"another raw").unwrap();
+        refused("same raw in the destination");
+        assert_eq!(std::fs::read(dest.join("raw/DSC1.ARW")).unwrap(), b"another raw");
+        // The JPG is gone, so nothing says whose ARW this is.
+        std::fs::remove_file(src.join("DSC1.JPG")).unwrap();
+        refused("no JPG on the card");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_a_missing_folder_has_no_names() {
+        let dir = scratch("names");
+        assert!(dir_names(&dir.join("missing")).unwrap().is_empty());
+        assert!(dir_names(&dir).unwrap().is_empty());
+        std::fs::write(dir.join("DSC1.JPG"), b"x").unwrap();
+        assert_eq!(dir_names(&dir).unwrap(), HashSet::from(["dsc1.jpg".to_string()]));
+        // Not a folder: read_dir fails on every system, whoever runs the test.
+        assert!(dir_names(&dir.join("DSC1.JPG")).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unlistable_folders_fail_the_item_and_overwrite_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let (root, src, dest) = card_and_dest("unlistable");
+        let subs = ["jpg", "raw", "video"].map(|s| dest.join(s));
+        let chmod = |mode: u32| {
+            for d in &subs {
+                std::fs::set_permissions(d, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+        };
+        let old = ["jpg/DSC1.JPG", "raw/DSC2.ARW", "video/C0001.MP4"].map(|f| dest.join(f));
+        for (d, f) in subs.iter().zip(&old) {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(f, b"older").unwrap();
+        }
+        let clip = src.join("C0001.MP4");
+        std::fs::write(&clip, b"clip").unwrap();
+        let hash = hash_file(&clip.to_string_lossy()).unwrap();
+        let arw = src.join("DSC2.ARW");
+        std::fs::write(&arw, b"only raw").unwrap();
+        let arw_only = CopyJob {
+            base_name: "DSC2".into(),
+            jpg_path: None,
+            arw_path: Some(arw.to_string_lossy().to_string()),
+            hash: hash_file(&arw.to_string_lossy()).unwrap(),
+            include_arw: false,
+            new_name: None,
+        };
+        // Files can be made and opened in them, but not listed.
+        chmod(0o300);
+        if std::fs::read_dir(&subs[0]).is_ok() {
+            chmod(0o755);
+            std::fs::remove_dir_all(root).unwrap();
+            return; // root lists everything
+        }
+        let photos = vec![job(&src, "DSC1", false, None), arw_only];
+        let report = run_batch(&dest.to_string_lossy(), "test", photos, vec![clip_job(&clip, &hash)], &CancelToken::default(), |_| {});
+        chmod(0o755);
+        let report = report.unwrap();
+        for f in &old {
+            assert_eq!(std::fs::read(f).unwrap(), b"older", "{}", f.display());
+        }
+        assert_eq!((report.photos.failed.len(), report.videos.failed.len()), (2, 1));
+        for f in report.photos.failed.iter().chain(&report.videos.failed) {
+            assert!(f.error.starts_with("Cannot list "), "{}", f.error);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_appears_during_the_copy_is_kept() {
+        let dir = scratch("appears");
+        let (src, dst) = (dir.join("a.bin"), dir.join("b.bin"));
+        std::fs::write(&src, b"ours").unwrap();
+        // A sync client or another program takes the name mid-copy.
+        let mut on_chunk = |_| {
+            std::fs::write(&dst, b"theirs").unwrap();
+            Ok(())
+        };
+        let err = copy_verified(&src, &dst, "test", &mut on_chunk).unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+        assert!(write_verified(b"ours", &dst, "test").unwrap_err().contains("already exists"));
+        assert_eq!(std::fs::read(&dst).unwrap(), b"theirs");
+        assert!(!part_path(&dst, "test").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -40,6 +40,12 @@ qcms = "0.3"
 tract-onnx = { version = "0.23", default-features = false }
 fast_image_resize = { version = "5", features = ["image"] }
 
+# Renames that refuse to replace a file (rename_new.rs).
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
 # Dependencies (image decoding, hashing) are optimized even in dev builds: an
 # unoptimized JPEG decode or SHA-256 is ~10x slower and makes `tauri dev` crawl.
