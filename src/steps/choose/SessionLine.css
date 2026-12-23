@@ -4,11 +4,11 @@
   background: var(--fc-desk);
   cursor: pointer;
 }
-/* Easier to hit than its 6 px. */
+/* Easier to hit than its few px. */
 .session-line::after {
   content: "";
   position: absolute;
-  inset: -5px 0 -4px;
+  inset: -12px 0 -6px;
 }
 .session-line canvas {
   display: block;

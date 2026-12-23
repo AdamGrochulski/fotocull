@@ -37,8 +37,14 @@
   }
 }
 .photo__hint {
+  display: -webkit-box;
   overflow: hidden;
   color: var(--fc-soft);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 24px;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.photo__hint .ui-key {
+  margin-right: 4px;
 }

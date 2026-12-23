@@ -93,7 +93,7 @@ export function Setup({ step, onChange }: { step: CardStepState; onChange: (role
       <div className="card-actions">
         {needDest ? (
           <Button variant="main" size="l" onClick={() => onChange("dest")} {...disabled}>
-            {dest.path ? tc.chooseOther : tc.chooseFolder}
+            {dest.path ? tc.chooseOther : tc.chooseDest}
           </Button>
         ) : (
           card && (
@@ -116,7 +116,7 @@ export function Setup({ step, onChange }: { step: CardStepState; onChange: (role
           onClick={() => (card ? onChange("source") : void pick("source"))}
           {...disabled}
         >
-          {needDest ? tc.sourceFolder : card || listCards ? tc.otherFolder : tc.chooseFolder}
+          {needDest ? tc.notACard : card || listCards ? tc.otherFolder : tc.chooseFolder}
         </Button>
       </div>
 

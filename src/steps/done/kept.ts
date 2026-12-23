@@ -121,9 +121,3 @@ export function hasEvent(
     Object.values(labels).some((l) => Object.values(l).some(Boolean))
   );
 }
-
-/** The last two folders of a path: enough to know it by. */
-export function shortPath(path: string): string {
-  const parts = path.split(/[\\/]+/).filter(Boolean);
-  return parts.length > 0 ? parts.slice(-2).join(" / ") : path;
-}

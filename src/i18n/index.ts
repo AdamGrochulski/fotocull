@@ -1,6 +1,7 @@
 import { useSettings } from "../state/settings";
 import type { Language } from "../lib/settingsStore";
 import * as common from "./sections/common";
+import * as actions from "./sections/actions";
 import * as screens from "./sections/screens";
 import * as review from "./sections/review";
 import * as grid from "./sections/grid";
@@ -13,6 +14,8 @@ import * as done from "./sections/done";
 
 const en = {
   common: common.en,
+  /** Names of what can be done to photos, the same in every view. */
+  actions: actions.en,
   /** Settings, save warning, quit, unsaved decisions. */
   screens: screens.en,
   /** Single view, compare, the photo viewer. */
@@ -34,6 +37,7 @@ export type Dict = typeof en;
 
 const pl: Dict = {
   common: common.pl,
+  actions: actions.pl,
   screens: screens.pl,
   review: review.pl,
   grid: grid.pl,

@@ -239,7 +239,7 @@ function CacheGroup() {
   return (
     <Group title={ts.cache} hint={canClear ? ts.clearHint : ts.clearUnavailable}>
       <div className="settings-row">
-        <span className="settings-row__text">{ts.onDisk(size === null ? "…" : formatBytes(size))}</span>
+        <span className="settings-row__text">{ts.onDisk(size === null ? "..." : formatBytes(size))}</span>
         <Button size="s" outline onClick={() => void clear()} disabled={!canClear || clearing || size === 0}>
           {clearing ? ts.clearing : ts.clear}
         </Button>

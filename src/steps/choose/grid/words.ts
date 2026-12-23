@@ -6,13 +6,15 @@ import type { Photo } from "../../../types/photo";
 import { labelsOf, statusOf, type Item, type Share, type Status } from "./model";
 
 /** Aperture, shutter, ISO and focal length, as many as are known. */
-export function exposureText(photo: Photo | undefined, slow: string): string {
+export function exposureParts(photo: Photo | undefined, slow: string): string[] {
   const m = photo?.meta;
-  if (!m) return "";
+  if (!m) return [];
   const parts = [m.aperture, m.shutter, m.iso && `ISO ${m.iso}`, m.focalLength];
   if ((m.exposureS ?? 0) > VERY_SLOW_SHUTTER_S * 1.001) parts.push(slow);
-  return parts.filter(Boolean).join(", ");
+  return parts.filter((p) => !!p) as string[];
 }
+
+export const exposureText = (photo: Photo | undefined, slow: string) => exposureParts(photo, slow).join(", ");
 
 /** A photo or burst in words, for the pointer and the screen reader: what the
  * tile itself shows only in colour or not at all. */

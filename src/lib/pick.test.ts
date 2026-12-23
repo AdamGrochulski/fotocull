@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { framesAround, pickable } from "./pick";
+import { framesAround, pickable, withNext } from "./pick";
 
 it("takes the frames around the current one", () => {
   const burst = [10, 11, 12, 13, 14, 15];
@@ -27,4 +27,13 @@ it("offers the burst and the photos near by, not the hidden ones", () => {
   expect(pickable([5, 6, 7, 8, 9], 5, 100, (i) => i !== 4)).toEqual([2, 3, 5, 6, 7, 8, 9]);
   expect(pickable([], 0, 2, () => true)).toEqual([0, 1]);
   expect(pickable([], 0, 1, () => false)).toEqual([0]);
+});
+
+it("starts with the next one that can be compared, or the one before", () => {
+  const all = () => true;
+  expect(withNext(3, 10, all)).toEqual([3, 4]);
+  expect(withNext(9, 10, all)).toEqual([8, 9]);
+  expect(withNext(3, 10, (i) => i > 5 || i === 3)).toEqual([3, 6]);
+  expect(withNext(3, 10, (i) => i === 1)).toEqual([1, 3]);
+  expect(withNext(0, 1, all)).toEqual([0]);
 });

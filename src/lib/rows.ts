@@ -105,6 +105,30 @@ function fillRow(natural: number[], from: number, width: number, gap: number): {
   return { to, stretch: Math.min(grow, STRETCH_MAX) };
 }
 
+/** Height of the pictures for a window this wide: 128 px in the smallest one,
+ * 200 px at 1920. */
+export function rowHeightFor(windowWidth: number): number {
+  const h = 128 + ((windowWidth - 900) * 72) / 1020;
+  return Math.round(Math.min(260, Math.max(128, h)));
+}
+
+/** Where to start a view `height` high so that this row is near its middle and
+ * the first one isn't cut: at a row's edge, or at the heading of a section
+ * that begins with it. */
+export function startOf({ rows }: RowsLayout, row: number, height: number): number {
+  const headed = (i: number) => (i > 0 && isTiles(rows[i]) && !isTiles(rows[i - 1]) ? i - 1 : i);
+  if (headed(row) !== row) return rows[row - 1].top;
+  const { top, height: own } = rows[row];
+  const middle = top - (height - own) / 2;
+  if (middle <= 0) return 0;
+  let first = rowAtY(rows, middle);
+  // Starting higher must not push the row itself out at the foot.
+  const fits = (i: number) => top + own - rows[i].top <= height;
+  if (fits(headed(first))) return rows[headed(first)].top;
+  while (first < row && !fits(first)) first++;
+  return rows[first].top;
+}
+
 /** The first row that ends below `y`; the last one past the end. */
 export function rowAtY(rows: readonly Row[], y: number): number {
   let lo = 0;

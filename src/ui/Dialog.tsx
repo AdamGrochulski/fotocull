@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Modal } from "../components/Modal";
+import { Modal } from "./Modal";
 import { useT } from "../i18n";
 import { IconButton } from "./Button";
 import "./Dialog.css";

@@ -120,6 +120,31 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.pattern-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fc-s1);
+}
+.pattern-parts button {
+  height: 26px;
+  padding: 0 var(--fc-s2);
+  border: 1px solid var(--fc-edge);
+  border-radius: var(--fc-radius-s);
+  background: transparent;
+  color: var(--fc-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.pattern-parts button:not(:disabled):hover {
+  background: var(--fc-hot-raise);
+}
+.pattern-parts button:focus-visible {
+  outline: 2px solid var(--fc-mark);
+}
+.pattern-parts button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .send-options__under {
   margin: -6px 0 0 36px;
 }

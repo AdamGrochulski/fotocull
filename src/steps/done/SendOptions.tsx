@@ -4,6 +4,7 @@ import type { EventInfo } from "../../lib/event";
 import { openDestFolder } from "../../lib/fs";
 import { strip, type OrderedCategory } from "../../lib/labels";
 import { categoryFileName, DEFAULT_PATTERN, defaultFileName, exportSettings, patternNumbers } from "../../lib/naming";
+import { shortPath } from "../../lib/paths";
 import { useAppState } from "../../state/appStore";
 import { clearExport } from "../../state/exportJob";
 import { useT } from "../../i18n";
@@ -11,8 +12,8 @@ import { Button, IconButton } from "../../ui/Button";
 import { CommitField } from "../../ui/CommitField";
 import { Switch } from "../../ui/Switch";
 import { Capped } from "./Capped";
-import { shortPath } from "./kept";
 import { Outcome } from "./Outcome";
+import { PatternField } from "./PatternField";
 import type { ExportView } from "./useExport";
 
 /** Everything about the export that is right as it is most of the time. */
@@ -45,15 +46,10 @@ export function SendOptions({ x }: { x: ExportView }) {
       </Group>
 
       <Group title={ts.pattern}>
-        <CommitField
-          label={ts.pattern}
-          hideLabel
+        <PatternField
           value={pattern}
-          placeholder={DEFAULT_PATTERN}
           disabled={running}
-          allowEmpty
-          hint={ts.tokens}
-          onCommit={(v) => set({ exportPattern: v.trim() && v.trim() !== DEFAULT_PATTERN ? v.trim() : null })}
+          onCommit={(v) => set({ exportPattern: v !== DEFAULT_PATTERN ? v : null })}
         />
         {!patternNumbers(pattern) && <p className="send__problem">{ts.noNumber}</p>}
         <Switch
@@ -77,7 +73,7 @@ export function SendOptions({ x }: { x: ExportView }) {
 
       {(x.checking || x.dry) && (
         <Group title={ts.changes}>
-          {x.dry ? <Outcome report={x.dry} dry /> : <p>{ts.checking}</p>}
+          {x.dry ? <Outcome report={x.dry} /> : <p>{ts.checking}</p>}
           {x.plan && x.plan.notCopied > 0 && <p>{ts.notCopied(x.plan.notCopied)}</p>}
           {x.plan && x.plan.rawOnly > 0 && <p>{ts.noJpg(x.plan.rawOnly)}</p>}
         </Group>

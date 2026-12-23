@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { openDestFolder } from "../../lib/fs";
 import { focusInstead } from "../../lib/keys";
+import { shortPath } from "../../lib/paths";
 import { useAppState } from "../../state/appStore";
-import { useT } from "../../i18n";
+import { useT, type Dict } from "../../i18n";
 import { Icon } from "../../components/Icon";
 import { Button } from "../../ui/Button";
 import { Progress } from "../../ui/Progress";
 import { Switch } from "../../ui/Switch";
 import { CopyErrors } from "./CopyErrors";
-import { shortPath } from "./kept";
 import { problemOf } from "./problems";
 import { useDestGone } from "./useDestGone";
 import { describe, type CopyView } from "./useCopyView";
@@ -16,7 +16,8 @@ import { describe, type CopyView } from "./useCopyView";
 /** How many are to copy, the copy itself and how it went. */
 export function CopyPart({ view, rawAll, onLookOver }: { view: CopyView; rawAll: boolean; onLookOver: () => void }) {
   const { destDir, finish, tally, rawForAll } = useAppState();
-  const t = useT().done;
+  const all = useT();
+  const t = all.done;
   const tc = t.copy;
   const { copying, waiting, failed, errors, anyCopied, raw } = view;
   const gone = useDestGone(destDir, `${copying}`);
@@ -34,12 +35,12 @@ export function CopyPart({ view, rawAll, onLookOver }: { view: CopyView; rawAll:
   return (
     <section className="copy">
       <div aria-live="polite">
-        <h2 className="copy__title">{title(view, t)}</h2>
+        <h2 className="copy__title">{title(view, all)}</h2>
         {!copying && view.stopped && (
-          <p className="copy__line">{anyCopied ? tc.stopped(describe(view.copied, t)) : tc.stoppedNone}</p>
+          <p className="copy__line">{anyCopied ? tc.stopped(describe(view.copied, all)) : tc.stoppedNone}</p>
         )}
         {!copying && !view.stopped && anyCopied && waiting > 0 && (
-          <p className="copy__line">{tc.before(describe(view.copied, t))}</p>
+          <p className="copy__line">{tc.before(describe(view.copied, all))}</p>
         )}
         {over && <Checked view={view} left={tally?.left ?? 0} />}
       </div>
@@ -82,10 +83,11 @@ export function CopyPart({ view, rawAll, onLookOver }: { view: CopyView; rawAll:
   );
 }
 
-function title(view: CopyView, t: ReturnType<typeof useT>["done"]): string {
+function title(view: CopyView, all: Dict): string {
+  const t = all.done;
   const { copying, waiting, failed, anyCopied } = view;
-  if (copying) return t.copy.copying(describe(view.running, t));
-  if (waiting === 0) return anyCopied ? t.copy.copied(describe(view.copied, t)) : t.copy.nothing;
+  if (copying) return t.copy.copying(describe(view.running, all));
+  if (waiting === 0) return anyCopied ? t.copy.copied(describe(view.copied, all)) : t.copy.nothing;
   if (failed.length === waiting) return t.copy.failed(waiting);
   return anyCopied ? t.copy.more(waiting) : t.copy.toCopy(view.what);
 }
@@ -133,7 +135,7 @@ function Undecided({
     <p className="copy__line">
       {open ? tc.left(left) : tc.allDecided}{" "}
       <Button variant="link" ref={backRef} onClick={open ? finishChoosing : onLookOver}>
-        {open ? tc.finish : tc.lookOver}
+        {tc.review}
       </Button>
     </p>
   );

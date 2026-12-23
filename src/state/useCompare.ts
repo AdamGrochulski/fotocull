@@ -12,6 +12,8 @@ export interface CompareActions {
   reviewMode: ReviewMode;
   /** Photo indices chosen for comparison (includes the anchor). */
   compareSet: number[];
+  /** Where closing compare leads. */
+  compareFrom: "single" | "grid";
   /** Show the grid of all photos. */
   showGrid: () => void;
   /** Open the compare grid for these photos directly (e.g. a burst). */
@@ -39,7 +41,6 @@ export function useCompare({
 }) {
   const [reviewMode, setReviewMode] = useState<ReviewMode>("single");
   const [compareSet, setCompareSet] = useState<number[]>([]);
-  /** Where compare returns to: the single view or the grid. */
   const [compareFrom, setCompareFrom] = useState<"single" | "grid">("single");
 
   /** Show one photo or the grid, comparing nothing. */
@@ -95,6 +96,7 @@ export function useCompare({
   const app: CompareActions = {
     reviewMode,
     compareSet,
+    compareFrom,
     showGrid: () => show("grid"),
     compareIndices,
     startCompareSelect,

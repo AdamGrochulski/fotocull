@@ -120,6 +120,7 @@
 
 .ui-button--link {
   height: auto;
+  min-height: 24px;
   padding: 2px;
   color: var(--fc-mark);
   font-size: inherit;

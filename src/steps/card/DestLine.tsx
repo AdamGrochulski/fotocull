@@ -2,7 +2,7 @@ import { folderNote } from "../../lib/folders";
 import { useAppState } from "../../state/appStore";
 import { useT } from "../../i18n";
 import { Button } from "../../ui/Button";
-import { shortPath } from "./summary";
+import { shortPath } from "../../lib/paths";
 
 /** Where kept photos go, with a way to change it, and that the source stays
  * as it is. */

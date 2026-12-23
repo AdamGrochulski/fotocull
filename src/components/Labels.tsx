@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useAppState } from "../state/appStore";
 import { initials, type Label, type OrderedCategory } from "../lib/labels";
-import { isStockCategory } from "../lib/templates";
 import { useT } from "../i18n";
 import { Icon } from "./Icon";
-import { Modal } from "./Modal";
+import { Modal } from "../ui/Modal";
 import "./Labels.css";
 
 /** Small marks on a grid tile: the category's key (or initials), dashed when
@@ -54,6 +53,7 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const listId = useId();
   useEffect(() => input.current?.focus(), []);
 
   const q = query.trim().toLowerCase();
@@ -62,6 +62,12 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
   const canCreate = q !== "" && !/^\d$/.test(q) && !categoryList.some((c) => c.name.trim().toLowerCase() === q);
   const rows = shown.length + (canCreate ? 1 : 0);
   const at = Math.min(active, Math.max(0, rows - 1));
+  // The arrows can lead past the end of a long list; the pointer can't.
+  const byKey = useRef(false);
+  useEffect(() => {
+    if (byKey.current) document.getElementById(`${listId}-${at}`)?.scrollIntoView({ block: "nearest" });
+    byKey.current = false;
+  }, [listId, at]);
   function create() {
     labelWithName(indices, query);
     setQuery("");
@@ -70,6 +76,7 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
   const count = (id: string) => indices.filter((i) => photoLabels[i]?.some((l) => l.id === id)).length;
 
   function onKey(e: React.KeyboardEvent) {
+    byKey.current = e.key.startsWith("Arrow");
     if (e.key === "Tab") {
       e.preventDefault(); // the filter is the only field
     } else if (e.key === "ArrowDown") {
@@ -94,36 +101,44 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
         className="picker__input"
         value={query}
         placeholder={t.picker.placeholder}
+        aria-label={t.picker.placeholder}
+        role="combobox"
+        aria-expanded
+        aria-autocomplete="list"
+        aria-controls={listId}
+        aria-activedescendant={rows > 0 ? `${listId}-${at}` : undefined}
         onChange={(e) => {
           setQuery(e.currentTarget.value);
           setActive(0);
         }}
       />
-      <ul className="picker__list" role="listbox">
-        {rows === 0 && <li className="picker__empty">{t.picker.empty}</li>}
+      <ul id={listId} className="picker__list" role="listbox" aria-label={t.filter.label} aria-multiselectable>
+        {rows === 0 && <li className="picker__empty" role="presentation">{t.picker.empty}</li>}
         {shown.map((c, k) => {
           const n = count(c.id);
           const state = n === 0 ? "" : n === indices.length ? <Icon name="check" /> : t.picker.some;
           return (
             <li
               key={c.id}
+              id={`${listId}-${k}`}
               role="option"
-              aria-selected={k === at}
+              aria-selected={n === indices.length && n > 0}
               className={`picker__item ${k === at ? "is-active" : ""} ${n === indices.length && n > 0 ? "is-on" : ""}`}
               onMouseEnter={() => setActive(k)}
               onClick={() => toggleLabel(indices, c.id)}
             >
               <kbd className="picker__key">{c.key ?? ""}</kbd>
               <span className="picker__name">{c.name}</span>
-              <span className="picker__kind">{c.kind === "custom" && isStockCategory(c.id) ? "" : t.kinds[c.kind]}</span>
+              <span className="picker__kind">{c.kind === "lecture" && t.kinds.lecture}</span>
               <span className="picker__state">{state}</span>
             </li>
           );
         })}
         {canCreate && (
           <li
+            id={`${listId}-${shown.length}`}
             role="option"
-            aria-selected={at === shown.length}
+            aria-selected={false}
             className={`picker__item picker__item--new ${at === shown.length ? "is-active" : ""}`}
             onMouseEnter={() => setActive(shown.length)}
             onClick={create}

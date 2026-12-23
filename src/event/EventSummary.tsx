@@ -14,13 +14,13 @@ import { Button } from "../ui/Button";
 /** Numbers for the event's write-up, to copy as text or save as CSV. */
 export function EventSummary() {
   const { categoryList, event } = useAppState();
-  const t = useT().event;
+  const { event: t, common } = useT();
   const tr = t.report;
   const { archive, scanMeta, error } = useArchive();
   const plan = useExportPlan(archive, scanMeta);
   const { people, counted, total } = usePeople(archive);
   const [status, setStatus] = useState<{ text: string; problem?: boolean }>();
-  const words = useMemo(() => ({ ...tr, kinds: t.kinds }), [tr, t.kinds]);
+  const words = useMemo(() => ({ ...tr, kinds: t.kinds, photos: common.photos }), [tr, t.kinds, common]);
   const report = useMemo(
     () => plan && archive && buildReport(plan, archive.length, categoryList, event.info.date, people),
     [plan, archive, categoryList, event.info.date, people],

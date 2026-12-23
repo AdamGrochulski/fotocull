@@ -8,7 +8,7 @@ import { CommitField } from "../ui/CommitField";
 /** Every camera in the photos (and any with an offset saved), with its offset. */
 export function Clocks() {
   const { event, photos, updateEvent } = useAppState();
-  const t = useT().event;
+  const { event: t, common } = useT();
   const cameras = useMemo(() => {
     const out = new Map<string, { model?: string; serial?: string; count: number }>();
     for (const p of photos) {
@@ -43,7 +43,7 @@ export function Clocks() {
               <span>
                 {model} {c.serial && <span className="ev-note">{t.clock.serial(c.serial)}</span>}
               </span>
-              <span className="ev-cat__count">{t.clocks.photos(c.count)}</span>
+              <span className="ev-cat__count">{common.photos(c.count)}</span>
               <CommitField
                 label={`${t.clock.offset}: ${model}`}
                 hideLabel

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildReport, reportCsv, reportText } from "./eventReport";
 import type { ExportPlan } from "./export";
 import type { OrderedCategory } from "./labels";
+import * as common from "../i18n/sections/common";
 import { en, pl } from "../i18n/sections/event";
 
 const cats = [
@@ -37,7 +38,7 @@ describe("event report", () => {
   });
 
   it("reads as text", () => {
-    const text = reportText(report, { ...pl.report, kinds: pl.kinds });
+    const text = reportText(report, { ...pl.report, photos: common.pl.photos, kinds: pl.kinds });
     expect(text.split("\n")).toEqual([
       "Podsumowanie wydarzenia 2026-10-13",
       "Zdjęcia w archiwum: 10",
@@ -54,7 +55,7 @@ describe("event report", () => {
   });
 
   it("makes CSV Excel opens as it is", () => {
-    const csv = reportCsv(report, { ...en.report, kinds: en.kinds });
+    const csv = reportCsv(report, { ...en.report, photos: common.en.photos, kinds: en.kinds });
     expect(csv.startsWith("\uFEFF")).toBe(true);
     const lines = csv.slice(1).split("\r\n");
     expect(lines[0]).toBe("Category;Kind;Speaker;Title;Start;End;Photos");
@@ -65,14 +66,14 @@ describe("event report", () => {
   });
 
   it("adds the estimate of people once faces are counted", () => {
-    const words = { ...pl.report, kinds: pl.kinds };
+    const words = { ...pl.report, photos: common.pl.photos, kinds: pl.kinds };
     const counted = buildReport(plan, 10, cats, "2026-10-13", { count: 42, file: "DSC01234.JPG" });
     expect(reportText(counted, words).split("\n")[4]).toBe(
       "Szacowana liczba uczestników: ok. 42 (najwięcej twarzy na jednym zdjęciu: DSC01234.JPG)",
     );
     const waiting = buildReport(plan, 10, cats, undefined, null);
     expect(reportText(waiting, words).split("\n")[4]).toBe("Szacowana liczba uczestników: jeszcze nie policzono");
-    const csv = reportCsv(counted, { ...en.report, kinds: en.kinds }).split("\r\n");
+    const csv = reportCsv(counted, { ...en.report, photos: common.en.photos, kinds: en.kinds }).split("\r\n");
     expect(csv[csv.length - 2]).toBe("Estimated participants;;DSC01234.JPG;;;;42");
   });
 });

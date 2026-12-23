@@ -59,6 +59,18 @@ describe("the event window", () => {
     expect(document.activeElement).toBe(dialog().getAllByRole("button", { name: /^Delete the category/ })[0]);
   });
 
+  it("a press outside saves the field being typed in", async () => {
+    const { backend, user } = await openEvent();
+    const field = dialog().getAllByRole("textbox", { name: /^Name, also/ })[0];
+    await user.clear(field);
+    await user.type(field, "Stage");
+    const saved = backend.count("event_put");
+    fireEvent.mouseDown(screen.getByRole("dialog", { name: "Event" }), { clientX: 500, clientY: 500 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(backend.count("event_put")).toBeGreaterThan(saved));
+    expect(JSON.stringify(backend.calls.filter((c) => c.cmd === "event_put").pop()!.args)).toContain("Stage");
+  });
+
   it("turns an agenda of 60 talks into categories", async () => {
     const { user } = await openEvent();
     await tab(user, "Agenda");

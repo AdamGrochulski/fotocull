@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Photo } from "../../types/photo";
-import { daysOf, rawCounts, shortPath, spread } from "./summary";
+import { daysOf, rawCounts, spread } from "./summary";
 
 const at = (...times: (string | null)[]): Photo[] =>
   times.map((capturedAt) => ({ baseName: "a", sourceDir: "/", meta: { capturedAt } }));
@@ -39,10 +39,7 @@ describe("spread", () => {
   });
 });
 
-it("rawCounts and shortPath", () => {
+it("rawCounts", () => {
   const p = { baseName: "a", sourceDir: "/" };
   expect(rawCounts([{ ...p, jpgPath: "a" }, { ...p, jpgPath: "a", arwPath: "b" }, { ...p, arwPath: "b" }])).toEqual({ raw: 2, only: 1 });
-  expect(shortPath("C:\\Users\\Adam\\Photos\\2026")).toBe("Photos / 2026");
-  expect(shortPath("/home/")).toBe("home");
-  expect(shortPath("/")).toBe("/");
 });

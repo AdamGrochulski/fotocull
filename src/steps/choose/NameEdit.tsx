@@ -1,8 +1,9 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { useT } from "../../i18n";
 import { focusInstead } from "../../lib/keys";
+import { sanitizeName } from "../../lib/names";
 import { useAppState } from "../../state/appStore";
-import { RenameField } from "./RenameField";
+import { NameCombobox } from "../../ui/NameCombobox";
 import "./NameEdit.css";
 
 export interface NameEditHandle {
@@ -35,13 +36,10 @@ export function NameEdit({
   // Closing the field takes the focus from it, which would save again.
   const done = useRef(true);
 
-  const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const editing = typed !== null;
   useEffect(() => {
     if (!editing) return;
-    input.current?.focus();
-    input.current?.select();
     // Closed with a key: on to the name again, not to nowhere.
     return () => focusInstead(button.current);
   }, [editing]);
@@ -79,18 +77,24 @@ export function NameEdit({
       </button>
     );
   }
+  // Characters a file name can't hold are replaced on save; say so up front.
+  const savedAs = sanitizeName(typed);
   return (
     <div className="name-edit">
-      <RenameField
+      {typed.trim() && savedAs !== typed.trim() && (
+        <span className="name-edit__hint" aria-live="polite">
+          {savedAs ? t.savedAs(savedAs) : t.unusable}
+        </span>
+      )}
+      <NameCombobox
         value={typed}
         onChange={setTyped}
-        suggestions={nameSuggestions}
+        names={nameSuggestions}
         onAccept={() => close(true)}
         onCancel={() => close(false)}
         onLeave={() => close(true)}
         placeholder={original}
         label={t.label}
-        inputRef={input}
       />
     </div>
   );

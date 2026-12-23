@@ -3,7 +3,6 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { openReview, shownPhoto } from "../../../test/app";
 import type { BackendOptions } from "../../../test/backend";
-import { matching } from "./NameField";
 
 const name = (n: number) => `DSC${String(n).padStart(5, "0")}`;
 const button = (n: string | RegExp) => screen.getByRole("button", { name: n });
@@ -178,12 +177,12 @@ describe("the selection", () => {
     await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
     await user.click(screen.getByRole("switch", { name: "RAW" }));
     expect(screen.getByRole("switch", { name: "RAW" }).getAttribute("aria-checked")).toBe("true");
-    await user.click(button("Name"));
+    await user.click(button("Rename"));
     await user.keyboard("Ania");
     expect(bar().textContent).toContain("Ania, Ania_1");
     await user.keyboard("{Enter}a");
     expect(about(1)).toContain("Ania (DSC00001), kept, with RAW");
-    await user.click(button("Category"));
+    await user.click(button("Set category"));
     await user.keyboard("Stage{Enter}{Escape}");
     await waitFor(() => expect(about(2)).toContain("Stage"));
     expect(about(3)).not.toContain("Stage");
@@ -383,9 +382,9 @@ describe("headings", () => {
 
   it("select their photos, also for a category", async () => {
     const { user } = await openGrid({ photos: 6, event });
-    await user.click(button("Select: Keynote"));
+    await user.click(button("Select all: Keynote"));
     expect(selected()).toEqual([1, 2, 3, 4]);
-    await user.click(button(/^Category: Thu/));
+    await user.click(button(/^Set category: Thu/));
     expect(selected()).toEqual([5, 6]);
     expect(screen.getByRole("dialog", { name: "Categories of 2 photos" })).toBeTruthy();
   });
@@ -408,7 +407,7 @@ describe("the menu", () => {
     await user.keyboard("a");
     await user.click(button("More"));
     const items = screen.getAllByRole("menuitem").map((m) => m.querySelector(".ui-menu__label")!.textContent);
-    expect(items).toEqual(expect.arrayContaining(["Select all", "Name", "Category", "Talk by time", "Compare", "Clear decision", "Open in editor", "Copy 1 now"]));
+    expect(items).toEqual(expect.arrayContaining(["Select all", "Rename", "Set category", "Back to the talk by time", "Compare", "Clear decision", "Open in editor", "Copy 1 now"]));
     await user.click(screen.getByRole("menuitem", { name: /^Clear decision/ }));
     expect(decided()).toEqual([3, 0, 0]);
   });
@@ -416,8 +415,6 @@ describe("the menu", () => {
 
 describe("the name field", () => {
   it("offers names used before", async () => {
-    expect(matching("k", ["Kasia", "kot", "Ania", "K"])).toEqual(["Kasia", "kot"]);
-    expect(matching(" ", ["Kasia"])).toEqual([]);
     const session_open = () => ({ photos: {}, videos: {}, names: ["Kasia", "Kawa"], otherComputers: 0 });
     const { user } = await openGrid({ commands: { session_open } });
     await user.click(button("DSC00001"));

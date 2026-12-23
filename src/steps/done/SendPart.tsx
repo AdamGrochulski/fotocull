@@ -126,7 +126,7 @@ function Status({ x, quiet }: { x: ExportView; quiet: boolean }) {
       {blocked && !(error && blocked === "reading") && !(quiet && blocked === "noCopied") && <p>{t[blocked]}</p>}
       {job.kind === "done" ? (
         <>
-          <Outcome report={job.report} />
+          <Outcome report={job.report} sent={job} />
           <OpenExport />
         </>
       ) : (

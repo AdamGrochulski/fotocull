@@ -33,7 +33,6 @@
   --fc-keep-ink: #04210f;
   --fc-keep-tint: #1e3328;
   --fc-reject: #ff6b5e;
-  --fc-reject-ink: #2d0703;
   --fc-reject-tint: #3a2422;
   --fc-open: #6e6e6e; /* no decision yet */
   --fc-now: #ffffff; /* the current photo */
@@ -58,7 +57,6 @@
   --fc-s4: 1rem;
   --fc-s5: 1.5rem;
   --fc-s6: 2rem;
-  --fc-s7: 3rem;
 
   /* --- sizes --- */
   --fc-h-top: 44px;
@@ -75,7 +73,6 @@
 
   /* --- layers (dialogs are above all of them) --- */
   --fc-z-over: 1; /* on a photo or a tile */
-  --fc-z-bar: 10;
   --fc-z-menu: 20;
   --fc-shadow-menu: 0 12px 30px rgba(0, 0, 0, 0.63);
 

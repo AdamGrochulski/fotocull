@@ -1,11 +1,11 @@
-import { Fragment, useMemo } from "react";
+import { useMemo } from "react";
 import { useT } from "../../i18n";
 import { cameraKey, formatLocal, parseLocal } from "../../lib/labels";
 import { exposureLabel, type PreviewInfo } from "../../lib/previews";
 import { useAppState } from "../../state/appStore";
 import { useFaces } from "../../state/faces";
 import { useSettings } from "../../state/settings";
-import { exposureText } from "./grid/words";
+import { exposureParts } from "./grid/words";
 import "./PhotoInfo.css";
 
 /** The photo's categories, beside its name: they must be seen to change in
@@ -33,9 +33,9 @@ export function Categories({ index, onPick }: { index: number; onPick: () => voi
 }
 
 /**
- * The line under the name, in order of use: what doesn't fit is cut at its
- * end and can be read on hover. The correction and the time lead to their
- * windows.
+ * The line under the name, in order of use, a problem with the exposure first.
+ * What doesn't fit is left out whole, from the end, and can be read on hover.
+ * The correction and the time lead to their windows.
  */
 export function PhotoInfo({
   index,
@@ -65,13 +65,14 @@ export function PhotoInfo({
   const offset = event.clocks[cameraKey(m)]?.offsetSec ?? 0;
   const time = taken === undefined ? undefined : formatLocal(taken + offset * 1000);
 
-  const parts: { key: string; text?: string | false | null; title?: string; onClick?: () => void }[] = [
-    { key: "exif", text: exposureText(photo, t.grid.photo.slow) },
+  type Part = { key: string; text?: string | false | null; title?: string; onClick?: () => void; joined?: boolean };
+  const parts: Part[] = [
     {
       key: "exposure",
       text: exposure && exposure !== "ok" && tx[exposure],
       title: preview && tx.clippedTitle(preview.overPct, preview.underPct),
     },
+    ...exposureParts(photo, t.grid.photo.slow).map((text, i) => ({ key: `exif-${i}`, text, joined: i > 0 })),
     { key: "correction", text: onCorrection && correction, title: t.event.adjust.chipTitle, onClick: onCorrection },
     {
       key: "faces",
@@ -87,21 +88,22 @@ export function PhotoInfo({
     { key: "lens", text: onClock && m?.lens },
   ];
   const shown = parts.filter((p) => p.text);
-  const all = shown.map((p) => p.text).join("\n");
+  const all = shown.map((p) => (p.joined ? ", " : "\n") + p.text).join("").trim();
   return (
-    <div className="info__line" title={all}>
-      {shown.map((p, i) => (
-        <Fragment key={p.key}>
-          {i > 0 && <span className="info__gap"> </span>}
-          {p.onClick ? (
-            <button type="button" onClick={p.onClick} title={p.title}>
-              {p.text}
-            </button>
-          ) : (
-            <span title={p.title}>{p.text}</span>
-          )}
-        </Fragment>
-      ))}
+    // The rest wraps below the edge; Tab can still bring it up for a moment.
+    <div className="info__line info__parts" title={all} onBlur={(e) => (e.currentTarget.scrollTop = 0)}>
+      {shown.map((p) =>
+        p.onClick ? (
+          <button key={p.key} type="button" onClick={p.onClick} title={p.title}>
+            {p.text}
+          </button>
+        ) : (
+          <span key={p.key} className={p.joined ? "is-joined" : undefined} title={p.title}>
+            {p.joined && ", "}
+            {p.text}
+          </span>
+        ),
+      )}
     </div>
   );
 }

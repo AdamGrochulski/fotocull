@@ -71,14 +71,15 @@ export function EarlierPhoto({
   onKeep: () => void;
   onAddRaw: () => void;
 }) {
-  const t = useT().choose.final;
+  const { choose, actions } = useT();
+  const t = choose.final;
   if (earlier === "copied") return <Words>{t.copiedEarlier}</Words>;
   if (earlier === "noRaw") {
     return (
       <div className="bar__final">
         <span>{t.noRaw}</span>
         <Button outline={!queued} keys="R" pressed={queued} onClick={onAddRaw} title={t.addRawTitle}>
-          {queued ? t.rawQueued : t.addRaw}
+          {queued ? t.rawQueued : actions.addRaw}
         </Button>
       </div>
     );
@@ -87,10 +88,10 @@ export function EarlierPhoto({
     <div className="bar__final">
       <span>{t.rejected}</span>
       <Button outline onClick={onRestore} title={t.restoreTitle}>
-        {t.restore}
+        {actions.restore}
       </Button>
       <Button variant="keep" keys={keepKey} onClick={onKeep} title={t.keepTitle}>
-        {t.keep}
+        {actions.keep}
       </Button>
     </div>
   );

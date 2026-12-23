@@ -13,7 +13,7 @@ import "./GridBar.css";
 export function GridBar({ grid, actions }: { grid: GridState; actions: GridActions }) {
   const t = useT();
   const tb = t.grid.bar;
-  const tk = t.grid.keys;
+  const tk = t.actions;
   const { targets, can, category } = grid;
   const { decisions, groupSuggested } = grid.app;
   const many = grid.selected.length > 0;

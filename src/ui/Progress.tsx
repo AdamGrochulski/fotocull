@@ -57,7 +57,8 @@ export function Progress({
     <div className={`ui-progress ${compact ? "ui-progress--compact" : ""}`}>
       <div className="ui-progress__line">
         <span className="ui-progress__label">
-          {label} {done} / {total}
+          {/* Nothing to count before the job says how much there is. */}
+          {label} {total > 0 && `${done} / ${total}`}
         </span>
         {!compact && <span className="ui-progress__eta">{etaLabel(eta, t.grid.job.eta)}</span>}
         {onCancel && (

@@ -254,7 +254,7 @@ describe("the destination", () => {
     expect(screen.getByText(/^First choose where kept photos go/)).toBeTruthy();
     await settle();
     expect(scans()).toEqual([]);
-    await user.click(button("Choose folder"));
+    await user.click(button("Choose where to save"));
     await screen.findByText(/^3 new photos/);
     expect(scans()).toEqual(["/media/SONY"]);
   });
@@ -262,7 +262,7 @@ describe("the destination", () => {
   it("without a card is asked for too", async () => {
     await open([], { stored: { sourceDir: null, destDir: null } });
     await heading("Choose where kept photos go");
-    expect(button("Choose folder").className).toContain("main");
+    expect(button("Choose where to save").className).toContain("main");
     expect(screen.queryByText("Recent folders")).toBeNull();
   });
 
@@ -375,7 +375,7 @@ describe("the result", () => {
     expect(screen.getByText("2 of 3 photos have a RAW.")).toBeTruthy();
     expect(screen.getByText("1 photo has only a RAW, so no preview.")).toBeTruthy();
     expect(screen.getByText(/^Shared with 2 other computers/)).toBeTruthy();
-    await user.click(button("1 file or folder could not be read"));
+    await user.click(button("1 file or folder couldn't be read"));
     expect(within(screen.getByRole("dialog")).getByText(/a link, scan the folder/)).toBeTruthy();
   });
 

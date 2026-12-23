@@ -26,9 +26,10 @@ export const en = {
 
   scan: "Scan",
   chooseFolder: "Choose folder",
+  chooseDest: "Choose where to save",
   chooseOther: "Choose another folder",
   otherFolder: "Other folder",
-  sourceFolder: "Source folder",
+  notACard: "Open a folder instead of a card",
   change: "Change",
   recent: "Recent folders",
   last: "Last folder",
@@ -54,7 +55,7 @@ export const en = {
     noRead: "No permission to read this folder.",
     noWrite: "No permission to write in this folder.",
     checking: "Checking...",
-    untested: "Checked once there is a source.",
+    untested: "Checked once you pick a card or folder.",
     overlap: "It overlaps the source card or folder, choose another.",
   },
 
@@ -91,7 +92,7 @@ export const en = {
   shared: (n: number) =>
     `Shared with ${n} other ${enPlural(n, "computer", "computers")}: what was copied or rejected there is left out too.`,
   sharedHint: "If two people copy the same photo before the folder syncs, it is copied twice. Nothing is lost.",
-  unreadable: (n: number) => `${n} ${enPlural(n, "file or folder", "files or folders")} could not be read`,
+  unreadable: (n: number) => `${n} ${enPlural(n, "file or folder", "files or folders")} couldn't be read`,
   /** Reasons the scan gives by code. */
   reasons: {
     link: "a link, scan the folder it leads to",
@@ -149,15 +150,16 @@ export const pl: Shape<typeof en> = {
   firstText: "Potem podłącz kartę. Wykryje się sama.",
   firstThenScan: "Najpierw wybierz, gdzie trafią zostawione zdjęcia. Potem ruszy skanowanie.",
   ready: "Gotowe do skanowania.",
-  cut: "Karta została wyjęta przed końcem skanowania. Włóż ją, żeby zeskanować od nowa.",
+  cut: "Karta została wyjęta przed końcem skanowania. Włóż ją, żeby zeskanować ją od nowa.",
   cutBack: "Karta została wyjęta przed końcem skanowania.",
   scanError: (err) => `Skanowanie nie powiodło się: ${err}`,
 
   scan: "Skanuj",
   chooseFolder: "Wybierz folder",
+  chooseDest: "Wybierz, gdzie zapisać",
   chooseOther: "Wybierz inny folder",
   otherFolder: "Inny folder",
-  sourceFolder: "Folder źródłowy",
+  notACard: "Otwórz folder zamiast karty",
   change: "Zmień",
   recent: "Ostatnie foldery",
   last: "Ostatni folder",
@@ -181,7 +183,7 @@ export const pl: Shape<typeof en> = {
     noRead: "Brak uprawnień do odczytu tego folderu.",
     noWrite: "Brak uprawnień do zapisu w tym folderze.",
     checking: "Sprawdzam...",
-    untested: "Sprawdzę, gdy będzie źródło.",
+    untested: "Sprawdzę, gdy wybierzesz kartę lub folder.",
     overlap: "Nakłada się na kartę lub folder źródłowy, wybierz inny.",
   },
 
@@ -210,7 +212,7 @@ export const pl: Shape<typeof en> = {
   showInGrid: "Pokaż je w siatce",
 
   noRaw: "Brak plików RAW.",
-  someRaw: (n, all) => `RAW ma ${n} z ${all} zdjęć.`,
+  someRaw: (n, all) => `${n} z ${all} zdjęć ${plPlural(n, "ma", "mają", "ma")} RAW.`,
   rawOnly: (n) => `${n} ${zdjec(n)} ${plPlural(n, "ma", "mają", "ma")} tylko RAW, więc bez podglądu.`,
   duplicates: (n) =>
     `${n} ${plPlural(n, "plik jest", "pliki są", "plików jest")} na karcie więcej niż raz, a ` +
@@ -227,7 +229,7 @@ export const pl: Shape<typeof en> = {
     "odd name": "nazwa ma znaki, których aplikacja nie odczyta",
   },
   gone: "Karta została wyjęta. Włóż ją przed kopiowaniem.",
-  another: (name) => `Podłączona jest też: ${name}.`,
+  another: (name) => `Podłączona jest też ${name}.`,
   scanIt: "Skanuj ją",
 
   update: {

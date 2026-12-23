@@ -179,7 +179,7 @@ describe("the copy", () => {
     await user.keyboard("{Enter}");
     await waitFor(() => expect(copy.runs).toHaveLength(1));
     await copy.runs[0].end({ fail: { [hash(1)]: "odd" } });
-    await user.click(await screen.findByRole("button", { name: "Finish" }));
+    await user.click(await screen.findByRole("button", { name: "Review them" }));
     await user.keyboard("a");
     expect(await title("2 more to copy")).toBeTruthy();
     await user.click(button("Try again"));
@@ -271,7 +271,7 @@ describe("the kept photos", () => {
 
   it("a clip goes to its tab", async () => {
     const { user } = await openReview({ videos: 1 });
-    await user.click(button("Videos"));
+    await user.click(button(/^Videos/));
     await user.keyboard("a");
     await user.click(step("Done"));
     expect(await title("1 video to copy")).toBeTruthy();
@@ -319,7 +319,7 @@ describe("to send", () => {
     await user.click(screen.getByTitle("Go to the export"));
     done = true;
     await act(async () => end(exportReport({ added: 2 })));
-    expect(await screen.findByText("Done: 2 written.")).toBeTruthy();
+    expect(await screen.findByText("1 photo exported in 2 sizes.")).toBeTruthy();
     const real = backend.calls.filter((c) => c.cmd === "export_categories" && !c.args.dryRun);
     expect(real).toHaveLength(1);
   });
@@ -336,7 +336,7 @@ describe("to send", () => {
     });
     await waitFor(() => expect((button("Export") as HTMLButtonElement).disabled).toBe(false));
     await user.click(button("Export"));
-    expect(await screen.findByText("Done: 7 written.")).toBeTruthy();
+    expect(await screen.findByText("1 photo exported in 2 sizes.")).toBeTruthy();
     await user.click(step("Card"));
     await user.click(button("Change"));
     await user.click(await screen.findByRole("button", { name: /^other/ }));
@@ -344,7 +344,7 @@ describe("to send", () => {
     await user.click(await screen.findByRole("button", { name: "Start choosing" }));
     await user.click(step("Done"));
     expect(await screen.findByText(/^No kept photo has a category/)).toBeTruthy();
-    expect(screen.queryByText("Done: 7 written.")).toBeNull();
+    expect(screen.queryByText(/photo exported/)).toBeNull();
   });
 
   it("has every option of the export behind one button", async () => {
@@ -357,10 +357,18 @@ describe("to send", () => {
     const names = screen.getByRole("textbox", { name: "File names" });
     await user.clear(names);
     await user.type(names, "party{Enter}");
-    expect(screen.getByText(/^Without \{nr\} or \{orig\}/)).toBeTruthy();
+    expect(screen.getByText(/^Without a number/)).toBeTruthy();
+    // A part goes where the caret is, and the field keeps the focus.
+    await user.click(names);
+    await user.keyboard("_");
+    await user.click(button("Number"));
+    expect((names as HTMLInputElement).value).toBe("party_{nr}");
+    expect(document.activeElement).toBe(names);
+    await user.keyboard("{Enter}");
+    expect(screen.queryByText(/^Without a number/)).toBeNull();
     await user.type(screen.getByRole("textbox", { name: "Stage" }), "2{Escape}");
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Stage" }).value).toBe("Stage");
-    expect(button("Open export/")).toBeTruthy();
-    expect(button("Open retouched/")).toBeTruthy();
+    expect(button("Open export folder")).toBeTruthy();
+    expect(button("Open retouched folder")).toBeTruthy();
   });
 });

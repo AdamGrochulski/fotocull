@@ -13,7 +13,6 @@ const activeFrame = () => document.querySelector(".compared.is-active .compared_
 /** From the single view, compare the first two photos. */
 async function enterCompare(user: UserEvent) {
   await user.keyboard("c");
-  await user.click(screen.getByRole("button", { name: /^Frame 2, DSC00002/ }));
   await user.keyboard("c");
   expect(activeFrame()).toBe("1");
 }
@@ -128,7 +127,7 @@ describe("keys on a focused control", () => {
 
   it("Space accepts after a mouse click on the RAW label", async () => {
     const { user } = await openReview();
-    await user.click(screen.getByText("RAW"));
+    await user.click(screen.getAllByText("RAW").pop()!);
     expect(screen.getByRole("switch", { name: "RAW" }).getAttribute("aria-checked")).toBe("true");
     await user.keyboard(" ");
     expect(shownPhoto()).toBe("DSC00002");
@@ -137,7 +136,7 @@ describe("keys on a focused control", () => {
   it("a switch focused after a click on its label leaves Space alone", async () => {
     // WebKitGTK focuses it when the click is over.
     const { user } = await openReview();
-    await user.click(screen.getByText("RAW"));
+    await user.click(screen.getAllByText("RAW").pop()!);
     act(() => screen.getByRole("switch", { name: "RAW" }).focus());
     await user.keyboard(" ");
     expect(shownPhoto()).toBe("DSC00002");
@@ -185,7 +184,7 @@ describe("keys on a focused control", () => {
     const { backend, user } = await openReview();
     focus(button("Keep"));
     await user.keyboard("{Enter}{Enter}{Enter}");
-    expect(document.activeElement).toBe(button("Look over"));
+    expect(document.activeElement).toBe(button("Review them"));
     await user.keyboard("{Enter}");
     expect(inGrid()).toBe(true);
     await user.keyboard("{Enter}{Enter}");
@@ -247,10 +246,10 @@ describe("keys on a focused control", () => {
     expect(shownPhoto()).toBe("DSC00001");
   });
 
-  it("Enter on Look over goes back without copying", async () => {
+  it("Enter on Review them goes back without copying", async () => {
     const { backend, user } = await openReview({ photos: 1 });
     await user.keyboard("a");
-    focus(button("Look over"));
+    focus(button("Review them"));
     await user.keyboard("{Enter}");
     expect(inGrid()).toBe(true);
     expect(backend.count("copy_media")).toBe(0);
@@ -280,7 +279,7 @@ describe("compare", () => {
     const { user } = await openCompare();
     focus(button("Focus"));
     await user.tab();
-    expect(document.activeElement).toBe(button("Back"));
+    expect(document.activeElement).toBe(button("Next photo"));
     expect(activeFrame()).toBe("1");
     await user.keyboard("]");
     expect(activeFrame()).toBe("2");
@@ -504,7 +503,7 @@ describe("the videos", () => {
   async function openVideos(videos: number) {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     const app = await openReview({ videos });
-    await app.user.click(button("Videos"));
+    await app.user.click(button(/^Videos/));
     return app;
   }
 

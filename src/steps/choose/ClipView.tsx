@@ -6,11 +6,11 @@ import { DECIDE_KEYS } from "../../lib/keyStyle";
 import { videoSrc } from "../../lib/media";
 import { useKeymap } from "../../shell/keymap";
 import { TopTools } from "../../shell/slots";
+import { UndoTool } from "../../shell/UndoTool";
 import { useAppState } from "../../state/appStore";
 import { useSettings } from "../../state/settings";
 import type { DecisionKind } from "../../types/review";
 import type { Video } from "../../types/video";
-import { Button } from "../../ui/Button";
 import { Bar, BarNav, Verdict } from "./Bar";
 import { CopyNote } from "./PhotoActions";
 import { NameEdit, type NameEditHandle } from "./NameEdit";
@@ -56,8 +56,8 @@ export function ClipView({ clip }: { clip: Video }) {
   const unlessPlayer = (run: () => void) => (e: KeyboardEvent) =>
     e.target === player.current && tabMovesOn(e.target) ? false : run();
   const keymap: Binding[] = [
-    { keys: keys.keep, run: unlessPlayer(() => decide("accept")), hint: { label: t.choose.keep } },
-    { keys: keys.reject, run: unlessPlayer(() => decide("reject")), hint: { label: t.choose.reject } },
+    { keys: keys.keep, run: unlessPlayer(() => decide("accept")), hint: { label: t.actions.keep } },
+    { keys: keys.reject, run: unlessPlayer(() => decide("reject")), hint: { label: t.actions.reject } },
     { keys: keys.next, run: unlessPlayer(() => app.goToVideo(index + 1)), repeat: true, hint: { label: k.next } },
     { keys: keys.previous, run: unlessPlayer(app.videoPrev), repeat: true, hint: { label: k.previous } },
     {
@@ -69,9 +69,9 @@ export function ClipView({ clip }: { clip: Video }) {
       }),
       hint: { label: k.play },
     },
-    { keys: ["U", "Backspace", "Mod+Z"], run: () => void app.undo("videos"), hint: { label: t.common.undo } },
-    { keys: ["0"], run: () => app.clearVideoAt(index), hint: { label: k.clear } },
-    { keys: ["N"], run: () => name.current?.edit(), hint: { label: k.rename } },
+    { keys: ["U", "Backspace", "Mod+Z"], run: () => void app.undo("videos"), hint: { label: t.actions.undo } },
+    { keys: ["0"], run: () => app.clearVideoAt(index), hint: { label: t.actions.clear } },
+    { keys: ["N"], run: () => name.current?.edit(), hint: { label: t.actions.name } },
   ];
   useKeymap(keymap, t.shell.keymaps.videos);
 
@@ -79,9 +79,7 @@ export function ClipView({ clip }: { clip: Video }) {
   return (
     <div className="clip">
       <TopTools>
-        <Button size="s" icon="reset" onClick={() => app.undo("videos")} disabled={app.undoDepth.videos === 0} title={t.choose.tools.undoTitle}>
-          {t.common.undo}
-        </Button>
+        <UndoTool steps={app.undoDepth.videos} onUndo={() => app.undo("videos")} />
       </TopTools>
       {/* A fresh element per clip, so the player starts clean. */}
       <video key={clip.path} ref={player} src={videoSrc(clip.path)} controls preload="metadata" aria-label={clip.baseName} />

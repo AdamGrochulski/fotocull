@@ -1,0 +1,25 @@
+.solo-exit {
+  position: absolute;
+  top: var(--fc-s2);
+  right: var(--fc-s2);
+  z-index: var(--fc-z-over);
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s2);
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--fc-radius);
+  background: var(--fc-label);
+  color: var(--fc-ink);
+  font: inherit;
+  font-size: var(--fc-type-small);
+  cursor: pointer;
+}
+.solo-exit:hover {
+  background: #000000;
+}
+.solo-exit .fc-icon {
+  width: 16px;
+  height: 16px;
+}
