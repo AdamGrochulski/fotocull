@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaCopyReport } from "../lib/copy";
 import type { Binding } from "../lib/keys";
 import { saveNow, saveWith } from "../state/saveNow";
-import { openApp, openReview, shownPhoto } from "../test/app";
+import { openApp, openReview, scanFolder, shownPhoto } from "../test/app";
 import { RootBoundary } from "./ErrorBoundary";
 import { menuItems } from "./keymap";
 import { canOpen, stepOf } from "./steps";
@@ -50,8 +50,7 @@ describe("steps", () => {
     expect(current()).toBe("Card");
     expect(step("Choose").disabled).toBe(true);
     expect(step("Done").disabled).toBe(true);
-    await user.click(await screen.findByRole("button", { name: /^Scan/ }));
-    await screen.findByRole("button", { name: /^Start review/ });
+    await scanFolder(user);
     await user.click(step("Choose"));
     expect(current()).toBe("Choose3 left");
     await user.keyboard("a");
@@ -85,8 +84,7 @@ describe("steps", () => {
         }),
       },
     });
-    await user.click(await screen.findByRole("button", { name: /^Scan/ }));
-    await screen.findByRole("button", { name: /^Start review/ });
+    await scanFolder(user);
     await user.click(step("Done"));
     expect(current()).toBe("Done1");
     await user.click(step("Choose"));
@@ -102,11 +100,11 @@ describe("steps", () => {
     expect(shownPhoto()).toBe("DSC00003");
   });
 
-  it("a scan with everything decided starts in Done", async () => {
+  it("with everything decided the card leads to Done", async () => {
     const { user } = await openReview({ photos: 1 });
     await user.keyboard("a");
     await user.click(step("Card"));
-    await user.click(button(/^Start review/));
+    await user.click(button("Go to copying"));
     expect(current()).toBe("Done1");
   });
 });

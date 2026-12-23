@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { cleanup, configure, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, expect } from "vitest";
 import App from "../App";
 import { openShellDialog } from "../shell/dialogs";
@@ -59,7 +59,7 @@ afterEach(() => {
   expect(unknownCommands(), "commands without a mock").toEqual([]);
 });
 
-/** The app on its start screen, both folders chosen. */
+/** The app on its first step, both folders remembered and no card connected. */
 export async function openApp(options?: BackendOptions) {
   const backend = mockBackend(options);
   const user = userEvent.setup();
@@ -68,15 +68,21 @@ export async function openApp(options?: BackendOptions) {
       <App />
     </StrictMode>,
   );
-  await screen.findAllByText("/card");
+  await screen.findByRole("heading", { name: "Connect a card or choose a folder" });
   return { backend, user };
+}
+
+/** Scan the last folder, up to its result. */
+export async function scanFolder(user: UserEvent) {
+  await user.click(await screen.findByRole("button", { name: /^card/ }));
+  await screen.findByRole("button", { name: "Start choosing" });
 }
 
 /** The app reviewing its first photo. */
 export async function openReview(options?: BackendOptions) {
   const app = await openApp(options);
-  await app.user.click(await screen.findByRole("button", { name: /^Scan/ }));
-  await app.user.click(await screen.findByRole("button", { name: /^Start review/ }));
+  await scanFolder(app.user);
+  await app.user.click(screen.getByRole("button", { name: "Start choosing" }));
   await screen.findByText("DSC00001", { selector: ".review-name" });
   return app;
 }

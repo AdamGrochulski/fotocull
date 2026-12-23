@@ -128,10 +128,10 @@ function Settings({ onClose }: { onClose: () => void }) {
 
       <Group title={ts.about}>
         <p className="settings-about">
-          <a href={`${GITHUB}/fotocull/releases/tag/v${version}`} title={t.screens.start.release} onClick={openLink}>
+          <a href={`${GITHUB}/fotocull/releases/tag/v${version}`} title={t.card.release} onClick={openLink}>
             fotocull {version}
           </a>
-          <a href={GITHUB} title={t.screens.start.author} onClick={openLink}>
+          <a href={GITHUB} title={t.card.author} onClick={openLink}>
             GitHub <Icon name="external" />
           </a>
         </p>
