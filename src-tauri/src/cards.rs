@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 
@@ -28,7 +28,7 @@ mod system;
 
 const TIMES: Times = Times {
     wait: Duration::from_millis(1500),
-    recheck: Duration::from_secs(10),
+    recheck: Duration::from_secs(5),
     retry: Duration::from_secs(2),
 };
 /// Reads of a volume that keeps failing.
@@ -38,7 +38,9 @@ struct Times {
     /// How long one call waits for drives that are slow to answer.
     wait: Duration,
     /// After a pause this long between calls every volume is read again: a
-    /// card may have been changed while nobody was looking.
+    /// card may have been changed while nobody was looking, and the new one
+    /// can get the volume id and medium number of the old. Longer than the
+    /// 3.5 s between two polls when a drive is slow.
     recheck: Duration,
     /// Before the second read of a volume that failed; doubled each time.
     retry: Duration,
@@ -57,7 +59,17 @@ pub struct Card {
     pub label: Option<String>,
 }
 
-/// What a volume says about itself.
+/// The cards found by one call.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    /// Ordered by path.
+    pub cards: Vec<Card>,
+    /// A drive has not answered yet, so there may be more.
+    pub busy: bool,
+}
+
+/// What a volume says about itself; nothing for what it does not have.
 #[derive(Default, Debug, PartialEq)]
 struct Identity {
     id: Option<String>,
@@ -87,7 +99,7 @@ struct Slot {
 #[derive(Default)]
 struct State {
     listing: bool,
-    asked_at: Option<Instant>,
+    asked_at: Option<SystemTime>,
     volumes: Vec<Volume>,
     /// By volume id.
     slots: HashMap<String, Slot>,
@@ -109,11 +121,14 @@ impl State {
 struct Finder<L, M, R> {
     /// Volumes that may be cards.
     list: L,
-    /// The number of the medium in a drive, nothing if there is none to read.
+    /// The number of the medium in a drive, nothing if there is none to read,
+    /// an error if the drive did not say.
     medium: M,
     /// A card, or not one.
     read: R,
     times: Times,
+    /// The time of day: `Instant` stands still while a Mac or Linux sleeps.
+    clock: fn() -> SystemTime,
     state: Mutex<State>,
     changed: Condvar,
 }
@@ -121,11 +136,11 @@ struct Finder<L, M, R> {
 impl<L, M, R> Finder<L, M, R>
 where
     L: Fn() -> Vec<Volume> + Send + Sync + 'static,
-    M: Fn(&Volume) -> Option<u32> + Send + Sync + 'static,
+    M: Fn(&Volume) -> io::Result<Option<u32>> + Send + Sync + 'static,
     R: Fn(&Volume, u32) -> io::Result<Option<Card>> + Send + Sync + 'static,
 {
-    fn new(list: L, medium: M, read: R, times: Times) -> Arc<Self> {
-        Arc::new(Self { list, medium, read, times, state: Mutex::default(), changed: Condvar::new() })
+    fn new(list: L, medium: M, read: R, times: Times, clock: fn() -> SystemTime) -> Arc<Self> {
+        Arc::new(Self { list, medium, read, times, clock, state: Mutex::default(), changed: Condvar::new() })
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -134,11 +149,13 @@ where
 
     /// The cards connected now, by path. Returns within `times.wait`; what
     /// has not answered by then is left for a later call.
-    fn find(self: &Arc<Self>) -> Vec<Card> {
+    fn find(self: &Arc<Self>) -> Found {
         let mut state = self.lock();
-        let now = Instant::now();
-        let last = state.asked_at.replace(now);
-        if last.is_some_and(|t| now.duration_since(t) > self.times.recheck) {
+        let time = (self.clock)();
+        let last = state.asked_at.replace(time);
+        // A clock set back says nothing about the pause.
+        if last.is_some_and(|t| time.duration_since(t).map_or(true, |pause| pause > self.times.recheck)) {
+            let now = Instant::now();
             // What was found stays until the new answer.
             for slot in state.slots.values_mut() {
                 slot.failures = 0;
@@ -153,7 +170,7 @@ where
             .changed
             .wait_timeout_while(state, self.times.wait, |s| s.busy())
             .unwrap_or_else(|e| e.into_inner());
-        state.cards()
+        Found { cards: state.cards(), busy: state.busy() }
     }
 
     fn refresh(self: &Arc<Self>) {
@@ -184,9 +201,14 @@ where
 
     /// Ask one drive for its medium, and read that if it is new or due.
     fn check(&self, volume: &Volume) {
-        let medium = (self.medium)(volume);
+        let answer = (self.medium)(volume);
         let mut due = None;
         self.update(volume, |slot| {
+            // Not known: what was found stays, and the next call asks again.
+            let Ok(medium) = answer else {
+                slot.running = false;
+                return;
+            };
             if slot.medium != medium {
                 *slot = Slot { running: true, medium, read_at: Some(Instant::now()), ..Slot::default() };
             }
@@ -250,7 +272,7 @@ fn read_card(volume: &Volume, medium: u32) -> io::Result<Option<Card>> {
     }
     let identity = match stand_ins() {
         Some(_) => Identity { id: None, label: volume.path.file_name().map(|n| n.to_string_lossy().into_owned()) },
-        None => system::identity(&volume.path),
+        None => system::identity(&volume.path)?,
     };
     Ok(card(volume, medium, identity))
 }
@@ -330,23 +352,24 @@ fn volumes() -> Vec<Volume> {
     stand_ins().unwrap_or_else(system::volumes)
 }
 
-fn medium(volume: &Volume) -> Option<u32> {
+fn medium(volume: &Volume) -> io::Result<Option<u32>> {
     match stand_ins() {
-        Some(_) => Some(0),
+        Some(_) => Ok(Some(0)),
         None => system::medium(&volume.path),
     }
 }
 
 type SystemFinder =
-    Finder<fn() -> Vec<Volume>, fn(&Volume) -> Option<u32>, fn(&Volume, u32) -> io::Result<Option<Card>>>;
+    Finder<fn() -> Vec<Volume>, fn(&Volume) -> io::Result<Option<u32>>, fn(&Volume, u32) -> io::Result<Option<Card>>>;
 
-static FINDER: LazyLock<Arc<SystemFinder>> = LazyLock::new(|| Finder::new(volumes, medium, read_card, TIMES));
+static FINDER: LazyLock<Arc<SystemFinder>> =
+    LazyLock::new(|| Finder::new(volumes, medium, read_card, TIMES, SystemTime::now));
 
-/// The camera cards connected now, ordered by path. Made to be polled: takes
+/// The camera cards connected now. Made to be polled: takes
 /// at most about 1.5 s, and calls that overlap share the same work.
 #[tauri::command]
-pub async fn find_cards() -> Vec<Card> {
-    tauri::async_runtime::spawn_blocking(|| FINDER.find()).await.unwrap_or_default()
+pub async fn find_cards() -> Result<Found, String> {
+    tauri::async_runtime::spawn_blocking(|| FINDER.find()).await.map_err(|e| format!("Card search aborted: {e}"))
 }
 
 #[cfg(test)]
@@ -378,8 +401,8 @@ mod tests {
         Ok(card(volume, medium, Identity::default()))
     }
 
-    fn present(_: &Volume) -> Option<u32> {
-        Some(0)
+    fn present(_: &Volume) -> io::Result<Option<u32>> {
+        Ok(Some(0))
     }
 
     fn paths(cards: &[Card]) -> Vec<&str> {
@@ -464,10 +487,15 @@ mod tests {
     fn two_cards_in_path_order_with_real_folders() {
         let (a, b, other) = (temp("two-a", &["DCIM"]), temp("two-b", &["dcim"]), temp("two-c", &["music"]));
         let list = vec![volume(&b), volume(&other), volume(&a)];
-        let finder = Finder::new(move || list.clone(), present, read_card, PATIENT);
+        // These are no volumes, so the system is not asked who they are.
+        let read = |v: &Volume, medium| match has_camera_folder(&v.path)? {
+            true => plain(v, medium),
+            false => Ok(None),
+        };
+        let finder = Finder::new(move || list.clone(), present, read, PATIENT, SystemTime::now);
         let expected = [a.to_str().unwrap(), b.to_str().unwrap()];
-        assert_eq!(paths(&finder.find()), expected);
-        assert_eq!(paths(&finder.find()), expected);
+        assert_eq!(paths(&finder.find().cards), expected);
+        assert_eq!(paths(&finder.find().cards), expected);
         for dir in [a, b, other] {
             std::fs::remove_dir_all(dir).unwrap();
         }
@@ -475,7 +503,7 @@ mod tests {
 
     #[test]
     fn no_volumes() {
-        assert!(Finder::new(Vec::new, present, plain, PATIENT).find().is_empty());
+        assert!(Finder::new(Vec::new, present, plain, PATIENT, SystemTime::now).find().cards.is_empty());
     }
 
     #[test]
@@ -487,32 +515,33 @@ mod tests {
         let (count, number, list) = (reads.clone(), inserted.clone(), listed.clone());
         let finder = Finder::new(
             move || list.lock().unwrap().clone(),
-            move |_: &Volume| Some(number.load(Ordering::SeqCst)).filter(|n| *n > 0),
+            move |_: &Volume| Ok(Some(number.load(Ordering::SeqCst)).filter(|n| *n > 0)),
             move |v: &Volume, medium| {
                 count.fetch_add(1, Ordering::SeqCst);
                 plain(v, medium)
             },
             PATIENT,
+            SystemTime::now,
         );
-        assert_eq!(finder.find()[0].id, "/a 1");
-        assert_eq!(finder.find()[0].id, "/a 1");
+        assert_eq!(finder.find().cards[0].id, "/a 1");
+        assert_eq!(finder.find().cards[0].id, "/a 1");
         assert_eq!(reads.load(Ordering::SeqCst), 1);
 
         // Another card in the same reader, then none.
         inserted.store(2, Ordering::SeqCst);
-        assert_eq!(finder.find()[0].id, "/a 2");
+        assert_eq!(finder.find().cards[0].id, "/a 2");
         inserted.store(0, Ordering::SeqCst);
-        assert!(finder.find().is_empty());
+        assert!(finder.find().cards.is_empty());
         assert_eq!(reads.load(Ordering::SeqCst), 2);
         inserted.store(2, Ordering::SeqCst);
-        assert_eq!(finder.find().len(), 1);
+        assert_eq!(finder.find().cards.len(), 1);
         assert_eq!(reads.load(Ordering::SeqCst), 3);
 
         // The reader itself taken out, then put back.
         let volumes = std::mem::take(&mut *listed.lock().unwrap());
-        assert!(finder.find().is_empty());
+        assert!(finder.find().cards.is_empty());
         *listed.lock().unwrap() = volumes;
-        assert_eq!(finder.find().len(), 1);
+        assert_eq!(finder.find().cards.len(), 1);
         assert_eq!(reads.load(Ordering::SeqCst), 4);
     }
 
@@ -523,17 +552,18 @@ mod tests {
         let (count, number) = (reads.clone(), inserted.clone());
         let finder = Finder::new(
             || vec![volume("/a")],
-            move |_: &Volume| Some(number.load(Ordering::SeqCst)),
+            move |_: &Volume| Ok(Some(number.load(Ordering::SeqCst))),
             move |_: &Volume, _| {
                 count.fetch_add(1, Ordering::SeqCst);
                 Err(io::Error::other("locked"))
             },
             Times { retry: Duration::from_millis(20), ..PATIENT },
+            SystemTime::now,
         );
         // 20 + 40 + 80 ms between the reads.
         let start = Instant::now();
         while reads.load(Ordering::SeqCst) < ATTEMPTS && start.elapsed() < LONG {
-            assert!(finder.find().is_empty());
+            assert!(finder.find().cards.is_empty());
         }
         assert!(start.elapsed() >= Duration::from_millis(140));
         std::thread::sleep(SHORT);
@@ -553,7 +583,7 @@ mod tests {
             count.fetch_add(1, Ordering::SeqCst);
             Err(io::Error::other("not ready"))
         };
-        let finder = Finder::new(|| vec![volume("/a")], present, read, PATIENT);
+        let finder = Finder::new(|| vec![volume("/a")], present, read, PATIENT, SystemTime::now);
         finder.find();
         finder.find();
         assert_eq!(reads.load(Ordering::SeqCst), 1);
@@ -576,17 +606,18 @@ mod tests {
             present,
             read,
             Times { wait: SHORT, recheck: SHORT, retry: LONG },
+            SystemTime::now,
         );
-        assert_eq!(finder.find().len(), 1);
+        assert_eq!(finder.find().cards.len(), 1);
         std::thread::sleep(SHORT * 2);
-        assert_eq!(finder.find().len(), 1);
+        assert_eq!(finder.find().cards.len(), 1);
         assert_eq!(reads.load(Ordering::SeqCst), 2);
 
         // It turns out to be no card any more.
         drop(open);
         let start = Instant::now();
-        while !finder.find().is_empty() && start.elapsed() < LONG {}
-        assert!(finder.find().is_empty());
+        while !finder.find().cards.is_empty() && start.elapsed() < LONG {}
+        assert!(finder.find().cards.is_empty());
     }
 
     #[test]
@@ -598,12 +629,12 @@ mod tests {
             _ => Err(io::Error::other("not ready")),
         };
         let times = Times { wait: LONG, recheck: SHORT * 2, retry: Duration::ZERO };
-        let finder = Finder::new(|| vec![volume("/a")], present, read, times);
-        assert_eq!(finder.find().len(), 1);
+        let finder = Finder::new(|| vec![volume("/a")], present, read, times, SystemTime::now);
+        assert_eq!(finder.find().cards.len(), 1);
         std::thread::sleep(SHORT * 3);
-        assert_eq!(finder.find().len(), 1);
+        assert_eq!(finder.find().cards.len(), 1);
         assert_eq!(reads.load(Ordering::SeqCst), 2);
-        assert!(finder.find().is_empty());
+        assert!(finder.find().cards.is_empty());
         assert_eq!(reads.load(Ordering::SeqCst), 3);
     }
 
@@ -625,22 +656,23 @@ mod tests {
                 || vec![volume("/a"), volume("/b")],
                 move |v: &Volume| {
                     hang(v, in_medium);
-                    Some(0)
+                    Ok(Some(0))
                 },
                 move |v: &Volume, medium| {
                     hang_read(v, !in_medium);
                     plain(v, medium)
                 },
                 Times { wait: SHORT, ..PATIENT },
+                SystemTime::now,
             );
-            assert_eq!(paths(&finder.find()), ["/b"]);
-            assert_eq!(paths(&finder.find()), ["/b"]);
+            assert_eq!(paths(&finder.find().cards), ["/b"]);
+            assert_eq!(paths(&finder.find().cards), ["/b"]);
             assert_eq!(asked.load(Ordering::SeqCst), 1);
 
             drop(open);
             let start = Instant::now();
-            while finder.find().len() < 2 && start.elapsed() < LONG {}
-            assert_eq!(paths(&finder.find()), ["/a", "/b"]);
+            while finder.find().cards.len() < 2 && start.elapsed() < LONG {}
+            assert_eq!(paths(&finder.find().cards), ["/a", "/b"]);
         }
     }
 
@@ -653,15 +685,15 @@ mod tests {
             wait();
             plain(v, medium)
         };
-        let finder =
-            Finder::new(move || list.lock().unwrap().clone(), present, read, Times { wait: SHORT, ..PATIENT });
-        assert!(finder.find().is_empty());
+        let times = Times { wait: SHORT, ..PATIENT };
+        let finder = Finder::new(move || list.lock().unwrap().clone(), present, read, times, SystemTime::now);
+        assert!(finder.find().cards.is_empty());
         listed.lock().unwrap().clear();
-        assert!(finder.find().is_empty());
+        assert!(finder.find().cards.is_empty());
         drop(open);
         let start = Instant::now();
         while !finder.lock().slots.is_empty() && start.elapsed() < LONG {
-            assert!(finder.find().is_empty());
+            assert!(finder.find().cards.is_empty());
         }
         assert!(finder.lock().slots.is_empty());
     }
@@ -676,7 +708,7 @@ mod tests {
             wait();
             vec![volume("/a")]
         };
-        let finder = Finder::new(list, present, plain, Times { wait: SHORT, ..PATIENT });
+        let finder = Finder::new(list, present, plain, Times { wait: SHORT, ..PATIENT }, SystemTime::now);
         let calls: Vec<_> = (0..4)
             .map(|_| {
                 let finder = finder.clone();
@@ -684,14 +716,103 @@ mod tests {
             })
             .collect();
         for call in calls {
-            assert!(call.join().unwrap().is_empty());
+            assert!(call.join().unwrap().cards.is_empty());
         }
-        assert!(finder.find().is_empty());
+        assert!(finder.find().cards.is_empty());
         assert_eq!(lists.load(Ordering::SeqCst), 1);
         drop(open);
         let start = Instant::now();
-        while finder.find().is_empty() && start.elapsed() < LONG {}
-        assert_eq!(paths(&finder.find()), ["/a"]);
+        while finder.find().cards.is_empty() && start.elapsed() < LONG {}
+        assert_eq!(paths(&finder.find().cards), ["/a"]);
+    }
+
+    #[test]
+    fn busy_until_every_drive_answered() {
+        let (open, wait) = gate();
+        let read = move |v: &Volume, medium| {
+            wait();
+            plain(v, medium)
+        };
+        let times = Times { wait: SHORT, ..PATIENT };
+        let finder = Finder::new(|| vec![volume("/a")], present, read, times, SystemTime::now);
+        assert_eq!(finder.find(), Found { cards: Vec::new(), busy: true });
+        drop(open);
+        let start = Instant::now();
+        while finder.find().busy && start.elapsed() < LONG {}
+        let found = finder.find();
+        assert_eq!((found.cards.len(), found.busy), (1, false));
+        assert_eq!(serde_json::to_string(&Found { cards: Vec::new(), busy: true }).unwrap(), r#"{"cards":[],"busy":true}"#);
+    }
+
+    #[test]
+    fn a_card_swapped_in_a_pause_or_sleep_is_noticed() {
+        // The clock of this test only, in seconds.
+        static CLOCK: AtomicU32 = AtomicU32::new(1000);
+        let clock = || SystemTime::UNIX_EPOCH + Duration::from_secs(CLOCK.load(Ordering::SeqCst).into());
+        let serial = Arc::new(AtomicU32::new(1));
+        let inserted = serial.clone();
+        // The volume id and the medium stay the same.
+        let read = move |v: &Volume, medium| {
+            let id = Some(inserted.load(Ordering::SeqCst).to_string());
+            Ok(card(v, medium, Identity { id, label: None }))
+        };
+        let times = Times { recheck: TIMES.recheck, ..PATIENT };
+        let finder = Finder::new(|| vec![volume("/a")], present, read, times, clock);
+        assert_eq!(finder.find().cards[0].id, "1");
+
+        // A usual gap between two polls: not read again.
+        serial.store(2, Ordering::SeqCst);
+        CLOCK.fetch_add(4, Ordering::SeqCst);
+        assert_eq!(finder.find().cards[0].id, "1");
+        CLOCK.fetch_add(6, Ordering::SeqCst);
+        assert_eq!(finder.find().cards[0].id, "2");
+
+        // The clock was set back.
+        serial.store(3, Ordering::SeqCst);
+        CLOCK.fetch_sub(500, Ordering::SeqCst);
+        assert_eq!(finder.find().cards[0].id, "3");
+    }
+
+    #[test]
+    fn a_failed_identity_is_tried_again() {
+        let reads = Arc::new(AtomicU32::new(0));
+        let count = reads.clone();
+        let read = move |v: &Volume, medium| {
+            let identity = match count.fetch_add(1, Ordering::SeqCst) {
+                0 => Err(io::Error::other("no answer")),
+                _ => Ok(Identity { id: Some("1A2B-3C4D".into()), label: None }),
+            };
+            Ok(card(v, medium, identity?))
+        };
+        let times = Times { retry: Duration::ZERO, ..PATIENT };
+        let finder = Finder::new(|| vec![volume("/a")], present, read, times, SystemTime::now);
+        // Never the fallback id in between.
+        assert!(finder.find().cards.is_empty());
+        assert_eq!(finder.find().cards[0].id, "1A2B-3C4D");
+    }
+
+    #[test]
+    fn an_unknown_medium_keeps_the_card() {
+        // 0 stands for an error.
+        let inserted = Arc::new(AtomicU32::new(0));
+        let number = inserted.clone();
+        let medium = move |_: &Volume| match number.load(Ordering::SeqCst) {
+            0 => Err(io::Error::other("medium changed")),
+            n => Ok(Some(n)),
+        };
+        let reads = Arc::new(AtomicU32::new(0));
+        let count = reads.clone();
+        let read = move |v: &Volume, medium| {
+            count.fetch_add(1, Ordering::SeqCst);
+            plain(v, medium)
+        };
+        let finder = Finder::new(|| vec![volume("/a")], medium, read, PATIENT, SystemTime::now);
+        assert_eq!(finder.find(), Found { cards: Vec::new(), busy: false });
+        for (n, id, times_read) in [(4, "/a 4", 1), (0, "/a 4", 1), (4, "/a 4", 1), (0, "/a 4", 1), (5, "/a 5", 2)] {
+            inserted.store(n, Ordering::SeqCst);
+            assert_eq!(finder.find().cards[0].id, id);
+            assert_eq!(reads.load(Ordering::SeqCst), times_read);
+        }
     }
 
     #[test]

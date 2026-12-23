@@ -83,5 +83,4 @@ jobs:
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
       - name: Card tests
-        if: matrix.platform == 'windows-latest'
         run: cargo test --manifest-path src-tauri/Cargo.toml cards

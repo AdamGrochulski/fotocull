@@ -1,6 +1,7 @@
 //! Linux: mounted volumes on removable or external disks.
 
 use std::ffi::OsString;
+use std::io;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -10,23 +11,38 @@ use super::{Identity, Volume};
 pub fn no_dialogs() {}
 
 /// Always one: an empty reader has no mount.
-pub fn medium(_root: &Path) -> Option<u32> {
-    Some(0)
+pub fn medium(_root: &Path) -> io::Result<Option<u32>> {
+    Ok(Some(0))
 }
 
 /// UUID of the volume mounted at `root`, and its label: udisks names the
 /// mount folder after the label.
-pub fn identity(root: &Path) -> Identity {
-    let id = root.metadata().ok().and_then(|m| uuid(Path::new("/dev/disk/by-uuid"), m.dev()));
+pub fn identity(root: &Path) -> io::Result<Identity> {
+    let id = uuid(Path::new("/dev/disk/by-uuid"), root.metadata()?.dev())?;
     let label = root.file_name().and_then(|n| label(&n.to_string_lossy(), id.as_deref()));
-    Identity { id, label }
+    Ok(Identity { id, label })
 }
 
-/// The name of the link in `links` that leads to this block device.
-fn uuid(links: &Path, device: u64) -> Option<String> {
-    let mut links = std::fs::read_dir(links).ok()?.flatten();
-    let link = links.find(|link| std::fs::metadata(link.path()).is_ok_and(|m| m.rdev() == device))?;
-    link.file_name().into_string().ok()
+/// The name of the link in `links` that leads to this block device; nothing
+/// if there is no such link. An error means one could not be followed.
+fn uuid(links: &Path, device: u64) -> io::Result<Option<String>> {
+    let entries = match std::fs::read_dir(links) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let mut failed = None;
+    for entry in entries {
+        let entry = entry?;
+        match std::fs::metadata(entry.path()) {
+            Ok(meta) if meta.rdev() == device => return Ok(entry.file_name().into_string().ok()),
+            Ok(_) => {}
+            // Left behind by a disk that is gone.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => failed = Some(e),
+        }
+    }
+    failed.map_or(Ok(None), Err)
 }
 
 /// A volume without a label is mounted under its UUID, with a number added
@@ -213,9 +229,14 @@ mod tests {
         std::os::unix::fs::symlink("/dev/gone", links.join("0000-0000")).unwrap();
         std::os::unix::fs::symlink("/dev/null", links.join("3131-3634")).unwrap();
         let null = std::fs::metadata("/dev/null").unwrap().rdev();
-        assert_eq!(uuid(&links, null).as_deref(), Some("3131-3634"));
-        assert_eq!(uuid(&links, null + 1), None);
-        assert_eq!(uuid(&links.join("missing"), null), None);
+        assert_eq!(uuid(&links, null).unwrap().as_deref(), Some("3131-3634"));
+        assert_eq!(uuid(&links, null + 1).unwrap(), None);
+        assert_eq!(uuid(&links.join("missing"), null).unwrap(), None);
+        // A link to itself can't be followed: it may be the one.
+        std::os::unix::fs::symlink(links.join("loop"), links.join("loop")).unwrap();
+        assert!(uuid(&links, null + 1).is_err());
+        assert_eq!(uuid(&links, null).unwrap().as_deref(), Some("3131-3634"));
+        assert!(identity(&links.join("missing")).is_err());
         std::fs::remove_dir_all(links).unwrap();
     }
 

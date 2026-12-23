@@ -1,6 +1,7 @@
 //! macOS: volumes in /Volumes that are removable or external.
 
 use std::ffi::{c_void, CStr, OsStr};
+use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
@@ -31,23 +32,21 @@ pub fn no_dialogs() {}
 
 /// Nothing for a volume that is neither removable (a card in a built-in slot
 /// is) nor on an external bus. There are no empty readers here, only mounts.
-pub fn medium(root: &Path) -> Option<u32> {
-    let url = CFURL::from_path(root, true)?;
+pub fn medium(root: &Path) -> io::Result<Option<u32>> {
+    let url = CFURL::from_path(root, true).ok_or(io::ErrorKind::InvalidInput)?;
     // SAFETY: reading constants of the framework.
     let (removable, internal) = unsafe { (kCFURLVolumeIsRemovableKey, kCFURLVolumeIsInternalKey) };
-    let is = |key| property::<CFBoolean>(&url, key).map(bool::from);
-    (is(removable) == Some(true) || is(internal) == Some(false)).then_some(0)
+    let is = |key| property::<CFBoolean>(&url, key).map(|flag| flag.map(bool::from));
+    Ok((is(removable)? == Some(true) || is(internal)? == Some(false)).then_some(0))
 }
 
 /// UUID and name of a volume.
-pub fn identity(root: &Path) -> Identity {
-    let Some(url) = CFURL::from_path(root, true) else {
-        return Identity::default();
-    };
+pub fn identity(root: &Path) -> io::Result<Identity> {
+    let url = CFURL::from_path(root, true).ok_or(io::ErrorKind::InvalidInput)?;
     // SAFETY: reading constants of the framework.
     let (uuid, name) = unsafe { (kCFURLVolumeUUIDStringKey, kCFURLVolumeNameKey) };
-    let text = |key| property::<CFString>(&url, key).map(|s| s.to_string());
-    Identity { id: text(uuid), label: text(name) }
+    let text = |key| property::<CFString>(&url, key).map(|s| s.map(|s| s.to_string()));
+    Ok(Identity { id: text(uuid)?, label: text(name)? })
 }
 
 /// Local volumes in /Volumes, from the mount table the kernel keeps: no drive
@@ -81,14 +80,40 @@ fn mounts() -> Vec<libc::statfs> {
     mounts
 }
 
-/// A property of a volume; nothing if the system can't tell.
-fn property<T: ConcreteCFType>(url: &CFURL, key: CFStringRef) -> Option<T> {
+/// A property of a volume; nothing if the volume does not have it.
+fn property<T: ConcreteCFType>(url: &CFURL, key: CFStringRef) -> io::Result<Option<T>> {
     let mut value: CFTypeRef = null();
-    // SAFETY: the call stores one CF object, which is ours to release.
+    // SAFETY: the call stores one CF object, which is ours to release, or null
+    // when it succeeds and there is no such property.
     let value = unsafe {
         let ok =
             CFURLCopyResourcePropertyForKey(url.as_concrete_TypeRef(), key, (&raw mut value).cast(), null_mut());
-        (ok != 0 && !value.is_null()).then(|| CFType::wrap_under_create_rule(value))
+        if ok == 0 {
+            return Err(io::Error::other("the volume did not answer"));
+        }
+        (!value.is_null()).then(|| CFType::wrap_under_create_rule(value))
     };
-    value?.downcast_into::<T>()
+    Ok(value.and_then(|v| v.downcast_into::<T>()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Calls the system for real. Whether "/" is internal depends on the
+    /// machine, a virtual one may say no.
+    #[test]
+    fn asks_the_system_volume() {
+        assert!(mounts().iter().any(|m| m.f_mntonname[0] == b'/' as libc::c_char && m.f_mntonname[1] == 0));
+        assert!(volumes().iter().all(|v| v.path.starts_with("/Volumes")));
+        medium(Path::new("/")).unwrap();
+        let root = identity(Path::new("/")).unwrap();
+        assert_eq!(root.id.map(|id| id.len()), Some(36));
+        assert!(root.label.is_some_and(|label| !label.is_empty()));
+    }
+
+    #[test]
+    fn missing_volume() {
+        assert!(identity(Path::new("/Volumes/no such volume")).is_err());
+    }
 }

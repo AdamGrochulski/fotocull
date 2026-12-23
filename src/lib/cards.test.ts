@@ -26,6 +26,8 @@ class FakeDocument extends EventTarget {
   }
 }
 
+const found = (cards: unknown[], busy = false) => ({ cards, busy });
+
 describe("cards", () => {
   let doc: FakeDocument;
   let stop = () => {};
@@ -35,7 +37,7 @@ describe("cards", () => {
     doc = new FakeDocument();
     vi.stubGlobal("document", doc);
     invoke.mockReset();
-    invoke.mockResolvedValue([]);
+    invoke.mockResolvedValue(found([]));
   });
 
   afterEach(() => {
@@ -47,8 +49,8 @@ describe("cards", () => {
   const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
   it("asks the backend", async () => {
-    invoke.mockResolvedValue([a]);
-    expect(await findCards()).toEqual([a]);
+    invoke.mockResolvedValue(found([a]));
+    expect(await findCards()).toEqual({ cards: [a], busy: false });
     expect(invoke).toHaveBeenCalledWith("find_cards");
   });
 
@@ -61,7 +63,7 @@ describe("cards", () => {
     expect(invoke).toHaveBeenCalledTimes(3);
     expect(cb).toHaveBeenCalledTimes(1);
 
-    invoke.mockImplementation(async () => [{ ...a }]);
+    invoke.mockImplementation(async () => found([{ ...a }]));
     await tick(6000);
     expect(invoke).toHaveBeenCalledTimes(6);
     expect(cb.mock.calls.slice(1)).toEqual([[[a]]]);
@@ -69,14 +71,41 @@ describe("cards", () => {
     // Each differs from the one before in one thing only.
     const steps = [[a, b], [a, { ...b, label: "NEW" }], [{ ...a, id: "other" }], [{ ...a, id: "other", path: "G:\\" }], []];
     for (const step of steps) {
-      invoke.mockResolvedValue(step);
+      invoke.mockResolvedValue(found(step));
       await tick(4000);
     }
     expect(cb.mock.calls.slice(2)).toEqual(steps.map((step) => [step]));
   });
 
+  it("holds back an empty first list while drives are busy", async () => {
+    invoke.mockResolvedValue(found([], true));
+    const cb = vi.fn();
+    stop = watchCards(cb);
+    await tick(2000);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(cb).not.toHaveBeenCalled();
+    invoke.mockResolvedValue(found([a]));
+    await tick(2000);
+    expect(cb.mock.calls).toEqual([[[a]]]);
+  });
+
+  it("holds it back for a few seconds only, and only the first", async () => {
+    invoke.mockResolvedValue(found([], true));
+    const cb = vi.fn();
+    stop = watchCards(cb);
+    await tick(3999);
+    expect(cb).not.toHaveBeenCalled();
+    await tick(1);
+    expect(cb.mock.calls).toEqual([[[]]]);
+    invoke.mockResolvedValue(found([a], true));
+    await tick(2000);
+    invoke.mockResolvedValue(found([], true));
+    await tick(2000);
+    expect(cb.mock.calls.slice(1)).toEqual([[[a]], [[]]]);
+  });
+
   it("never overlaps a slow check", async () => {
-    let finish = (_: unknown[]) => {};
+    let finish = (_: unknown) => {};
     invoke.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
     const cb = vi.fn();
     stop = watchCards(cb);
@@ -86,7 +115,7 @@ describe("cards", () => {
     await tick(10_000);
     expect(invoke).toHaveBeenCalledTimes(1);
 
-    finish([a]);
+    finish(found([a]));
     await tick(1999);
     expect(cb).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledTimes(1);
@@ -116,13 +145,13 @@ describe("cards", () => {
   });
 
   it("keeps the last list when a check fails", async () => {
-    invoke.mockResolvedValue([a]);
+    invoke.mockResolvedValue(found([a]));
     const cb = vi.fn();
     stop = watchCards(cb);
     await tick();
     invoke.mockRejectedValue("gone");
     await tick(2000);
-    invoke.mockResolvedValue([a]);
+    invoke.mockResolvedValue(found([a]));
     await tick(2000);
     expect(invoke).toHaveBeenCalledTimes(3);
     expect(cb).toHaveBeenCalledTimes(1);
@@ -137,13 +166,13 @@ describe("cards", () => {
   });
 
   it("stops, also in the middle of a check", async () => {
-    let finish = (_: unknown[]) => {};
+    let finish = (_: unknown) => {};
     invoke.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
     const cb = vi.fn();
     stop = watchCards(cb);
     stop();
     expect(doc.listeners).toBe(0);
-    finish([a]);
+    finish(found([a]));
     await tick(5000);
     doc.show(true);
     expect(cb).not.toHaveBeenCalled();
