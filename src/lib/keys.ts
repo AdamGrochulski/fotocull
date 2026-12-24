@@ -8,14 +8,107 @@ const NON_TEXT_INPUTS = new Set([
  * suspended there; a checkbox (the ARW toggle) is not such a field. A slider
  * is: its arrow keys move it, not the review.
  */
-export function isTypingTarget(target: EventTarget | null): boolean {
+function isTypingTarget(target: EventTarget | null): boolean {
   if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
-  // An open dialog (settings) takes every key; the review behind it doesn't.
-  if (target.closest("dialog[open]")) return true;
   if (target.isContentEditable) return true;
   if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
   if (target instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(target.type);
   return false;
+}
+
+/** Controls that Space or Enter press while they have the focus. */
+const CONTROLS = 'button, a[href], summary, input[type="checkbox"], input[type="radio"]';
+
+function isControl(target: EventTarget | null): boolean {
+  return typeof HTMLElement !== "undefined" && target instanceof HTMLElement && target.matches(CONTROLS);
+}
+
+/**
+ * Whether shortcuts leave this key press alone: something handled it already,
+ * it is typed into a field, or a modal window is open. The modal has every
+ * key wherever the focus is: it falls to the page when the focused element
+ * goes away or plain text is clicked.
+ */
+export function shortcutsOff(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented || isTypingTarget(e.target)) return true;
+  return typeof document !== "undefined" && document.querySelector("dialog[open]") !== null;
+}
+
+/** Elements Tab has reached since the last pointer press. */
+let reached = new WeakSet<EventTarget>();
+/** The last input was Tab, so a focus change now is its doing. */
+let tabbing = false;
+/** The control that took the last Space or Enter. */
+let pressed: HTMLElement | null = null;
+
+/**
+ * Follow how controls get the focus. Space and Enter belong to a control only
+ * when Tab reached it with no pointer press since; otherwise they are the
+ * view's. Whether a click leaves the focus on a control, and when, differs
+ * between webviews, so the focus alone doesn't tell. Returns the function
+ * that stops it.
+ */
+export function watchFocus(): () => void {
+  const onPointer = () => {
+    reached = new WeakSet();
+    tabbing = false;
+    pressed = null;
+  };
+  const onKey = (e: KeyboardEvent) => void (tabbing = e.key === "Tab");
+  const onFocus = (e: FocusEvent) => void (tabbing && e.target && reached.add(e.target));
+  document.addEventListener("pointerdown", onPointer, true);
+  document.addEventListener("keydown", onKey, true);
+  document.addEventListener("focusin", onFocus, true);
+  return () => {
+    document.removeEventListener("pointerdown", onPointer, true);
+    document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("focusin", onFocus, true);
+  };
+}
+
+/** In a focus handler: whether Tab moved the focus, not a closing window or
+ * the app coming to the front, which give it back to where it was. */
+export function focusByTab(): boolean {
+  return tabbing;
+}
+
+/** Leave the focused control: the keys now move through the view. */
+export function releaseFocus() {
+  (document.activeElement as HTMLElement | null)?.blur();
+}
+
+/** The control just pressed went away or got disabled. */
+function pressedGone(): boolean {
+  return pressed !== null && (!pressed.isConnected || pressed.matches(":disabled"));
+}
+
+/** If the view changed under a control pressed with the keyboard, focus this
+ * one, so that pressing on doesn't run the new view's shortcut. */
+export function focusInstead(el: HTMLElement | null) {
+  if (!el || !pressedGone()) return;
+  pressed = null;
+  reached.add(el);
+  el.focus();
+}
+
+/**
+ * Settle who gets Space or Enter. True: not the view. A control Tab reached
+ * takes it; one press after such a control is gone does nothing, as it was
+ * likely meant for it.
+ */
+function controlTakes(e: KeyboardEvent): boolean {
+  const onControl = isControl(e.target);
+  if (onControl && reached.has(e.target!)) {
+    // Held Enter would press the button again and again.
+    if (e.repeat) e.preventDefault();
+    else pressed = e.target as HTMLElement;
+    return true;
+  }
+  const gone = pressedGone();
+  // Prevented on key down, Space doesn't click on key up either.
+  if (gone || onControl) e.preventDefault();
+  if (!e.repeat) pressed = null;
+  return gone;
 }
 
 /**
@@ -68,7 +161,13 @@ export function findBinding(bindings: Binding[], e: KeyboardEvent): Binding | un
 
 /** Handle a key press with a keymap. Returns whether it was taken. */
 export function runKeymap(bindings: Binding[], e: KeyboardEvent): boolean {
-  if (isTypingTarget(e.target)) return false;
+  if (shortcutsOff(e)) return false;
+  // Focused by a click: let go, or the webview now outlines a button that
+  // Space and Enter don't press.
+  if (isControl(e.target) && !reached.has(e.target!) && e.key !== "Tab") releaseFocus();
+  if (e.key === " " || e.key === "Enter") {
+    if (controlTakes(e)) return false;
+  } else pressed = null;
   const b = findBinding(bindings, e);
   if (!b) return false;
   if (e.repeat && !b.repeat) {

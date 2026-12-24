@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { etaLabel, etaSeconds, isCancelled } from "./jobs";
+import { cancellableWait, etaLabel, etaSeconds, isCancelled } from "./jobs";
 import { en, pl } from "../i18n/sections/grid";
 
 describe("etaSeconds", () => {
@@ -40,5 +40,37 @@ describe("isCancelled", () => {
     expect(isCancelled("cancelled")).toBe(true);
     expect(isCancelled(new Error("JPG: cancelled"))).toBe(true);
     expect(isCancelled("disk full")).toBe(false);
+  });
+});
+
+describe("cancellableWait", () => {
+  it("passes the answer and the error on", async () => {
+    const { wait } = cancellableWait();
+    expect(await wait(Promise.resolve(1))).toBe(1);
+    await expect(wait(Promise.reject("offline"))).rejects.toBe("offline");
+  });
+
+  it("ends a wait nobody answers, and drops a late answer", async () => {
+    const { wait, cancel } = cancellableWait();
+    let answer: (v: string) => void = () => {};
+    const seen: unknown[] = [];
+    const work = wait(new Promise<string>((r) => (answer = r)));
+    const done = work.then(
+      (v) => seen.push(v),
+      (e) => seen.push(isCancelled(e)),
+    );
+    cancel();
+    await done;
+    answer("late");
+    await new Promise((r) => setTimeout(r));
+    expect(seen).toEqual([true]);
+  });
+
+  it("doesn't start another wait after a cancel", async () => {
+    const { wait, cancel } = cancellableWait();
+    cancel();
+    cancel();
+    const err = await wait(Promise.resolve("ready")).catch((e) => e);
+    expect(isCancelled(err)).toBe(true);
   });
 });

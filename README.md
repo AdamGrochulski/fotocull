@@ -79,7 +79,7 @@ app updates itself after that.
 | `→` `A` `Space` | Accept |
 | `←` `X` `Delete` | Reject |
 | `U` `Ctrl+Z` | Undo |
-| `[` `]` | Previous / next without deciding |
+| `[` `]` | Previous / next without deciding; in compare, previous / next frame |
 | `0` | Clear the decision |
 | `R` | Also copy the ARW |
 | `N` | Rename |
@@ -107,6 +107,9 @@ DESTINATION/
 ├── export/     category folders (web/, full/)
 └── retouched/  your edited versions, if any
 ```
+
+The destination can't be on the source card, and the source can't be one of
+the folders above.
 
 Photos are recognised by content (SHA-256), so one copied or rejected before
 doesn't come back on the next scan, even after a rename. Copies go through a

@@ -164,6 +164,7 @@ export const en = {
     copied: "Copied.",
     save: "Save CSV…",
     saved: (path: string) => `Saved: ${path}`,
+    onSource: "Nothing is saved on the source card, choose another place.",
     fileName: (date?: string) => (date ? `event-${date}.csv` : "event.csv"),
   },
   export: {
@@ -216,6 +217,7 @@ export const en = {
     applies: (n: number) => `For every photo of this camera (${n}).`,
     save: "Save",
     clear: "No offset",
+    close: "Close",
     noTime: "This photo has no time in its EXIF.",
     invalid: "Type a time like 10:32.",
     timeTitle: (exif: string) => `In the EXIF: ${exif}. T corrects the camera's clock`,
@@ -430,6 +432,7 @@ export const pl: Shape<typeof en> = {
     copied: "Skopiowano.",
     save: "Zapisz CSV…",
     saved: (path) => `Zapisano: ${path}`,
+    onSource: "Na karcie źródłowej nic nie jest zapisywane, wybierz inne miejsce.",
     fileName: (date) => (date ? `wydarzenie-${date}.csv` : "wydarzenie.csv"),
   },
   export: {
@@ -483,6 +486,7 @@ export const pl: Shape<typeof en> = {
     applies: (n) => `Dla wszystkich zdjęć tego aparatu (${n}).`,
     save: "Zapisz",
     clear: "Bez przesunięcia",
+    close: "Zamknij",
     noTime: "To zdjęcie nie ma czasu w EXIF.",
     invalid: "Wpisz godzinę, np. 10:32.",
     timeTitle: (exif) => `W EXIF: ${exif}. T poprawia zegar aparatu`,

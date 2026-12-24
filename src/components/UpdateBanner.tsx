@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { findUpdate, installUpdate } from "../lib/updates";
+import { useAppState } from "../state/appStore";
 import { useT } from "../i18n";
 import "./UpdateBanner.css";
 
@@ -14,6 +15,7 @@ let found: Update | null = null;
  */
 export function UpdateBanner() {
   const tu = useT().screens.update;
+  const { mayRestart } = useAppState();
   const [update, setUpdate] = useState<Update | null>(found);
   const [dismissed, setDismissed] = useState(false);
   const [progress, setProgress] = useState<number | null | undefined>(undefined);
@@ -36,7 +38,7 @@ export function UpdateBanner() {
     setError(null);
     setProgress(null);
     try {
-      await installUpdate(update, setProgress);
+      if (!(await installUpdate(update, setProgress, mayRestart))) setProgress(undefined);
     } catch (err) {
       setError(String(err));
     }
