@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyChanges,
   attrsFor,
+  canRevert,
   namePreview,
   pushUndo,
   revert,
@@ -186,6 +187,24 @@ describe("namePreview", () => {
     expect(namePreview("Ania", 1)).toBe("Ania");
     expect(namePreview("Ania", 3)).toBe("Ania, Ania_1, Ania_2");
     expect(namePreview("Ania", 7)).toBe("Ania, Ania_1, Ania_2, …");
+  });
+});
+
+describe("canRevert", () => {
+  it("is what revert would do", () => {
+    const changes = [
+      [{ index: 0, hash: "a", decision: accept }],
+      [{ index: 0, hash: "a", decision: undefined, labels: { group: true } }],
+      [{ index: 0, hash: "a", decision: reject }, { index: 1, hash: "b", decision: accept }],
+    ];
+    for (const change of changes) {
+      const { state, entry } = applyChanges(empty(2), change);
+      for (const locked of [[], ["a"], ["a", "b"]]) {
+        const isLocked = (h: string | undefined) => !!h && locked.includes(h);
+        const { indices } = revert(state, entry!, isLocked);
+        expect(canRevert(state.labels, entry!, isLocked)).toBe(indices.length > 0);
+      }
+    }
   });
 });
 

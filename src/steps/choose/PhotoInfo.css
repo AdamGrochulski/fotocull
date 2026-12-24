@@ -1,0 +1,61 @@
+.info__line {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.info__parts {
+  display: flex;
+  flex-wrap: wrap;
+  height: 24px;
+}
+.info__parts > * {
+  max-width: 100%;
+  margin-right: var(--fc-s3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+/* A comma in place of the gap. */
+.info__parts > :has(+ .is-joined) {
+  margin-right: 0;
+}
+.info__gap {
+  display: inline-block;
+  width: var(--fc-s3);
+}
+.info__line button {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.info__line button:hover {
+  color: var(--fc-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.info__line button:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: -2px;
+}
+.info__line .is-answer {
+  color: var(--fc-ink);
+  font-weight: var(--fc-w-strong);
+}
+.info__categories {
+  flex: 0 1 auto;
+}
+.info__line.info__categories button {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

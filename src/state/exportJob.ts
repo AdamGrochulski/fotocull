@@ -9,13 +9,14 @@ import {
 } from "../lib/export";
 import { cancelJob, isCancelled, newJobId } from "../lib/jobs";
 
-/** The category export: it runs on when the event window closes, and the grid
- * header shows it. */
+/** The category export: it runs on when the event window closes, and the
+ * top bar shows it. */
 export type ExportJob =
   | { kind: "idle" }
   | { kind: "running"; jobId: string; progress?: ExportProgress; cancelling?: boolean }
-  | { kind: "done"; report: ExportReport }
-  | { kind: "failed"; error: string };
+  /** `photos` were to go out, each in this many `sizes`. */
+  | { kind: "done"; destDir: string; report: ExportReport; photos: number; sizes: number }
+  | { kind: "failed"; destDir: string; error: string };
 
 let job: ExportJob = { kind: "idle" };
 const listeners = new Set<() => void>();
@@ -44,9 +45,10 @@ export async function startExport(destDir: string, items: ExportItem[], variants
     if (job.kind === "running" && p.jobId === jobId) set({ ...job, progress: p });
   });
   try {
-    set({ kind: "done", report: await exportCategories(destDir, jobId, items, variants, false) });
+    const report = await exportCategories(destDir, jobId, items, variants, false);
+    set({ kind: "done", destDir, report, photos: items.length, sizes: Number(variants.full) + Number(variants.web) });
   } catch (e) {
-    set(isCancelled(e) ? { kind: "idle" } : { kind: "failed", error: String(e) });
+    set(isCancelled(e) ? { kind: "idle" } : { kind: "failed", destDir, error: String(e) });
   } finally {
     stop();
   }
@@ -58,7 +60,7 @@ export function cancelExport() {
   void cancelJob(job.jobId);
 }
 
-/** Forget a finished export's outcome (a new destination, a new check). */
+/** Forget a finished export's outcome (something changed since). */
 export function clearExport() {
   if (job.kind !== "running") set({ kind: "idle" });
 }

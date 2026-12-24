@@ -1,3 +1,4 @@
+@import "./styles/fonts.css";
 @import "./styles/tokens.css";
 
 * {
@@ -8,26 +9,30 @@ html,
 body,
 #root {
   margin: 0;
-  min-height: 100vh;
+  height: 100%;
 }
 
 body {
-  font-family: var(--fc-sans);
-  font-size: 16px;
+  overflow: hidden;
+  font-family: var(--fc-font);
+  font-size: var(--fc-type);
+  font-variant-numeric: tabular-nums;
   line-height: 1.5;
-  color: var(--fc-text);
-  /* Neutral graphite with a faint glow up top: nothing tints the photos. */
-  background:
-    radial-gradient(120% 70% at 30% -10%, #1a1a1a 0%, var(--fc-ground) 55%),
-    var(--fc-ground);
-
-  /* Checkboxes, radios and range inputs in the accent, not the system blue. */
-  accent-color: var(--fc-accent);
-
+  color: var(--fc-ink);
+  background: var(--fc-room);
+  accent-color: var(--fc-mark);
   font-synthesis: none;
-  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* The app's line icons (components/Icon.tsx), sized to the text around them. */
+.fc-icon {
+  display: inline-block;
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: -0.22em;
 }
 
 /* WebKitGTK draws native selects light; these follow the app's colours. */
@@ -35,7 +40,7 @@ select {
   -webkit-appearance: none;
   appearance: none;
   padding-right: 1.4rem;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a6a6a6' stroke-width='1.4'/%3E%3C/svg%3E");
+  background-image: url("./assets/chevron.svg");
   background-repeat: no-repeat;
   background-position: right 0.45rem center;
   background-size: 0.6rem;
@@ -43,28 +48,10 @@ select {
 }
 
 select option {
-  background: var(--fc-panel);
-  color: var(--fc-text);
+  background: var(--fc-raise);
+  color: var(--fc-ink);
 }
 
 ::selection {
   background: rgba(157, 140, 255, 0.28);
-}
-
-.save-warning {
-  position: fixed;
-  left: 50%;
-  bottom: var(--fc-s3);
-  transform: translateX(-50%);
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  gap: var(--fc-s3);
-  max-width: min(720px, calc(100vw - 2rem));
-  padding: var(--fc-s2) var(--fc-s3);
-  border: 1px solid var(--fc-warn);
-  border-radius: 10px;
-  background: var(--fc-panel-hi);
-  color: var(--fc-text);
-  font-size: var(--fc-fs-sm);
 }

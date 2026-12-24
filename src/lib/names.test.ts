@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeName } from "./names";
+import { matching, sanitizeName } from "./names";
 
 // Same cases as the Rust tests in src-tauri/src/names.rs: the preview shown
 // while typing must match the name the backend really saves.
@@ -46,4 +46,10 @@ describe("sanitizeName", () => {
   it("caps long names", () => {
     expect(Array.from(sanitizeName("x".repeat(300))).length).toBe(100);
   });
+});
+
+it("matching: names that begin like the typed one, six at most", () => {
+  expect(matching("k", ["Kasia", "kot", "Ania", "K"])).toEqual(["Kasia", "kot"]);
+  expect(matching(" ", ["Kasia"])).toEqual([]);
+  expect(matching("a", ["a1", "a2", "a3", "a4", "a5", "a6", "a7"])).toHaveLength(6);
 });

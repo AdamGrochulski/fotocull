@@ -22,10 +22,10 @@ describe("resolveLang", () => {
 });
 
 describe("dictionaries", () => {
-  it("use plain hyphens, never long dashes", () => {
+  it("use plain hyphens and dots, never long dashes", () => {
     for (const lang of ["en", "pl"] as const) {
       for (const [path, text] of texts(dicts[lang])) {
-        expect(text, `${lang}.${path}`).not.toMatch(/[—–]/);
+        expect(text, `${lang}.${path}`).not.toMatch(/[—–…]/);
       }
     }
   });

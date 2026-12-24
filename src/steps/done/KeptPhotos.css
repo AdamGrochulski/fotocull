@@ -1,0 +1,84 @@
+.kept {
+  min-width: 0;
+  min-height: 0;
+}
+.kept__head {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fc-type);
+  font-weight: var(--fc-w-strong);
+  text-overflow: ellipsis;
+}
+.kept__count {
+  flex: none;
+  color: var(--fc-soft);
+}
+.kept__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: var(--fc-s4);
+  text-align: center;
+}
+.kept__empty h2 {
+  margin: 0;
+  font-size: var(--fc-type-title);
+  font-weight: var(--fc-w-strong);
+}
+.kept__empty p {
+  margin: var(--fc-s1) 0 var(--fc-s4);
+  color: var(--fc-soft);
+}
+
+.kept-tile {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: var(--fc-desk);
+  color: var(--fc-soft);
+  font: inherit;
+  cursor: pointer;
+}
+.kept-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.kept-tile:hover img {
+  filter: brightness(1.12);
+}
+.kept-tile:focus-visible {
+  outline: 3px solid var(--fc-mark);
+  outline-offset: -3px;
+}
+/* Couldn't be copied: the line the grid has for a decision. */
+.kept-tile.is-failed {
+  border-bottom: 3px solid var(--fc-reject);
+}
+.kept-tile__text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0 var(--fc-s2);
+  font-size: var(--fc-type-small);
+}
+.kept-tile__text > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kept-tile__text > span:first-of-type {
+  color: var(--fc-ink);
+}
+.kept-tile__text .fc-icon {
+  width: 22px;
+  height: 22px;
+}

@@ -1,79 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useAppState } from "../state/appStore";
-import { useSettings } from "../state/settings";
-import { useFaces } from "../state/faces";
-import { resetAutoPatch, initials, type Label, type OrderedCategory } from "../lib/labels";
-import { isStockCategory } from "../lib/templates";
+import { initials, type Label, type OrderedCategory } from "../lib/labels";
 import { useT } from "../i18n";
 import { Icon } from "./Icon";
-import { Modal } from "./Modal";
+import { Modal } from "../ui/Modal";
 import "./Labels.css";
-
-/** A photo's categories as chips: dashed ones come from the clock, solid ones
- * were set by hand. Click one to take it off. */
-export function LabelChips({ index, onAdd }: { index: number; onAdd: () => void }) {
-  const { photos, labels, photoLabels, categoryList, event, toggleLabel, resetLabels } = useAppState();
-  const t = useT().event;
-  const byId = useMemo(() => new Map(categoryList.map((c) => [c.id, c])), [categoryList]);
-  const hash = photos[index]?.hash;
-  if (!hash) return null;
-  const list = photoLabels[index] ?? [];
-  const canReset = Object.keys(resetAutoPatch(labels[hash], event.categories)).length > 0;
-  return (
-    <span className="labels" aria-label={t.chips.label}>
-      {list.map((l) => {
-        const c = byId.get(l.id);
-        if (!c) return null;
-        return (
-          <button
-            key={l.id}
-            className={`label-chip ${l.auto ? "is-auto" : ""}`}
-            onClick={() => toggleLabel([index], l.id)}
-            title={l.auto ? t.chips.autoTitle(c.name) : t.chips.manualTitle(c.name)}
-          >
-            {c.key && <kbd>{c.key}</kbd>}
-            <span className="label-chip__name">{c.name}</span>
-          </button>
-        );
-      })}
-      {canReset && (
-        <button className="label-chip is-reset" onClick={() => resetLabels([index])} title={t.chips.resetAutoTitle}>
-          <Icon name="reset" /> {t.chips.resetAuto}
-        </button>
-      )}
-      <button className="label-add" onClick={onAdd} title={t.chips.addTitle}>
-        {t.chips.add}
-      </button>
-    </span>
-  );
-}
-
-/** The photo's face count, or the "Group?" suggestion with yes and no. */
-export function FaceChips({ index }: { index: number }) {
-  const { photos, groupSuggested, acceptGroup, dismissGroup } = useAppState();
-  const { settings } = useSettings();
-  const t = useT().event.faces;
-  const boxes = useFaces(photos[index]?.hash);
-  if (!settings.detectFaces || !boxes?.length) return null;
-  if (!groupSuggested[index]) {
-    return (
-      <span className="face-count" title={t.countTitle}>
-        {t.count(boxes.length)}
-      </span>
-    );
-  }
-  return (
-    <span className="face-suggest" title={`${t.suggestTitle} ${t.countTitle}`}>
-      <span>{t.suggest(boxes.length)}</span>
-      <button className="face-suggest__btn" onClick={() => acceptGroup([index])} title={t.acceptTitle}>
-        {t.accept}
-      </button>
-      <button className="face-suggest__btn" onClick={() => dismissGroup([index])} title={t.dismissTitle}>
-        {t.dismiss}
-      </button>
-    </span>
-  );
-}
 
 /** Small marks on a grid tile: the category's key (or initials), dashed when
  * set by the clock. */
@@ -114,7 +45,7 @@ export function LabelBadges({
 
 /**
  * Every category, to put on the photos or take off (K). Type to filter,
- * ↑/↓ and Enter to toggle, Esc to close. Stays open for several at once.
+ * Up, Down and Enter to toggle, Esc to close. Stays open for several at once.
  */
 export function CategoryPicker({ indices, onClose }: { indices: number[]; onClose: () => void }) {
   const { categoryList, photoLabels, toggleLabel, labelWithName } = useAppState();
@@ -122,6 +53,7 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const listId = useId();
   useEffect(() => input.current?.focus(), []);
 
   const q = query.trim().toLowerCase();
@@ -130,6 +62,12 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
   const canCreate = q !== "" && !/^\d$/.test(q) && !categoryList.some((c) => c.name.trim().toLowerCase() === q);
   const rows = shown.length + (canCreate ? 1 : 0);
   const at = Math.min(active, Math.max(0, rows - 1));
+  // The arrows can lead past the end of a long list; the pointer can't.
+  const byKey = useRef(false);
+  useEffect(() => {
+    if (byKey.current) document.getElementById(`${listId}-${at}`)?.scrollIntoView({ block: "nearest" });
+    byKey.current = false;
+  }, [listId, at]);
   function create() {
     labelWithName(indices, query);
     setQuery("");
@@ -138,6 +76,7 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
   const count = (id: string) => indices.filter((i) => photoLabels[i]?.some((l) => l.id === id)).length;
 
   function onKey(e: React.KeyboardEvent) {
+    byKey.current = e.key.startsWith("Arrow");
     if (e.key === "Tab") {
       e.preventDefault(); // the filter is the only field
     } else if (e.key === "ArrowDown") {
@@ -162,36 +101,44 @@ export function CategoryPicker({ indices, onClose }: { indices: number[]; onClos
         className="picker__input"
         value={query}
         placeholder={t.picker.placeholder}
+        aria-label={t.picker.placeholder}
+        role="combobox"
+        aria-expanded
+        aria-autocomplete="list"
+        aria-controls={listId}
+        aria-activedescendant={rows > 0 ? `${listId}-${at}` : undefined}
         onChange={(e) => {
           setQuery(e.currentTarget.value);
           setActive(0);
         }}
       />
-      <ul className="picker__list" role="listbox">
-        {rows === 0 && <li className="picker__empty">{t.picker.empty}</li>}
+      <ul id={listId} className="picker__list" role="listbox" aria-label={t.filter.label} aria-multiselectable>
+        {rows === 0 && <li className="picker__empty" role="presentation">{t.picker.empty}</li>}
         {shown.map((c, k) => {
           const n = count(c.id);
           const state = n === 0 ? "" : n === indices.length ? <Icon name="check" /> : t.picker.some;
           return (
             <li
               key={c.id}
+              id={`${listId}-${k}`}
               role="option"
-              aria-selected={k === at}
+              aria-selected={n === indices.length && n > 0}
               className={`picker__item ${k === at ? "is-active" : ""} ${n === indices.length && n > 0 ? "is-on" : ""}`}
               onMouseEnter={() => setActive(k)}
               onClick={() => toggleLabel(indices, c.id)}
             >
               <kbd className="picker__key">{c.key ?? ""}</kbd>
               <span className="picker__name">{c.name}</span>
-              <span className="picker__kind">{c.kind === "custom" && isStockCategory(c.id) ? "" : t.kinds[c.kind]}</span>
+              <span className="picker__kind">{c.kind === "lecture" && t.kinds.lecture}</span>
               <span className="picker__state">{state}</span>
             </li>
           );
         })}
         {canCreate && (
           <li
+            id={`${listId}-${shown.length}`}
             role="option"
-            aria-selected={at === shown.length}
+            aria-selected={false}
             className={`picker__item picker__item--new ${at === shown.length ? "is-active" : ""}`}
             onMouseEnter={() => setActive(shown.length)}
             onClick={create}

@@ -1,10 +1,11 @@
-import { StrictMode } from "react";
-import { cleanup, configure, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { StrictMode, type ReactElement } from "react";
+import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, expect } from "vitest";
 import App from "../App";
-import { resetKeyLegend } from "../components/KeyLegend";
+import { openShellDialog } from "../shell/dialogs";
 import { forgetPreviews } from "../lib/previews";
+import { SettingsProvider } from "../state/settings";
 import { closeEventDialog } from "../state/eventDialog";
 import { mockBackend, unknownCommands, type BackendOptions } from "./backend";
 
@@ -53,13 +54,20 @@ afterEach(() => {
   cleanup();
   closeEventDialog();
   forgetPreviews();
-  resetKeyLegend();
+  openShellDialog(null);
   // The backend stays for what the app still sends while it goes away; the
   // next test replaces it.
   expect(unknownCommands(), "commands without a mock").toEqual([]);
 });
 
-/** The app on its start screen, both folders chosen. */
+/** One part of the app alone, with the settings, which hold the language. */
+export async function show(ui: ReactElement) {
+  const view = render(<SettingsProvider>{ui}</SettingsProvider>);
+  await waitFor(() => expect(view.container.firstChild).toBeTruthy());
+  return view;
+}
+
+/** The app on its first step, both folders remembered and no card connected. */
 export async function openApp(options?: BackendOptions) {
   const backend = mockBackend(options);
   const user = userEvent.setup();
@@ -68,20 +76,26 @@ export async function openApp(options?: BackendOptions) {
       <App />
     </StrictMode>,
   );
-  await screen.findAllByText("/card");
+  await screen.findByRole("heading", { name: "Connect a card or choose a folder" });
   return { backend, user };
+}
+
+/** Scan the last folder, up to its result. */
+export async function scanFolder(user: UserEvent) {
+  await user.click(await screen.findByRole("button", { name: /^card/ }));
+  await screen.findByRole("button", { name: "Start choosing" });
 }
 
 /** The app reviewing its first photo. */
 export async function openReview(options?: BackendOptions) {
   const app = await openApp(options);
-  await app.user.click(await screen.findByRole("button", { name: /^Scan/ }));
-  await app.user.click(await screen.findByRole("button", { name: /^Start review/ }));
-  await screen.findByText("DSC00001", { selector: ".review-name" });
+  await scanFolder(app.user);
+  await app.user.click(screen.getByRole("button", { name: "Start choosing" }));
+  await screen.findByText("DSC00001", { selector: ".bar__name .name" });
   return app;
 }
 
 /** Name of the photo in the single view, if that is what is shown. */
 export function shownPhoto(): string | undefined {
-  return document.querySelector(".review-name")?.textContent ?? undefined;
+  return document.querySelector(".bar__name .name")?.textContent ?? undefined;
 }

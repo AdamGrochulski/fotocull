@@ -1,0 +1,75 @@
+.correction {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 0 4px;
+  overflow-y: auto;
+}
+.correction header,
+.correction footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.correction header {
+  margin: -4px -4px 0 0;
+}
+.correction h2 {
+  margin: 0;
+  font-size: var(--fc-type);
+  font-weight: var(--fc-w-strong);
+}
+.correction select {
+  width: 100%;
+  height: 30px;
+  padding: 0 1.4rem 0 8px;
+  border: 1px solid var(--fc-edge);
+  border-radius: var(--fc-radius-s);
+  background-color: var(--fc-well);
+  color: var(--fc-ink);
+  font: inherit;
+  font-size: var(--fc-type-small);
+  text-overflow: ellipsis;
+}
+.correction select:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: 1px;
+}
+.correction p {
+  margin: 0;
+  font-size: var(--fc-type-small);
+}
+.correction .ui-button--link {
+  margin: 0 -2px;
+  white-space: normal;
+  text-align: left;
+}
+.correction label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  font-size: var(--fc-type-small);
+  line-height: 18px;
+}
+.correction label span {
+  color: var(--fc-soft);
+}
+.correction label b {
+  font-weight: var(--fc-w-text);
+}
+.correction label input {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--fc-mark);
+}
+.correction footer {
+  gap: var(--fc-s2);
+  padding: var(--fc-s1) 0;
+}
+.correction footer .ui-button {
+  flex: 1;
+  padding: 0 var(--fc-s1);
+}

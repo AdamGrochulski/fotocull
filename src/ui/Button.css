@@ -1,0 +1,130 @@
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: var(--ui-h);
+  padding: 0 var(--fc-s4);
+  border: 0;
+  border-radius: var(--fc-radius);
+  background: transparent;
+  color: var(--fc-soft);
+  font: inherit;
+  font-weight: var(--fc-w-control);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--fc-fast), color var(--fc-fast);
+}
+.ui-button .fc-icon {
+  width: 18px;
+  height: 18px;
+  vertical-align: 0;
+}
+.ui-button .ui-key .fc-icon {
+  width: 12px;
+  height: 12px;
+}
+.ui-button__key {
+  display: inline-flex;
+}
+.ui-button:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: 2px;
+}
+.ui-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ui-button--s {
+  --ui-h: var(--fc-h-s);
+  gap: 7px;
+  padding: 0 var(--fc-s3);
+}
+.ui-button--m {
+  --ui-h: var(--fc-h);
+}
+.ui-button--l {
+  --ui-h: var(--fc-h-l);
+  padding: 0 var(--fc-s5);
+  font-size: var(--fc-type-large);
+}
+.ui-button--wide {
+  width: 100%;
+}
+.ui-button--icon {
+  width: var(--ui-h);
+  padding: 0;
+}
+
+.ui-button--quiet:not(:disabled):hover {
+  background: var(--fc-hot-raise);
+  color: var(--fc-ink);
+}
+.ui-button--quiet[aria-pressed="true"] {
+  background: var(--fc-mark-tint);
+  color: var(--fc-mark);
+}
+.ui-button--outline {
+  box-shadow: inset 0 0 0 1px var(--fc-edge);
+  color: var(--fc-ink);
+}
+
+.ui-button--main,
+.ui-button--keep,
+.ui-button--keepQuiet,
+.ui-button--reject {
+  font-weight: var(--fc-w-strong);
+}
+.ui-button--main {
+  background: var(--fc-mark);
+  color: var(--fc-mark-ink);
+}
+.ui-button--main:not(:disabled):hover {
+  background: #ada0ff;
+}
+.ui-button--keep {
+  background: var(--fc-keep);
+  color: var(--fc-keep-ink);
+}
+.ui-button--keep.ui-button--m {
+  min-width: 130px;
+}
+.ui-button--keep:not(:disabled):hover {
+  background: #5be0a1;
+}
+/* The decision this photo already has: a line at the foot, as on its tile. */
+.ui-button--keep[aria-pressed="true"] {
+  box-shadow: inset 0 -4px #0b7a45;
+}
+.ui-button--keepQuiet {
+  color: var(--fc-keep);
+}
+.ui-button--keepQuiet:not(:disabled):hover {
+  background: var(--fc-keep-tint);
+}
+.ui-button--reject {
+  color: var(--fc-reject);
+}
+/* Red on dark has less contrast to give away. */
+.ui-button--reject .ui-key {
+  opacity: 1;
+}
+.ui-button--reject:not(:disabled):hover,
+.ui-button--reject[aria-pressed="true"] {
+  background: var(--fc-reject-tint);
+}
+.ui-button--reject[aria-pressed="true"] {
+  box-shadow: inset 0 -4px var(--fc-reject);
+}
+
+.ui-button--link {
+  height: auto;
+  min-height: 24px;
+  padding: 2px;
+  color: var(--fc-mark);
+  font-size: inherit;
+}
+.ui-button--link:not(:disabled):hover {
+  text-decoration: underline;
+}

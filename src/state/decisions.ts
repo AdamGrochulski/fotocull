@@ -54,6 +54,8 @@ interface Snapshot {
 /** What one action changed, so undo can put it back as it was. */
 export interface UndoEntry {
   items: Snapshot[];
+  /** The photo undo goes back to, when not one of the items' choosing. */
+  at?: number;
 }
 
 export const UNDO_MAX = 500;
@@ -130,6 +132,16 @@ export function applyChanges(
     state: { decisions, earlier, reviewed, drafts, labels },
     entry: items.length ? { items } : null,
   };
+}
+
+/** Whether `revert` would change anything: not every item is locked, or labels
+ * can go back. */
+export function canRevert(
+  labels: DecisionState["labels"],
+  entry: UndoEntry,
+  locked: (hash: string | undefined) => boolean,
+): boolean {
+  return entry.items.some((s) => !locked(s.hash) || (!!s.hash && !sameLabels(labels[s.hash], s.labels)));
 }
 
 /** Put back what an undo entry recorded. Items for which `locked` is true

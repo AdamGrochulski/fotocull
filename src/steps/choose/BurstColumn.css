@@ -1,0 +1,101 @@
+.frames {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+.frames h2 {
+  flex: none;
+  margin: 2px 4px 6px;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+  font-weight: var(--fc-w-text);
+}
+.frames__list {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none; /* the tiles keep the whole width */
+}
+.frame {
+  position: relative;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: var(--fc-room);
+  cursor: pointer;
+}
+.frame.is-narrow {
+  width: calc(50% - 3px);
+}
+.frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.frame.is-reject img {
+  opacity: 0.35;
+}
+/* The decision, at the foot as in the grid. */
+.frame.is-accept::after,
+.frame.is-reject::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--fc-keep);
+}
+.frame.is-reject::after {
+  background: var(--fc-reject);
+}
+.frame[aria-current]::before,
+.frame:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--fc-z-over);
+  box-shadow: inset 0 0 0 3px var(--fc-now);
+}
+.frame[aria-current].is-accept::before,
+.frame[aria-current].is-reject::before {
+  bottom: 3px;
+}
+.frame:focus-visible {
+  outline: none;
+}
+.frame:focus-visible::before {
+  box-shadow: inset 0 0 0 3px var(--fc-mark);
+}
+.frame__number,
+.frame__picked {
+  position: absolute;
+  left: 6px;
+  bottom: 7px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--fc-label);
+  color: var(--fc-ink);
+  font-size: var(--fc-type-key);
+  font-weight: var(--fc-w-control);
+  line-height: 18px;
+  text-align: center;
+}
+.frame__picked {
+  right: 6px;
+  left: auto;
+  background: var(--fc-mark);
+  color: var(--fc-mark-ink);
+}
+.frame__none {
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+}

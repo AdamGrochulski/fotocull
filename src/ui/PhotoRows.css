@@ -1,0 +1,30 @@
+.ui-rows {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* The width must not change with the length: the layout depends on it. */
+  scrollbar-gutter: stable;
+  /* The rows are kept in place by the component itself. */
+  overflow-anchor: none;
+}
+.ui-rows__canvas {
+  position: relative;
+}
+.ui-rows__tile {
+  position: absolute;
+  overflow: hidden;
+  /* Nothing inside changes anything outside: new rows cost less. */
+  contain: strict;
+}
+.ui-rows__head {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s2);
+  padding-bottom: 6px;
+  white-space: nowrap;
+}

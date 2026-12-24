@@ -1,0 +1,52 @@
+.ui-name {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.ui-name__input {
+  width: 100%;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--fc-edge);
+  border-radius: var(--fc-radius-s);
+  background: var(--fc-well);
+  color: var(--fc-ink);
+  font: inherit;
+  font-weight: var(--fc-w-strong);
+}
+.ui-name__input:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: -1px;
+}
+.ui-name__input::placeholder {
+  color: var(--fc-soft);
+  font-weight: var(--fc-w-text);
+}
+/* Upwards: the field is always at the foot of the window or of a photo. */
+.ui-name__list {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: var(--fc-z-menu);
+  min-width: 100%;
+  max-width: 340px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--fc-rule);
+  border-radius: var(--fc-radius);
+  background: var(--fc-raise);
+  box-shadow: var(--fc-shadow-menu);
+  list-style: none;
+}
+.ui-name__list li {
+  padding: 5px 8px;
+  overflow: hidden;
+  border-radius: var(--fc-radius-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ui-name__list li:hover,
+.ui-name__list li[aria-selected="true"] {
+  background: var(--fc-hot-raise);
+}

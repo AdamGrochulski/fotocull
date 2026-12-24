@@ -1,0 +1,25 @@
+.session-line {
+  position: relative;
+  height: 100%;
+  background: var(--fc-desk);
+  cursor: pointer;
+}
+/* Easier to hit than its few px. */
+.session-line::after {
+  content: "";
+  position: absolute;
+  inset: -12px 0 -6px;
+}
+.session-line canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.session-line i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  background: var(--fc-now);
+  box-shadow: 0 0 0 1px var(--fc-desk);
+}

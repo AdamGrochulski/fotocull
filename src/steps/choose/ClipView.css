@@ -1,0 +1,12 @@
+.clip {
+  height: 100%;
+}
+.clip video {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.clip video:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: -2px;
+}

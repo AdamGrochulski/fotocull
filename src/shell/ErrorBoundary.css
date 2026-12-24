@@ -1,0 +1,23 @@
+.crash {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: var(--fc-s5);
+  text-align: center;
+}
+.crash h1 {
+  margin: 0 0 var(--fc-s1);
+  font-size: var(--fc-type-title);
+  font-weight: var(--fc-w-strong);
+}
+.crash p {
+  max-width: 60ch;
+  margin: 0 0 var(--fc-s5);
+  color: var(--fc-soft);
+}
+.crash__actions {
+  display: flex;
+  gap: var(--fc-s2);
+}

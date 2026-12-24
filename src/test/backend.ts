@@ -1,5 +1,6 @@
 import { mockConvertFileSrc, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { EventView } from "../lib/event";
+import type { ExportReport } from "../lib/export";
 import type { IndexResult } from "../lib/index";
 import type { PreviewRequest, PreviewResult } from "../lib/previews";
 import type { ScanResult } from "../lib/scan";
@@ -8,11 +9,32 @@ import { DEFAULT_SETTINGS, type Settings } from "../lib/settingsStore";
 import type { DirStatus } from "../types/fs";
 import type { MediaMeta } from "../types/photo";
 
+/** What an export did: nothing, but for what is given. */
+export function exportReport(some: Partial<ExportReport> = {}): ExportReport {
+  return {
+    added: 0,
+    kept: 0,
+    renamed: 0,
+    removed: 0,
+    changed: 0,
+    missing: 0,
+    foreign: 0,
+    retouched: 0,
+    unmatched: [],
+    older: [],
+    errors: [],
+    cancelled: false,
+    ...some,
+  };
+}
+
 type Handler = (args: Record<string, unknown>) => unknown;
 
 export interface BackendOptions {
-  /** How many JPG + ARW pairs are on the card (30 s apart, one camera). */
+  /** How many JPG + ARW pairs are on the card (one camera). */
   photos?: number;
+  /** Seconds between them, for all or after each photo (30). 1 makes a burst. */
+  apart?: number | number[];
   /** How many clips are on the card. */
   videos?: number;
   /** False: the photos have no EXIF time. */
@@ -50,21 +72,23 @@ function pressedButton(buttons: unknown, yes: boolean): string {
 }
 
 /**
- * A Tauri backend in memory, enough for the whole app: a card at /card, a
- * destination at /dest, both already chosen. A command it doesn't know fails
- * the test by name (`unknownCommands`).
+ * A Tauri backend in memory, enough for the whole app: photos at /card, the
+ * last folder, and a destination at /dest. No card is connected (`find_cards`).
+ * A command it doesn't know fails the test by name (`unknownCommands`).
  */
 export function mockBackend(options: BackendOptions = {}): Backend {
-  const { photos = 3, videos = 0, exif = true, confirms = true, settings, event, commands } = options;
+  const { photos = 3, apart = 30, videos = 0, exif = true, confirms = true, settings, event, commands } = options;
   const names = Array.from({ length: photos }, (_, i) => `DSC${String(i + 1).padStart(5, "0")}`);
   const stored: Record<string, unknown> = {
     sourceDir: "/card",
     destDir: "/dest",
     settings: { ...DEFAULT_SETTINGS, language: "en", detectFaces: false, ...settings },
   };
+  const seconds = (i: number) =>
+    Array.isArray(apart) ? apart.slice(0, i).reduce((a, b) => a + b, 0) : i * apart;
   // Rust sends null for what it doesn't have.
   const meta = (i: number): Required<MediaMeta> => ({
-    capturedAt: exif ? new Date(Date.UTC(2026, 0, 1, 8) + i * 30_000).toISOString().slice(0, 19) : null,
+    capturedAt: exif ? new Date(Date.UTC(2026, 0, 1, 8) + seconds(i) * 1000).toISOString().slice(0, 19) : null,
     orientation: 1,
     aperture: null,
     shutter: null,
@@ -88,6 +112,7 @@ export function mockBackend(options: BackendOptions = {}): Backend {
     // Writing is only tested in a destination checked against its source.
     check_dir: ({ source }) =>
       ({ exists: true, isDir: true, readable: true, writable: source ? true : null, overlaps: false }) satisfies DirStatus,
+    find_cards: () => ({ cards: [], busy: false }),
     scan_source: () =>
       ({
         photos: names.map((n) => ({
@@ -136,6 +161,10 @@ export function mockBackend(options: BackendOptions = {}): Backend {
     editor_program: () => null,
     // Copying never ends, so a test can see that it began.
     copy_media: () => new Promise(() => {}),
+    cancel_job: () => true,
+    open_dest_folder: () => null,
+    archive_meta: () => [],
+    export_categories: () => exportReport(),
     ...commands,
   };
 

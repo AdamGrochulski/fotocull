@@ -1,0 +1,27 @@
+.grid-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--fc-s2);
+  min-width: 0;
+}
+.grid-name > * {
+  flex: none;
+}
+.grid-name > label {
+  color: var(--fc-soft);
+}
+.grid-name > .ui-name {
+  width: 240px;
+}
+.grid-name .ui-name__input {
+  height: var(--fc-h-s);
+}
+.grid-name > .grid-name__hint {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+  text-overflow: ellipsis;
+}
