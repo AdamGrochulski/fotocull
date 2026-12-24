@@ -1,0 +1,22 @@
+.ui-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: var(--fc-radius-s);
+  font: inherit;
+  font-size: var(--fc-type-key);
+  font-weight: var(--fc-w-strong);
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0.8;
+}
+.ui-key .fc-icon {
+  width: 12px;
+  height: 12px;
+  margin: 0 -2px;
+  stroke-width: 2.4;
+}

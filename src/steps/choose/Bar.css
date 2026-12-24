@@ -1,0 +1,110 @@
+.bar__info {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.bar__name {
+  display: flex;
+  align-items: baseline;
+  gap: var(--fc-s2);
+  min-width: 0;
+}
+.bar__carried {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--fc-soft);
+  font: inherit;
+  font-size: var(--fc-type-small);
+  cursor: pointer;
+}
+.bar__carried:hover {
+  color: var(--fc-ink);
+}
+.bar__carried:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: -2px;
+}
+
+.bar__nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--fc-soft);
+}
+.bar__nav span {
+  text-align: center;
+}
+.bar__move {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fc-radius);
+  background: transparent;
+  color: var(--fc-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.bar__move > .fc-icon {
+  width: 18px;
+  height: 18px;
+}
+.bar__move:not(:disabled):hover {
+  background: var(--fc-hot-raise);
+}
+.bar__move:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.bar__move:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: 1px;
+}
+
+.bar__actions {
+  display: grid;
+  flex: none;
+}
+/* All in one place: the widest gives the width. */
+.bar__actions > div {
+  display: flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--fc-s2);
+}
+/* Reject and Keep, or what stands in their place, as wide as them. */
+.bar__final {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--fc-s2);
+}
+.bar__final > span {
+  padding: 0 var(--fc-s2);
+  color: var(--fc-soft);
+}
+@media (min-width: 1280px) {
+  .bar__info,
+  .bar__actions {
+    flex: 1 1 0;
+  }
+}
+@media (max-width: 1000px) {
+  .shell__bar .ui-button--m {
+    padding: 0 var(--fc-s3);
+  }
+  .shell__bar .ui-button--keep.ui-button--m {
+    min-width: 112px;
+  }
+}

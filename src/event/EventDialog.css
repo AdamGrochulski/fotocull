@@ -1,0 +1,201 @@
+.ev {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  /* The window keeps its size from tab to tab: 80px is its frame. */
+  min-height: min(520px, calc(100vh - 2rem - 80px));
+}
+/* The tabs and the foot stay in sight while a long agenda scrolls. */
+.ev__tabs,
+.ev-foot {
+  position: sticky;
+  z-index: var(--fc-z-over);
+  margin: 0 -20px;
+  padding: var(--fc-s1) 20px var(--fc-s2);
+  background: var(--fc-raise);
+}
+.ev__tabs {
+  top: -4px;
+}
+.ev-foot {
+  bottom: -20px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--fc-s2);
+  margin-top: auto;
+  margin-bottom: -20px;
+  padding: var(--fc-s3) 20px;
+  border-top: 1px solid var(--fc-rule);
+}
+.ev-foot > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ev-add .ui-field {
+  flex: 1;
+}
+
+.ev-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fc-s2);
+}
+.ev-part h3 {
+  margin: 0;
+  font-size: var(--fc-type);
+  font-weight: var(--fc-w-strong);
+}
+.ev-note,
+.ev-problem {
+  margin: 0;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+}
+.ev-problem {
+  color: var(--fc-reject);
+}
+
+.ev-kinds {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--fc-s2);
+}
+.ev-kind {
+  display: flex;
+  flex-direction: column;
+  padding: var(--fc-s2) var(--fc-s3);
+  border: 1px solid var(--fc-edge);
+  border-radius: var(--fc-radius);
+  background: none;
+  color: var(--fc-soft);
+  font: inherit;
+  font-size: var(--fc-type-small);
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--fc-fast);
+}
+.ev-kind b {
+  color: var(--fc-ink);
+  font-size: var(--fc-type);
+  font-weight: var(--fc-w-control);
+}
+.ev-kind:not(:disabled):hover {
+  background: var(--fc-hot-raise);
+}
+.ev-kind[aria-pressed="true"] {
+  border-color: var(--fc-mark);
+  background: var(--fc-mark-tint);
+}
+.ev-kind[aria-pressed="true"] b {
+  color: var(--fc-mark);
+}
+.ev-kind:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: 2px;
+}
+.ev-kind:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ev-agenda-row {
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s3);
+  margin-left: -4px;
+}
+
+.ev-cats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fc-s1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ev-cat,
+.ev-clock {
+  display: grid;
+  align-items: center;
+  gap: var(--fc-s3);
+}
+.ev-cat {
+  grid-template-columns: 56px minmax(0, 1fr) 118px 78px auto;
+}
+.ev-clock {
+  grid-template-columns: minmax(0, 1fr) auto auto 110px;
+}
+.ev-clock__label {
+  margin-left: var(--fc-s3);
+}
+.ev-cat__kind,
+.ev-cat__count {
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+  white-space: nowrap;
+}
+.ev-cat__count {
+  text-align: right;
+}
+.ev-cat__tools {
+  display: flex;
+  margin-right: -8px;
+}
+
+/* A text area is a field of many lines. */
+.ev-agenda {
+  height: auto;
+  padding: var(--fc-s2) 10px;
+  resize: vertical;
+}
+
+.ev-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ev-table th,
+.ev-table td {
+  padding: var(--fc-s1) var(--fc-s2) var(--fc-s1) 0;
+  text-align: left;
+}
+.ev-table th {
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+  font-weight: var(--fc-w-text);
+}
+.ev-table td {
+  border-top: 1px solid var(--fc-rule);
+  overflow-wrap: anywhere;
+}
+.ev-table .is-quiet td {
+  color: var(--fc-soft);
+}
+.ev-table .ev-table__time,
+.ev-table .ev-table__status {
+  white-space: nowrap;
+}
+.ev-table .ev-table__status {
+  padding-right: 0;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+}
+.ev-table__status span {
+  display: block;
+  color: var(--fc-mark);
+}
+.ev-table .ev-table__day td {
+  padding-top: var(--fc-s3);
+  font-weight: var(--fc-w-control);
+}
+
+.ev-report {
+  margin: 0;
+  padding: var(--fc-s3);
+  border-radius: var(--fc-radius);
+  background: var(--fc-well);
+  font: inherit;
+  white-space: pre-wrap;
+  user-select: text;
+}

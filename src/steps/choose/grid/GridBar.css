@@ -1,0 +1,75 @@
+.grid-bar {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.grid-bar > * {
+  flex: none;
+}
+.grid-bar > .grid-bar__about {
+  flex: 0 1 auto;
+}
+.grid-bar__space {
+  flex: 1 0 0;
+}
+.grid-bar__about {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  line-height: 1.3;
+}
+.grid-bar__name {
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--fc-ink);
+  font: inherit;
+  font-size: var(--fc-type-name);
+  font-weight: var(--fc-w-strong);
+  line-height: 24px;
+  text-overflow: ellipsis;
+}
+button.grid-bar__name {
+  text-decoration: underline dotted #8a8a8a 1px;
+  text-underline-offset: 3px;
+  cursor: text;
+}
+button.grid-bar__name:hover {
+  text-decoration-color: currentColor;
+}
+button.grid-bar__name:focus-visible {
+  outline: 2px solid var(--fc-mark);
+}
+.grid-bar__note {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+  text-overflow: ellipsis;
+}
+.grid-bar__count {
+  display: flex;
+  align-items: center;
+  gap: var(--fc-s1);
+}
+.grid-bar__count b {
+  font-size: var(--fc-type-name);
+  font-weight: var(--fc-w-strong);
+}
+.grid-bar__more {
+  display: flex;
+}
+/* Their keys are in the menu too; Reject and Keep always show theirs. */
+@media (max-width: 1080px) {
+  .grid-bar__more .ui-button__key {
+    display: none;
+  }
+  .grid-bar__more .ui-button {
+    padding: 0 10px;
+  }
+}

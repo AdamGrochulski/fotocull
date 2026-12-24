@@ -1,6 +1,9 @@
 /** Leaving a review (closing the window, a new scan) without losing decisions
  * that aren't in the destination yet. */
 
+/** Whatever waits for a save, or for a copy to stop, gives up after this. */
+export const WAIT_MS = 3000;
+
 /** Whether `save` succeeded within `ms`; a failed or stuck one did not. */
 export function savedWithin(save: Promise<boolean>, ms: number): Promise<boolean> {
   return new Promise((resolve) => {

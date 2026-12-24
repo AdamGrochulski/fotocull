@@ -1,0 +1,54 @@
+.name {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--fc-ink);
+  font: inherit;
+  font-size: var(--fc-type-name);
+  font-weight: var(--fc-w-strong);
+  line-height: 24px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.name {
+  text-decoration: underline dotted #858585;
+  text-underline-offset: 4px;
+  cursor: text;
+}
+button.name:hover {
+  text-decoration: underline solid var(--fc-soft);
+}
+button.name:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: -2px;
+}
+.name-edit {
+  position: relative;
+  display: flex;
+  width: min(280px, 100%);
+}
+/* How the name will be saved, above the field and its list. */
+.name-edit__hint {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: var(--fc-z-menu);
+  max-width: 340px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border: 1px solid var(--fc-rule);
+  border-radius: var(--fc-radius);
+  background: var(--fc-raise);
+  box-shadow: var(--fc-shadow-menu);
+  font-size: var(--fc-type-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.name-edit__hint + .ui-name .ui-name__list {
+  bottom: calc(100% + 38px);
+}

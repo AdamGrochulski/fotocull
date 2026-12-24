@@ -1,0 +1,50 @@
+.photo {
+  display: flex;
+  height: 100%;
+}
+.photo__stage {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* Only the photo in sight: a decision shows for a moment at the edge, all
+   round when kept, at the foot when rejected. */
+.photo__stage[data-sign]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--fc-z-over);
+  box-shadow: inset 0 0 0 3px var(--fc-keep);
+  pointer-events: none;
+}
+.photo__stage[data-sign="reject"]::after {
+  box-shadow: inset 0 -4px 0 0 var(--fc-reject);
+}
+.photo__side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--fc-s2);
+  width: var(--fc-w-side);
+  padding: 6px;
+  background: var(--fc-desk);
+}
+/* The histogram is always small. Under it the correction and the frames share
+   a high window; in a low one the correction, just opened, has the place. */
+@media (max-height: 859px) {
+  .photo.is-correcting .frames {
+    display: none;
+  }
+}
+.photo__hint {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--fc-soft);
+  line-height: 24px;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.photo__hint .ui-key {
+  margin-right: 4px;
+}

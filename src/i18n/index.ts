@@ -1,21 +1,35 @@
 import { useSettings } from "../state/settings";
 import type { Language } from "../lib/settingsStore";
 import * as common from "./sections/common";
+import * as actions from "./sections/actions";
 import * as screens from "./sections/screens";
 import * as review from "./sections/review";
 import * as grid from "./sections/grid";
 import * as event from "./sections/event";
+import * as shell from "./sections/shell";
+import * as card from "./sections/card";
+import * as report from "./sections/report";
+import * as choose from "./sections/choose";
+import * as done from "./sections/done";
 
 const en = {
   common: common.en,
-  /** Start, scan, shoot report, summary, settings, update, save warning. */
+  /** Names of what can be done to photos, the same in every view. */
+  actions: actions.en,
+  /** Settings, save warning, quit, unsaved decisions. */
   screens: screens.en,
-  /** Single view, compare, the photo viewer, review complete. */
+  /** Single view, compare, the photo viewer. */
   review: review.en,
   /** Grid, videos, media tabs, job progress. */
   grid: grid.en,
   /** Categories, labels, agenda, clocks, the event window. */
   event: event.en,
+  /** The frame around every step: menu, shortcuts, errors. */
+  shell: shell.en,
+  card: card.en,
+  report: report.en,
+  choose: choose.en,
+  done: done.en,
 };
 
 /** Every text of the UI. The Polish one must have all the English one has. */
@@ -23,10 +37,16 @@ export type Dict = typeof en;
 
 const pl: Dict = {
   common: common.pl,
+  actions: actions.pl,
   screens: screens.pl,
   review: review.pl,
   grid: grid.pl,
   event: event.pl,
+  shell: shell.pl,
+  card: card.pl,
+  report: report.pl,
+  choose: choose.pl,
+  done: done.pl,
 };
 
 export type Lang = "en" | "pl";

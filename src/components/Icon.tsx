@@ -18,6 +18,11 @@ export type IconName =
   | "close"
   | "up"
   | "down"
+  | "left"
+  | "right"
+  | "more"
+  | "folder"
+  | "card"
   | "shadows"
   | "highlights"
   | "external";
@@ -84,6 +89,16 @@ const shapes: Record<IconName, ReactNode> = {
   close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   up: <path d="M12 19V5M6 11l6-6 6 6" />,
   down: <path d="M12 5v14M6 13l6 6 6-6" />,
+  left: <path d="M19 12H5M11 6l-6 6 6 6" />,
+  right: <path d="M5 12h14M13 6l6 6-6 6" />,
+  more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth={3} />,
+  folder: <path d="M3.5 17.5v-11A1.5 1.5 0 0 1 5 5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z" />,
+  card: (
+    <>
+      <path d="M6 20.5h12a1.5 1.5 0 0 0 1.5-1.5V5A1.5 1.5 0 0 0 18 3.5H9.5L4.5 8.5V19A1.5 1.5 0 0 0 6 20.5z" />
+      <path d="M10 7.5v2.5M13 7.5v2.5M16 7.5v2.5" />
+    </>
+  ),
   shadows: <path d="M15.5 6l-8 6 8 6z" fill="currentColor" />,
   highlights: <path d="M8.5 6l8 6-8 6z" fill="currentColor" />,
 };

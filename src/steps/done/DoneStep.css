@@ -1,0 +1,108 @@
+.done {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--fc-w-panel);
+  height: 100%;
+}
+.done__panel {
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 20px;
+  background: var(--fc-desk);
+}
+:where(.done__panel) :is(h2, h3, p, ul) {
+  margin: 0;
+}
+
+.copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fc-s3);
+}
+.copy__title {
+  margin-bottom: var(--fc-s1);
+  font-size: var(--fc-type-title);
+  font-weight: var(--fc-w-strong);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.copy__line,
+.copy__note {
+  color: var(--fc-soft);
+}
+.copy__note {
+  font-size: var(--fc-type-small);
+}
+.copy__note > p::first-letter {
+  text-transform: uppercase;
+}
+/* No status under it: closer to what follows. */
+.copy__title:only-child {
+  margin-bottom: calc(-1 * var(--fc-s2));
+}
+.copy__dest,
+.copy-errors__list li {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.copy__note b {
+  color: var(--fc-ink);
+  font-weight: var(--fc-w-control);
+}
+.copy__ok {
+  margin: var(--fc-s2) 0 var(--fc-s1);
+  color: var(--fc-keep);
+  font-weight: var(--fc-w-control);
+}
+.copy__problem {
+  padding: var(--fc-s2) var(--fc-s3);
+  border-radius: var(--fc-radius);
+  background: var(--fc-reject-tint);
+  overflow-wrap: anywhere;
+}
+.copy__raw .ui-switch {
+  margin-left: -4px;
+}
+/* "Copy 5843 photos, 5843 RAW and 120 videos" takes two lines. */
+.copy__run .ui-button {
+  height: auto;
+  min-height: var(--fc-h-l);
+  padding: var(--fc-s2) var(--fc-s4);
+  line-height: 1.3;
+  text-wrap: balance;
+  white-space: normal;
+}
+.copy__after {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--fc-s2);
+}
+
+.copy-errors__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--fc-h-s);
+}
+.copy-errors h3 {
+  color: var(--fc-reject);
+  font-size: var(--fc-type);
+  font-weight: var(--fc-w-strong);
+}
+.copy-errors__list {
+  padding: 0;
+  list-style: none;
+}
+.copy-errors__list li {
+  padding: 3px 0;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+  overflow-wrap: anywhere;
+}
+.copy-errors__list b {
+  margin-right: var(--fc-s1);
+  color: var(--fc-ink);
+  font-weight: var(--fc-w-control);
+}

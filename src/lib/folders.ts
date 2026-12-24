@@ -1,6 +1,6 @@
 import type { DirStatus, FolderRole } from "../types/fs";
 
-/** Why a folder can't be used (keys of `t.screens.start`). */
+/** Why a folder can't be used (keys of `t.card.folder`). */
 export type FolderProblem = "notFound" | "notDir" | "noRead" | "overlap" | "noWrite";
 
 /** What is wrong with a checked folder, or null. */

@@ -1,0 +1,39 @@
+.side-tabs {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: var(--fc-s5);
+}
+.side-tabs__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* The names, not their boxes, line up with the title above. */
+  margin-left: -10px;
+}
+.side-tabs__list button {
+  min-height: var(--fc-h-s);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--fc-radius);
+  background: transparent;
+  color: var(--fc-soft);
+  font: inherit;
+  font-weight: var(--fc-w-control);
+  text-align: left;
+  cursor: pointer;
+}
+.side-tabs__list button:hover {
+  background: var(--fc-hot-raise);
+  color: var(--fc-ink);
+}
+.side-tabs__list button[aria-selected="true"] {
+  background: var(--fc-mark-tint);
+  color: var(--fc-mark);
+}
+.side-tabs__list button:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: -2px;
+}
+.side-tabs__panel {
+  min-width: 0;
+}

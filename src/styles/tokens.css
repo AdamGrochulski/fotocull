@@ -1,208 +1,83 @@
-/**
+/*
  * fotocull design tokens.
- * Neutral graphite with a violet accent (the aperture logo). Backgrounds are
- * pure greys so they don't tint the photos. Violet marks the brand, selection,
- * focus and main actions; green means keep (accept, copied, ok); warm red
- * means reject or a warning. The focus peaking overlay keeps its own camera
- * green. Reskinning means swapping these variables.
+ * Greys are pure, so nothing tints the photos. Colour has a meaning: green is
+ * keep, red is reject or a problem, violet is the brand, the current step,
+ * tools that are on and the one main action.
  */
 :root {
-  /* --- color: background & panels (pure greys) --- */
-  --fc-ground: #111111;
-  --fc-ground-2: #0c0c0c;
-  --fc-panel: #181818;
-  --fc-panel-hi: #1f1f1f;
-  --fc-line: #2a2a2a;
-  --fc-line-hi: #3a3a3a;
+  color-scheme: dark;
 
-  /* --- color: text --- */
-  --fc-text: #ededed;
-  --fc-text-muted: #a6a6a6;
-  --fc-text-faint: #8c8c8c;
+  /* --- surfaces --- */
+  --fc-room: #2a2a2a; /* around the photos */
+  --fc-desk: #1c1c1c; /* bars and panels */
+  --fc-raise: #262626; /* menus and dialogs, over the rest */
+  --fc-well: #131313; /* fields to type in */
+  --fc-hot: #2d2d2d; /* hover on --fc-desk */
+  --fc-hot-raise: #363636; /* hover on --fc-raise and --fc-room */
+  --fc-overlay: rgba(0, 0, 0, 0.6); /* behind dialogs */
+  --fc-label: rgba(0, 0, 0, 0.72); /* behind text on a photo */
 
-  /* --- color: accent (brand, selection, focus, main actions) --- */
-  --fc-accent: #9d8cff;
-  --fc-accent-dim: #605796;
-  --fc-accent-ink: #140b33;
+  /* --- lines --- */
+  --fc-rule: #3d3d3d; /* between parts, decoration only */
+  --fc-edge: #858585; /* outline of a control, 3:1 */
 
-  /* --- color: keep (accept, copied, ok) --- */
+  /* --- text --- */
+  --fc-ink: #eeeeee;
+  --fc-soft: #b4b4b4;
+
+  /* --- meaning --- */
+  --fc-mark: #9d8cff;
+  --fc-mark-ink: #140b33;
+  --fc-mark-tint: #2b2835;
   --fc-keep: #3dd68c;
-  --fc-keep-dim: #2a8c5a;
   --fc-keep-ink: #04210f;
+  --fc-keep-tint: #1e3328;
+  --fc-reject: #ff6b5e;
+  --fc-reject-tint: #3a2422;
+  --fc-open: #6e6e6e; /* no decision yet */
+  --fc-now: #ffffff; /* the current photo */
 
-  /* --- color: semantics --- */
-  --fc-reject: #ff6b5e; /* reject / warning (warm) */
-  --fc-reject-dim: #b85047;
-  --fc-warn: #ff6b5e;
-  --fc-err: #f04848;
-  --fc-ok: var(--fc-keep);
+  /* --- type --- */
+  --fc-font: "Figtree", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --fc-type-key: 12px;
+  --fc-type-small: 13px;
+  --fc-type: 14px;
+  --fc-type-name: 15px;
+  --fc-type-large: 16px;
+  --fc-type-title: 22px;
+  --fc-type-hero: 26px;
+  --fc-w-text: 400;
+  --fc-w-control: 500;
+  --fc-w-strong: 600;
 
-  /* --- color: focus peaking (the overlay's camera green, see analysis.ts) --- */
-  --fc-peak: #3ddc84;
-  --fc-peak-dim: #2a8c5a;
-  --fc-peak-ink: #052013;
-
-  /* --- typography --- */
-  --fc-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --fc-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-
-  --fc-fs-xs: 0.72rem;
-  --fc-fs-sm: 0.85rem;
-  --fc-fs-base: 0.95rem;
-  --fc-fs-md: 1.05rem;
-  --fc-fs-lg: 1.25rem;
-  --fc-fs-xl: 1.6rem;
-  --fc-fs-2xl: 2.2rem;
-  --fc-fs-display: clamp(2.4rem, 6vw, 3.5rem);
-
-  /* --- spacing (4px base) --- */
+  /* --- spacing: 4, 8, 12, 16, 24, 32, 48 px --- */
   --fc-s1: 0.25rem;
   --fc-s2: 0.5rem;
   --fc-s3: 0.75rem;
   --fc-s4: 1rem;
   --fc-s5: 1.5rem;
   --fc-s6: 2rem;
-  --fc-s7: 3rem;
 
-  /* --- radii --- */
-  --fc-r-sm: 6px;
-  --fc-r: 10px;
-  --fc-r-lg: 14px;
-  --fc-r-pill: 999px;
+  /* --- sizes --- */
+  --fc-h-top: 44px;
+  --fc-h-line: 6px;
+  --fc-h-bar: 60px;
+  --fc-h-s: 34px; /* controls in the top bar and in rows */
+  --fc-h: 42px; /* controls in the bottom bar */
+  --fc-h-l: 48px; /* the main action of a step */
+  --fc-w-side: 176px; /* right column of Choose */
+  --fc-w-panel: 340px; /* right panel of Done */
+  --fc-radius-s: 4px;
+  --fc-radius: 6px;
+  --fc-radius-l: 8px;
 
-  /* --- glows / shadows --- */
-  --fc-glow-accent: 0 0 0 1px rgba(157, 140, 255, 0.35),
-    0 8px 22px -10px rgba(157, 140, 255, 0.65);
-  --fc-glow-keep: 0 0 0 1px rgba(61, 214, 140, 0.35),
-    0 8px 22px -10px rgba(61, 214, 140, 0.65);
-  --fc-shadow: 0 12px 30px -18px rgba(0, 0, 0, 0.8);
+  /* --- layers (dialogs are above all of them) --- */
+  --fc-z-over: 1; /* on a photo or a tile */
+  --fc-z-menu: 20;
+  --fc-shadow-menu: 0 12px 30px rgba(0, 0, 0, 0.63);
 
-  /* --- animation timing --- */
-  --fc-t: 0.15s ease;
-}
-
-/* ============ component primitives ============ */
-
-/* The app's line icons (components/Icon.tsx), sized to the text around them. */
-.fc-icon {
-  display: inline-block;
-  flex: none;
-  width: 1.15em;
-  height: 1.15em;
-  vertical-align: -0.22em;
-}
-
-/* Base button */
-.fc-btn {
-  font-family: var(--fc-sans);
-  font-weight: 600;
-  font-size: var(--fc-fs-sm);
-  padding: 0.6em 1.1em;
-  border-radius: var(--fc-r);
-  border: 1px solid var(--fc-line-hi);
-  background: transparent;
-  color: var(--fc-text);
-  cursor: pointer;
-  transition: border-color var(--fc-t), background var(--fc-t), opacity var(--fc-t);
-  white-space: nowrap;
-}
-.fc-btn:hover {
-  border-color: var(--fc-accent-dim);
-}
-.fc-btn:focus-visible {
-  outline: 2px solid var(--fc-accent);
-  outline-offset: 2px;
-}
-.fc-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/* Primary variant: violet, the main action of a screen (scan, copy, save) */
-.fc-btn--primary {
-  background: var(--fc-accent);
-  color: var(--fc-accent-ink);
-  border-color: transparent;
-}
-.fc-btn--primary:not(:disabled):hover {
-  box-shadow: var(--fc-glow-accent);
-  border-color: transparent;
-}
-
-/* Keep variant: green, only for Accept */
-.fc-btn--keep {
-  background: var(--fc-keep);
-  color: var(--fc-keep-ink);
-  border-color: transparent;
-}
-.fc-btn--keep:not(:disabled):hover {
-  box-shadow: var(--fc-glow-keep);
-  border-color: transparent;
-}
-
-/* Reject variant: warm red outline */
-.fc-btn--reject {
-  color: var(--fc-reject);
-  border-color: color-mix(in srgb, var(--fc-reject) 45%, transparent);
-}
-.fc-btn--reject:not(:disabled):hover {
-  border-color: var(--fc-reject);
-  background: color-mix(in srgb, var(--fc-reject) 10%, transparent);
-}
-
-/* Card / panel */
-.fc-card {
-  background: var(--fc-panel);
-  border: 1px solid var(--fc-line);
-  border-radius: var(--fc-r-lg);
-}
-
-/* File chip (JPG / ARW) */
-.fc-chip {
-  font-family: var(--fc-mono);
-  font-size: var(--fc-fs-xs);
-  letter-spacing: 0.06em;
-  padding: 0.18em 0.55em;
-  border-radius: var(--fc-r-sm);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--fc-text-muted);
-}
-.fc-chip--raw {
-  background: rgba(157, 140, 255, 0.14);
-  color: var(--fc-accent);
-}
-
-/* Label / tag (mono, uppercase) */
-.fc-label {
-  font-family: var(--fc-mono);
-  font-size: var(--fc-fs-xs);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--fc-text-faint);
-}
-
-/* Numeric readout (instrument) */
-.fc-readout {
-  font-family: var(--fc-mono);
-  font-size: var(--fc-fs-sm);
-  color: var(--fc-accent);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Text input */
-.fc-input {
-  font-family: var(--fc-sans);
-  font-size: var(--fc-fs-base);
-  padding: 0.55em 0.8em;
-  border-radius: var(--fc-r);
-  border: 1px solid var(--fc-line-hi);
-  background: var(--fc-ground-2);
-  color: var(--fc-text);
-}
-.fc-input:focus-visible {
-  outline: 2px solid var(--fc-accent);
-  outline-offset: 1px;
-  border-color: transparent;
+  /* --- motion: hover, menu, panel; never after a key --- */
+  --fc-fast: 0.12s ease;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,0 +1,59 @@
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--fc-s1);
+}
+.ui-field--row {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: var(--fc-s1) var(--fc-s2);
+}
+.ui-field__label {
+  color: var(--fc-soft);
+}
+.ui-field__hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ui-field__input {
+  min-width: 0;
+  height: var(--fc-h-s);
+  padding: 0 10px;
+  border: 1px solid var(--fc-edge);
+  border-radius: var(--fc-radius);
+  background-color: var(--fc-well);
+  color: var(--fc-ink);
+  font: inherit;
+}
+select.ui-field__input {
+  padding-right: 1.6rem;
+}
+.ui-field__input::placeholder {
+  color: #9a9a9a;
+}
+.ui-field__input[type="number"] {
+  width: 5rem;
+}
+.ui-field__input:focus-visible {
+  outline: 2px solid var(--fc-mark);
+  outline-offset: 0;
+}
+.ui-field__input:disabled {
+  opacity: 0.45;
+}
+.ui-field__input[aria-invalid="true"] {
+  border-color: var(--fc-reject);
+}
+.ui-field__note {
+  flex-basis: 100%;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-small);
+}
+.ui-field__note.is-error {
+  color: var(--fc-reject);
+}

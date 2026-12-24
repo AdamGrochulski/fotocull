@@ -89,17 +89,17 @@ export function gains(a: Adjust): [number, number, number] {
 }
 
 /** A slider's value as shown: "+0.30 EV", "-12", "1.5°". */
-export function formatAdjust(k: AdjustKey, v: number): string {
+export function formatAdjust(k: AdjustKey, v: number, decimal = "."): string {
   const sign = v > 0 ? "+" : "";
-  if (k === "ev") return `${sign}${v.toFixed(2)} EV`;
-  if (k === "angle") return `${v.toFixed(1)}°`;
+  if (k === "ev") return `${sign}${v.toFixed(2).replace(".", decimal)} EV`;
+  if (k === "angle") return `${v.toFixed(1).replace(".", decimal)}°`;
   return `${sign}${v}`;
 }
 
 /** "Exposure +0.30 EV, Straighten 1.5°": the values that change something. */
-export function describeAdjust(a: Adjust, words: Record<AdjustKey, string>): string {
+export function describeAdjust(a: Adjust, words: Record<AdjustKey, string> & { decimal?: string }): string {
   return ADJUST_KEYS.filter((k) => a[k] !== 0)
-    .map((k) => `${words[k]} ${formatAdjust(k, a[k])}`)
+    .map((k) => `${words[k]} ${formatAdjust(k, a[k], words.decimal)}`)
     .join(", ");
 }
 

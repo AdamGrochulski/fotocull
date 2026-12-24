@@ -1,0 +1,33 @@
+.shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fc-s4);
+}
+.shortcuts__map h3 {
+  margin: 0 0 var(--fc-s1);
+  font-size: var(--fc-type);
+  font-weight: var(--fc-w-strong);
+}
+.shortcuts__map dl {
+  columns: 2;
+  column-gap: var(--fc-s6);
+  margin: 0;
+}
+.shortcuts__map dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fc-s3);
+  min-height: 28px;
+  break-inside: avoid;
+}
+.shortcuts__map dt {
+  color: var(--fc-soft);
+}
+.shortcuts__map dd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--fc-s1);
+  margin: 0;
+}

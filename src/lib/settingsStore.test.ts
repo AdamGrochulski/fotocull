@@ -30,6 +30,14 @@ describe("normalizeSettings", () => {
     expect(s.view).toEqual({ ...DEFAULT_SETTINGS.view, gridStack: false });
   });
 
+  it("gives an old file the new keys, whatever its arrowKeys say", () => {
+    const old = normalizeSettings({ version: 1, arrowKeys: "navigate" });
+    expect(old.keyStyle).toBe("upDown");
+    expect(old.arrowKeys).toBe("navigate");
+    expect(normalizeSettings({ keyStyle: "classic" }).keyStyle).toBe("classic");
+    expect(normalizeSettings({ keyStyle: 3 }).keyStyle).toBe("upDown");
+  });
+
   it("keeps the face threshold a whole number in range", () => {
     expect(normalizeSettings({ groupFaces: 5.6 }).groupFaces).toBe(6);
     expect(normalizeSettings({ groupFaces: 0 }).groupFaces).toBe(2);
