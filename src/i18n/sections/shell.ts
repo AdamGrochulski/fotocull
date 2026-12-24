@@ -26,6 +26,8 @@ export const en = {
     done: "Done",
     everywhere: "Everywhere",
   },
+  /** Groups of the menu and of the list of shortcuts. */
+  groups: { view: "View", photo: "Photo" },
   /** Keys that are read aloud or written in words. */
   keyNames: {
     Space: "Space",
@@ -65,6 +67,7 @@ export const pl: Shape<typeof en> = {
     done: "Gotowe",
     everywhere: "Wszędzie",
   },
+  groups: { view: "Widok", photo: "Zdjęcie" },
   keyNames: {
     Space: "Spacja",
     ArrowLeft: "Strzałka w lewo",

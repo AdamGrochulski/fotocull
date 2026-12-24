@@ -14,6 +14,10 @@ export interface PhotoActions {
   /** Its categories were changed by hand, so the clock's can come back. */
   canResetLabels: boolean;
   groupSuggested: boolean;
+  hasFaces: boolean;
+  hasCategories: boolean;
+  /** There is a copy for the editor to open. */
+  copied: boolean;
   keep: () => void;
   reject: () => void;
   keepOnly: () => void;
@@ -49,12 +53,13 @@ export interface PhotoActions {
   editor: () => void;
 }
 
-/** One table for the keys, the "..." menu (in this order) and the list of
- * shortcuts. */
+/** One table for the keys, the "..." menu and the list of shortcuts, both in
+ * this order. The menu leaves out what has a button here or can't be used. */
 export function photoKeys(a: PhotoActions, t: (typeof dicts)["en"]): Binding[] {
   const k = t.choose.keys;
   const te = t.event;
   const ta = t.actions;
+  const withJpg = <M>(menu: M) => (a.hasJpg ? menu : undefined);
   /** Not while frames are picked. */
   const deciding = (run: () => void) => () => (a.picking ? false : run());
   return [
@@ -73,41 +78,25 @@ export function photoKeys(a: PhotoActions, t: (typeof dicts)["en"]): Binding[] {
     },
     { keys: ["U", "Backspace", "Mod+Z"], run: a.undo, hint: { label: ta.undo } },
     { keys: ["0"], run: deciding(a.clear), hint: { label: ta.clear } },
-    { keys: ["R"], run: a.raw, hint: { label: ta.raw } },
-    { keys: ["N"], run: a.rename, hint: { label: ta.name } },
-    { keys: ["G"], run: () => (a.picking ? false : a.grid()), hint: { label: ta.grid } },
-    { keys: ["P"], run: a.peaking, hint: { label: ta.focus } },
-    { keys: ["C"], run: () => (a.picking ? a.openCompare() : a.pick()), hint: { label: ta.compare }, menu: { icon: "compare" } },
-    { keys: ["H"], run: a.histogram, hint: { label: k.histogram }, menu: { checked: a.on.histogram, disabled: !a.hasJpg } },
-    { keys: ["J"], run: a.clipping, hint: { label: k.clipping }, menu: { checked: a.on.clipping, disabled: !a.hasJpg } },
-    { keys: ["1"], run: a.actual, hint: { label: k.actual }, menu: { disabled: !a.hasJpg } },
-    { keys: ["F"], run: a.fit, hint: { label: k.fit } },
-    { keys: ["+", "="], run: a.zoomIn, repeat: true, hint: { label: k.zoom, keys: ["+", "-"] } },
+
+    { keys: ["G"], run: () => (a.picking ? false : a.grid()), hint: { label: ta.grid }, group: "view" },
+    { keys: ["P"], run: a.peaking, hint: { label: ta.focus }, group: "view" },
+    { keys: ["H"], run: a.histogram, hint: { label: k.histogram }, group: "view", menu: withJpg({ checked: a.on.histogram }) },
+    { keys: ["J"], run: a.clipping, hint: { label: k.clipping }, group: "view", menu: withJpg({ checked: a.on.clipping }) },
+    {
+      keys: ["B"],
+      run: a.faces,
+      hint: { label: te.faces.keyBoxes },
+      group: "view",
+      menu: a.hasFaces ? { checked: a.on.faces } : undefined,
+    },
+    { keys: ["L"], run: a.zoomLock, hint: { label: k.lockZoom }, group: "view", menu: { checked: a.on.zoomLock } },
+    // By mouse a double click and the wheel.
+    { keys: ["1"], run: a.actual, hint: { label: k.actual }, group: "view" },
+    { keys: ["F"], run: a.fit, hint: { label: k.fit }, group: "view" },
+    { keys: ["+", "="], run: a.zoomIn, repeat: true, hint: { label: k.zoom, keys: ["+", "-"] }, group: "view" },
     { keys: ["-", "_"], run: a.zoomOut, repeat: true },
-    { keys: ["L"], run: a.zoomLock, hint: { label: k.lockZoom }, menu: { checked: a.on.zoomLock } },
-    {
-      keys: ["D"],
-      run: () => (a.hasJpg ? a.correction() : false),
-      hint: { label: te.adjust.key },
-      menu: { checked: a.on.correction, disabled: !a.hasJpg },
-    },
-    { keys: ["\\"], run: a.before, hint: { label: te.adjust.keyBefore } },
-    { keys: ["K"], run: a.categories, hint: { label: ta.category }, menu: {} },
-    {
-      keys: SHIFT_DIGITS,
-      run: (e) => a.category(digitOf(e) ?? 0),
-      hint: { label: te.keys.categories, keys: ["Shift+1-9"] },
-    },
-    { keys: ["Shift+0"], run: a.resetLabels, hint: { label: te.keys.resetAuto }, menu: a.canResetLabels ? {} : undefined },
-    {
-      keys: ["Y"],
-      run: (e) => (a.groupSuggested ? a.group(!e.shiftKey) : false),
-      hint: { label: te.faces.keyAccept },
-    },
-    hintOnly(te.faces.keyDismiss, ["Shift+Y"]),
-    { keys: ["B"], run: a.faces, hint: { label: te.faces.keyBoxes }, menu: { checked: a.on.faces, disabled: !a.hasJpg } },
-    { keys: ["T"], run: a.clock, hint: { label: te.clock.key }, menu: {} },
-    { keys: ["O"], run: a.editor, hint: { label: t.review.editor.key }, menu: { icon: "external" } },
+    { keys: ["\\"], run: a.before, hint: { label: te.adjust.keyBefore }, group: "view" },
     {
       keys: ["Tab"],
       // Shift+Tab always goes to the controls, and Tab goes on among them.
@@ -116,9 +105,51 @@ export function photoKeys(a: PhotoActions, t: (typeof dicts)["en"]): Binding[] {
         a.setSolo(!a.solo);
       },
       hint: { label: k.solo },
-      menu: {},
+      group: "view",
+      menu: a.picking ? undefined : { checked: a.solo },
     },
-    hintOnly(k.toControls, ["Shift+Tab"]),
+    hintOnly(k.toControls, ["Shift+Tab"], "view"),
+
+    {
+      keys: ["C"],
+      run: () => (a.picking ? a.openCompare() : a.pick()),
+      hint: { label: ta.compare },
+      group: "photo",
+      menu: a.picking ? undefined : {},
+    },
+    {
+      keys: ["D"],
+      run: () => (a.hasJpg ? a.correction() : false),
+      hint: { label: te.adjust.key },
+      group: "photo",
+      menu: withJpg({ checked: a.on.correction }),
+    },
+    { keys: ["R"], run: a.raw, hint: { label: ta.raw }, group: "photo" },
+    { keys: ["N"], run: a.rename, hint: { label: ta.name }, group: "photo" },
+    // Its categories, once it has some, lead there from the bar.
+    { keys: ["K"], run: a.categories, hint: { label: ta.category }, group: "photo", menu: a.hasCategories ? undefined : {} },
+    {
+      keys: SHIFT_DIGITS,
+      run: (e) => a.category(digitOf(e) ?? 0),
+      hint: { label: te.keys.categories, keys: ["Shift+1-9"] },
+      group: "photo",
+    },
+    {
+      keys: ["Shift+0"],
+      run: a.resetLabels,
+      hint: { label: te.keys.resetAuto },
+      group: "photo",
+      menu: a.canResetLabels ? {} : undefined,
+    },
+    {
+      keys: ["Y"],
+      run: (e) => (a.groupSuggested ? a.group(!e.shiftKey) : false),
+      hint: { label: te.faces.keyAccept },
+      group: "photo",
+    },
+    hintOnly(te.faces.keyDismiss, ["Shift+Y"], "photo"),
+    { keys: ["T"], run: a.clock, hint: { label: te.clock.key }, group: "photo", menu: {} },
+    { keys: ["O"], run: a.editor, hint: { label: t.review.editor.key }, group: "photo", menu: a.copied ? {} : undefined },
     {
       keys: ["Escape"],
       run: (e) => {

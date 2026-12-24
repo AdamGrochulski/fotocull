@@ -1,0 +1,37 @@
+.logo {
+  display: inline-flex;
+}
+.logo img {
+  display: block;
+  width: auto;
+  height: 100%;
+}
+.logo--bar {
+  flex: none;
+  align-items: center;
+  height: 20px;
+  margin-right: 10px;
+  /* Its baseline on that of the step names. */
+  transform: translateY(-4px);
+}
+.logo--bar svg {
+  display: none;
+  width: 22px;
+  height: 22px;
+}
+.top[data-logo="mark"] .logo--bar {
+  transform: none;
+}
+.top[data-logo="mark"] .logo--bar img {
+  display: none;
+}
+.top[data-logo="mark"] .logo--bar svg {
+  display: block;
+}
+.logo--card {
+  height: 44px;
+  margin-bottom: 40px;
+}
+.logo--about {
+  height: 48px;
+}

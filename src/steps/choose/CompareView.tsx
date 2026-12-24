@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { CategoryPicker } from "../../components/Labels";
 import { useT } from "../../i18n";
 import { compareColumns } from "../../lib/compareLayout";
+import { resetAutoPatch } from "../../lib/labels";
 import { openInEditor } from "../../lib/editor";
 import { digitOf, hintOnly, releaseFocus, SHIFT_DIGITS, type Binding } from "../../lib/keys";
 import { DECIDE_KEYS } from "../../lib/keyStyle";
@@ -12,6 +13,7 @@ import { useAppState } from "../../state/appStore";
 import { useSettings } from "../../state/settings";
 import { usePhotoRatios } from "../../state/usePhotoRatios";
 import { Button } from "../../ui/Button";
+import { inArchive, statusOf } from "./grid/model";
 import { CompareCell, type CompareCellHandle } from "./CompareCell";
 import "./CompareView.css";
 
@@ -42,6 +44,8 @@ export function CompareView() {
   const cells = useRef<(CompareCellHandle | null)[]>([]);
   const cell = () => cells.current[active];
   const index = indices[active];
+  const photo = photos[index];
+  const status = photo?.hash ? statusOf(app.copyState[photo.hash], app.earlier[photo.hash]) : undefined;
   /** From the grid Enter leads back there too: no button of its own. */
   const goesOn = app.compareFrom === "single";
 
@@ -66,33 +70,56 @@ export function CompareView() {
     { keys: ["Escape"], run: app.cancelCompare, hint: { label: t.shell.close } },
     { keys: ["U", "Backspace", "Mod+Z"], run: () => void app.undo("photos"), hint: { label: ta.undo } },
     { keys: ["0"], run: () => app.decideMany([index], null), hint: { label: ta.clear } },
-    { keys: ["R"], run: () => cell()?.toggleRaw(), hint: { label: ta.raw }, menu: {} },
-    { keys: ["N"], run: () => cell()?.rename(), hint: { label: ta.name }, menu: {} },
-    { keys: ["P"], run: () => toggle("peaking"), hint: { label: ta.focus } },
-    { keys: ["J"], run: () => toggle("clipping"), hint: { label: k.clipping }, menu: { checked: tools[active].clipping } },
-    { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: ta.syncZoom }, menu: { checked: sync } },
-    { keys: ["F"], run: () => cell()?.viewer()?.fit(), hint: { label: k.fit } },
-    { keys: ["+", "="], run: () => cell()?.viewer()?.zoomIn(), repeat: true, hint: { label: k.zoom, keys: ["+", "-"] } },
+
+    { keys: ["P"], run: () => toggle("peaking"), hint: { label: ta.focus }, group: "view" },
+    {
+      keys: ["J"],
+      run: () => toggle("clipping"),
+      hint: { label: k.clipping },
+      group: "view",
+      menu: { checked: tools[active].clipping },
+    },
+    { keys: ["S"], run: () => updateView({ compareSync: !sync }), hint: { label: ta.syncZoom }, group: "view" },
+    { keys: ["F"], run: () => cell()?.viewer()?.fit(), hint: { label: k.fit }, group: "view" },
+    { keys: ["+", "="], run: () => cell()?.viewer()?.zoomIn(), repeat: true, hint: { label: k.zoom, keys: ["+", "-"] }, group: "view" },
     { keys: ["-", "_"], run: () => cell()?.viewer()?.zoomOut(), repeat: true },
-    { keys: [], run: () => cell()?.viewer()?.actual(), hint: { label: k.actual }, menu: {} },
-    { keys: ["K"], run: () => setPicker(true), hint: { label: ta.category }, menu: {} },
+
+    { keys: ["R"], run: () => cell()?.toggleRaw(), hint: { label: ta.raw }, group: "photo", menu: photo?.arwPath && !status ? {} : undefined },
+    { keys: ["N"], run: () => cell()?.rename(), hint: { label: ta.name }, group: "photo" },
+    // Its categories, once it has some, lead there from its row.
+    {
+      keys: ["K"],
+      run: () => setPicker(true),
+      hint: { label: ta.category },
+      group: "photo",
+      menu: app.photoLabels[index]?.length ? undefined : {},
+    },
     {
       keys: SHIFT_DIGITS,
       run: (e) => app.toggleLabelKey([index], digitOf(e) ?? 0),
       hint: { label: t.event.keys.categories, keys: ["Shift+1-9"] },
+      group: "photo",
     },
-    { keys: ["Shift+0"], run: () => app.resetLabels([index]), hint: { label: t.event.keys.resetAuto } },
+    {
+      keys: ["Shift+0"],
+      run: () => app.resetLabels([index]),
+      hint: { label: t.event.keys.resetAuto },
+      group: "photo",
+      menu: Object.keys(resetAutoPatch(app.labels[photo?.hash ?? ""], app.event.categories)).length > 0 ? {} : undefined,
+    },
     {
       keys: ["Y"],
       run: (e) => (groupSuggested[index] ? (e.shiftKey ? app.dismissGroup : app.acceptGroup)([index]) : false),
       hint: { label: t.event.faces.keyAccept },
+      group: "photo",
     },
-    hintOnly(t.event.faces.keyDismiss, ["Shift+Y"]),
+    hintOnly(t.event.faces.keyDismiss, ["Shift+Y"], "photo"),
     {
       keys: ["O"],
-      run: () => void openInEditor([photos[index]?.hash], t.review.editor),
+      run: () => void openInEditor([photo?.hash], t.review.editor),
       hint: { label: t.review.editor.key },
-      menu: { icon: "external" },
+      group: "photo",
+      menu: inArchive(status) ? {} : undefined,
     },
   ];
   useKeymap(keymap, t.shell.keymaps.compare);

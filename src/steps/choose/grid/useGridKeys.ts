@@ -3,6 +3,8 @@ import { digitOf, DIGITS, hintOnly, releaseFocus, SHIFT_DIGITS, type Binding } f
 import { useKeymap } from "../../../shell/keymap";
 import { stopCountingFaces, useFaceJob } from "../../../state/faces";
 import { ROW_KEYS, type RowMove } from "../../../ui/PhotoRows";
+import { resetAutoPatch } from "../../../lib/labels";
+import { inArchive } from "./model";
 import type { GridActions } from "./useGridActions";
 import type { GridState } from "./useGrid";
 
@@ -26,44 +28,76 @@ export function useGridKeys(grid: GridState, actions: GridActions) {
   };
   const canCopy = app.pendingCopies > 0 && app.copyStage !== "copying";
 
+  // What the bar has buttons for isn't in the menu too.
+  const many = grid.selected.length > 0;
+  const suggested = actions.suggested.length > 0 && grid.category !== "suggested" ? {} : undefined;
+  const { labels, event } = app;
+  const canReset = targets.some((i) => {
+    const own = labels[app.photos[i]?.hash ?? ""];
+    return !!own && Object.keys(resetAutoPatch(own, event.categories)).length > 0;
+  });
+
   const keymap: Binding[] = [
     { keys: ["A", "Space"], run: actions.keep, hint: { label: ta.keep, keys: ["A", "Space"] } },
     { keys: ["X", "Delete"], run: actions.reject, hint: { label: ta.reject, keys: ["X", "Delete"] } },
     { keys: ["U", "Backspace", "Mod+Z"], run: grid.undo, hint: { label: ta.undo } },
-    ...Object.entries(ROW_KEYS).map(([key, dir]): Binding => ({ keys: [key], run: move(dir), repeat: true })),
-    hintOnly(tk.move, ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]),
-    { keys: ["Enter", "G"], run: actions.open, hint: { label: tk.open, keys: ["Enter", "G"] } },
-    {
-      keys: ["Escape"],
-      run: () => (grid.selected.length > 0 ? grid.unselect() : actions.open()),
-      hint: { label: tk.unselect },
-    },
-    hintOnly(tk.selectMove, ["Shift"]),
-    hintOnly(tk.clickSelect, ["Shift", "Ctrl"]),
-    { keys: ["Mod+A"], run: () => grid.mark(items.flatMap((it) => it.frames)), hint: { label: tk.selectAll }, menu: { disabled: items.length === 0 } },
-    { keys: ["N"], run: actions.name, hint: { label: ta.name }, menu: { disabled: grid.can.open.length === 0 } },
-    { keys: ["K"], run: actions.category, hint: { label: ta.category }, menu: { disabled: targets.length === 0 } },
-    {
-      keys: [...DIGITS, ...SHIFT_DIGITS],
-      run: (e) => app.toggleLabelKey(targets, digitOf(e) ?? 0),
-      hint: { label: te.keys.categories, keys: ["1-9"] },
-    },
-    { keys: ["Shift+0"], run: () => app.resetLabels(targets), hint: { label: te.keys.resetAuto }, menu: { disabled: targets.length === 0 } },
-    { keys: ["C"], run: actions.compare, hint: { label: ta.compare }, menu: { disabled: !actions.canCompare } },
     {
       keys: ["0"],
       run: actions.clear,
       hint: { label: grid.can.restorable.length > 0 ? ta.restore : ta.clear },
-      menu: { disabled: !actions.canClear },
+      menu: actions.canClear && grid.can.restorable.length === 0 ? {} : undefined,
     },
-    { keys: ["R"], run: actions.raw, hint: { label: grid.can.noRaw.length > 0 ? ta.addRaw : ta.raw } },
+    ...Object.entries(ROW_KEYS).map(([key, dir]): Binding => ({ keys: [key], run: move(dir), repeat: true })),
+    hintOnly(tk.move, ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]),
+    hintOnly(tk.selectMove, ["Shift"]),
+    hintOnly(tk.clickSelect, ["Shift", "Ctrl"]),
+    {
+      keys: ["Mod+A"],
+      run: () => grid.mark(items.flatMap((it) => it.frames)),
+      hint: { label: tk.selectAll },
+      menu: items.length > 0 ? {} : undefined,
+    },
+    {
+      keys: ["Escape"],
+      run: () => (many ? grid.unselect() : actions.open()),
+      hint: { label: tk.unselect },
+    },
+    { keys: [], run: () => void app.copyNow(), hint: { label: tk.copyNow(app.pendingCopies) }, menu: canCopy ? {} : undefined },
+    ...(faces.kind === "running" && faces.total > 0
+      ? [{ keys: [], run: stopCountingFaces, hint: { label: tk.stopFaces(faces.done, faces.total) }, menu: {} }]
+      : []),
+
+    { keys: ["Enter", "G"], run: actions.open, hint: { label: tk.open, keys: ["Enter", "G"] }, group: "view" },
     {
       keys: ["S"],
       run: () => (grid.stack && item?.burst ? grid.toggleBurst(item.burst.first) : false),
       hint: { label: tk.burst },
-      menu: { disabled: !grid.stack || !item?.burst },
+      group: "view",
     },
-    { keys: ["O"], run: actions.edit, hint: { label: t.review.editor.key }, menu: { disabled: targets.length === 0 } },
+
+    {
+      keys: ["C"],
+      run: actions.compare,
+      hint: { label: ta.compare },
+      group: "photo",
+      menu: many && actions.canCompare ? undefined : { disabled: !actions.canCompare },
+    },
+    { keys: ["R"], run: actions.raw, hint: { label: grid.can.noRaw.length > 0 ? ta.addRaw : ta.raw }, group: "photo" },
+    { keys: ["N"], run: actions.name, hint: { label: ta.name }, group: "photo" },
+    { keys: ["K"], run: actions.category, hint: { label: ta.category }, group: "photo", menu: many || targets.length === 0 ? undefined : {} },
+    {
+      keys: [...DIGITS, ...SHIFT_DIGITS],
+      run: (e) => app.toggleLabelKey(targets, digitOf(e) ?? 0),
+      hint: { label: te.keys.categories, keys: ["1-9"] },
+      group: "photo",
+    },
+    {
+      keys: ["Shift+0"],
+      run: () => app.resetLabels(targets),
+      hint: { label: te.keys.resetAuto },
+      group: "photo",
+      menu: canReset ? {} : undefined,
+    },
     {
       keys: ["Y"],
       run: (e) => {
@@ -72,18 +106,23 @@ export function useGridKeys(grid: GridState, actions: GridActions) {
         else actions.acceptGroup();
       },
       hint: { label: te.faces.keyAccept },
-      ...(actions.suggested.length > 0 && { menu: {} }),
+      group: "photo",
+      menu: suggested,
     },
     {
       keys: [],
       run: actions.dismissGroup,
       hint: { label: te.faces.keyDismiss, keys: ["Shift+Y"] },
-      ...(actions.suggested.length > 0 && { menu: {} }),
+      group: "photo",
+      menu: suggested,
     },
-    { keys: [], run: () => void app.copyNow(), hint: { label: tk.copyNow(app.pendingCopies) }, menu: { disabled: !canCopy } },
-    ...(faces.kind === "running" && faces.total > 0
-      ? [{ keys: [], run: stopCountingFaces, hint: { label: tk.stopFaces(faces.done, faces.total) }, menu: {} }]
-      : []),
+    {
+      keys: ["O"],
+      run: actions.edit,
+      hint: { label: t.review.editor.key },
+      group: "photo",
+      menu: targets.some((i) => inArchive(grid.statuses[i])) ? {} : undefined,
+    },
   ];
   useKeymap(keymap, t.shell.keymaps.grid);
 }

@@ -103,8 +103,6 @@ export const en = {
     tryAgain: "Try again",
     install: "Update and restart",
   },
-  release: "What's new in this version",
-  author: "Adam Grochulski on GitHub",
 };
 
 function enItems(photos: number, videos: number): string {
@@ -227,6 +225,4 @@ export const pl: Shape<typeof en> = {
     tryAgain: "Spróbuj ponownie",
     install: "Zaktualizuj i uruchom ponownie",
   },
-  release: "Co nowego w tej wersji",
-  author: "Adam Grochulski na GitHubie",
 };

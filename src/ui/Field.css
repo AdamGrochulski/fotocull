@@ -49,9 +49,6 @@ select.ui-field__input {
 .ui-field__input[aria-invalid="true"] {
   border-color: var(--fc-reject);
 }
-.ui-field__suffix {
-  color: var(--fc-soft);
-}
 .ui-field__note {
   flex-basis: 100%;
   color: var(--fc-soft);

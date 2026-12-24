@@ -33,12 +33,17 @@
   padding-top: 6px;
   border-top: 1px solid var(--fc-rule);
 }
+.ui-menu__heading {
+  padding: 6px 10px 2px 8px;
+  color: var(--fc-soft);
+  font-size: var(--fc-type-key);
+}
 .ui-menu__item {
   display: flex;
   align-items: center;
   gap: var(--fc-s2);
   width: 100%;
-  min-height: 32px;
+  min-height: 30px;
   padding: 0 10px 0 8px;
   border: 0;
   border-radius: 5px;

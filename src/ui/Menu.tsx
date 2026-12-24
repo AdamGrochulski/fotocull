@@ -18,6 +18,8 @@ export interface MenuItem {
   disabled?: boolean;
   /** A line above it. */
   separated?: boolean;
+  /** Begins a group of this name; it goes on to the next heading or line. */
+  heading?: string;
 }
 
 /** Where a key moves in a menu of `n` items, or undefined if it doesn't. */
@@ -28,6 +30,16 @@ export function menuStep(key: string, at: number, n: number): number | undefined
   if (key === "Home") return 0;
   if (key === "End") return n - 1;
   return undefined;
+}
+
+/** The items group by group. */
+function inGroups(items: readonly MenuItem[]) {
+  const groups: { heading?: string; separated?: boolean; items: MenuItem[] }[] = [];
+  items.forEach((item, at) => {
+    if (at === 0 || item.heading || item.separated) groups.push({ heading: item.heading, separated: item.separated, items: [] });
+    groups[groups.length - 1].items.push(item);
+  });
+  return groups;
 }
 
 /**
@@ -156,23 +168,36 @@ function MenuList({
         if (to && to !== trigger.current && !e.currentTarget.contains(to)) onLeave();
       }}
     >
-      {items.map((item) => (
-        <div key={item.id} role="none" className={item.separated ? "ui-menu__separated" : undefined}>
-          <button
-            type="button"
-            role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
-            aria-checked={item.checked}
-            aria-disabled={item.disabled}
-            tabIndex={-1}
-            className="ui-menu__item"
-            onClick={() => choose(item)}
-          >
-            <span className="ui-menu__mark">
-              {item.checked ? <Icon name="check" /> : item.icon && <Icon name={item.icon} />}
-            </span>
-            <span className="ui-menu__label">{item.label}</span>
-            {item.keys && <Key k={item.keys} />}
-          </button>
+      {inGroups(items).map(({ heading, separated, items: own }) => (
+        <div
+          key={own[0].id}
+          role={heading ? "group" : "none"}
+          aria-label={heading}
+          className={separated ? "ui-menu__separated" : undefined}
+        >
+          {heading && (
+            <div className="ui-menu__heading" aria-hidden>
+              {heading}
+            </div>
+          )}
+          {own.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+              aria-checked={item.checked}
+              aria-disabled={item.disabled}
+              tabIndex={-1}
+              className="ui-menu__item"
+              onClick={() => choose(item)}
+            >
+              <span className="ui-menu__mark">
+                {item.checked ? <Icon name="check" /> : item.icon && <Icon name={item.icon} />}
+              </span>
+              <span className="ui-menu__label">{item.label}</span>
+              {item.keys && <Key k={item.keys} />}
+            </button>
+          ))}
         </div>
       ))}
     </div>

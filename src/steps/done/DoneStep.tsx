@@ -35,10 +35,10 @@ export function DoneStep() {
       run: () => (raw.able > 0 && !copying ? rawForAll(!rawAll) : false),
       hint: raw.able > 0 ? { label: tc.rawAll } : undefined,
     },
-    { keys: ["U", "Backspace", "Mod+Z"], run: undoLast, hint: { label: t.actions.undo }, menu: {} },
+    { keys: ["U", "Backspace", "Mod+Z"], run: undoLast, hint: { label: t.actions.undo } },
     { keys: ["["], run: () => showChoose(), hint: { label: t.done.empty.back } },
     { keys: ["G"], run: lookOver, hint: { label: t.actions.grid }, menu: {} },
-    { keys: [], run: () => void startScan(), hint: { label: tc.scanAgain }, menu: { disabled: copying || !canProceed } },
+    { keys: [], run: () => void startScan(), hint: { label: tc.scanAgain }, menu: copying || !canProceed ? undefined : {} },
   ];
   useKeymap(keymap, t.shell.keymaps.done);
 

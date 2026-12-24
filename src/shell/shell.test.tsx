@@ -158,48 +158,88 @@ describe("the copy and the steps", () => {
   });
 });
 
+it("the steps say as much on the card's result as when choosing", async () => {
+  const { user } = await openApp();
+  await scanFolder(user);
+  const before = step("Choose").textContent;
+  expect(before).toMatch(/^Choose\d+ left$/);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(current()).toBe(before));
+});
+
 describe("the menu and the list of shortcuts", () => {
   const press = { keep: vi.fn() };
   const maps: { title: string; bindings: Binding[] }[] = [
     { title: "Empty", bindings: [{ keys: ["Z"], run: () => {} }] },
     { title: "One", bindings: [
       { keys: ["A", "Space"], run: press.keep, hint: { label: "Keep" }, menu: {} },
-      { keys: ["H"], run: () => {}, hint: { label: "Histogram" }, menu: { checked: true } },
+      { keys: ["K"], run: () => {}, hint: { label: "Category" }, group: "photo", menu: {} },
+      { keys: ["H"], run: () => {}, hint: { label: "Histogram" }, group: "view", menu: { checked: true } },
+      { keys: ["J"], run: () => {}, hint: { label: "Clipping" }, group: "view", menu: { checked: false } },
       { keys: ["N"], run: () => {}, hint: { label: "Rename" } },
     ] },
     { title: "Two", bindings: [{ keys: [], run: () => {}, hint: { label: "Report" }, menu: { disabled: true } }] },
   ];
+  const menu = () => screen.getByRole("menu");
+  const labels = (role: string, within_: HTMLElement = menu()) =>
+    within(within_).queryAllByRole(role).map((m) => m.querySelector(".ui-menu__label")!.textContent);
 
-  it("menu entries come from the bindings", () => {
-    const items = menuItems(maps);
-    expect(items.map((i) => [i.label, i.keys, i.checked, i.disabled, i.separated])).toEqual([
-      ["Keep", "A", undefined, undefined, false],
-      ["Histogram", "H", true, undefined, false],
-      ["Report", undefined, undefined, true, true],
+  it("menu entries come from the bindings, in groups", () => {
+    const items = menuItems(maps, { view: "View", photo: "Photo" });
+    expect(items.map((i) => [i.label, i.keys, i.checked, i.disabled, i.heading, i.separated])).toEqual([
+      ["Histogram", "H", true, undefined, "View", false],
+      ["Clipping", "J", false, undefined, undefined, undefined],
+      ["Category", "K", undefined, undefined, "Photo", true],
+      ["Keep", "A", undefined, undefined, undefined, true],
+      ["Report", undefined, undefined, true, undefined, true],
     ]);
-    items[0].onSelect();
+    items[3].onSelect();
     expect(press.keep.mock.calls[0][0].key).toBe("A");
   });
 
-  it("the menu runs what the view behind binds", async () => {
+  it("the menu runs what the view behind binds, and marks what is on", async () => {
     const { user } = await openReview();
+    const lock = () => screen.getByRole("menuitemcheckbox", { name: /^Lock zoom/ });
     await user.click(button("More"));
-    await user.click(screen.getByRole("menuitemcheckbox", { name: /^Lock zoom/ }));
+    expect(lock().getAttribute("aria-checked")).toBe("false");
+    await user.click(lock());
     await user.click(button("More"));
-    expect(screen.getByRole("menuitemcheckbox", { name: /^Lock zoom/ }).getAttribute("aria-checked")).toBe("true");
+    expect(lock().getAttribute("aria-checked")).toBe("true");
+    expect(lock().querySelector("svg")).toBeTruthy();
     await user.keyboard("{Escape}a");
     expect(shownPhoto()).toBe("DSC00002");
   });
 
-  it("? lists the keys of the view on the screen", async () => {
+  it("the menu has the same groups in every view, without what has a button there", async () => {
+    const { user } = await openReview();
+    const group = (name: string) => screen.queryByRole("group", { name, hidden: false });
+    await user.click(button("More"));
+    expect(labels("menuitemcheckbox", group("View")!)).toEqual(["Histogram", "Clipping", "Lock zoom", "Photo only"]);
+    expect(labels("menuitem", group("Photo")!)).toEqual(["Compare", "Set category", "Camera clock"]);
+    expect(labels("menuitem").slice(-4)).toEqual(["Event", "Shoot report", "Settings", "All shortcuts"]);
+    await user.keyboard("{Escape}g");
+    await user.click(button("More"));
+    // Disabled, as selecting more would enable it.
+    const compare = screen.getByRole("menuitem", { name: /^Compare/ });
+    expect(compare.getAttribute("aria-disabled")).toBe("true");
+    await user.keyboard("{Escape}{Control>}a{/Control}");
+    await user.click(button("More"));
+    expect(labels("menuitem")).toEqual(["Select all", "Event", "Shoot report", "Settings", "All shortcuts"]);
+    await user.keyboard("{Escape}c");
+    await user.click(button("More"));
+    expect(labels("menuitemcheckbox", group("View")!)).toEqual(["Clipping"]);
+    expect(labels("menuitem", group("Photo")!)).toEqual(["RAW", "Set category"]);
+  });
+
+  it("? lists the keys of the view on the screen, in the groups of the menu", async () => {
     const { user } = await openReview();
     await user.keyboard("?");
     const headings = () => within(screen.getByRole("dialog")).getAllByRole("heading").map((h) => h.textContent);
-    expect(headings()).toEqual(["All shortcuts", "Choosing", "Everywhere"]);
+    expect(headings()).toEqual(["All shortcuts", "Choosing", "View", "Photo", "Everywhere"]);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.keyboard("g?");
-    expect(headings()).toEqual(["All shortcuts", "Grid", "Everywhere"]);
+    expect(headings()).toEqual(["All shortcuts", "Grid", "View", "Photo", "Everywhere"]);
   });
 
   it("the menu works before a card is chosen", async () => {
@@ -208,6 +248,39 @@ describe("the menu and the list of shortcuts", () => {
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["SettingsCtrl+,", "All shortcuts?"]);
     await user.keyboard("{Enter}");
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+  });
+});
+
+describe("the logo", () => {
+  /** The bar needs this much room with the words of the tools, and so on. */
+  function measured(room: number) {
+    const need = (bar: HTMLElement) =>
+      (bar.dataset.logo === "mark" ? 22 : 90) + { 0: 900, 1: 700, 2: 600, 3: 500 }[bar.dataset.tight ?? "0"]!;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const bar = this.closest<HTMLElement>(".top");
+      return new DOMRect(0, 0, bar && this !== bar ? need(bar) : room, 44);
+    });
+  }
+  const bar = () => document.querySelector<HTMLElement>(".top")!.dataset;
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("has one name in the bar, and opens the screen without a card", async () => {
+    const { user } = await openApp();
+    expect(screen.getAllByRole("img", { name: "fotocull" }).map((l) => l.className)).toEqual(["logo logo--bar", "logo logo--card"]);
+    await scanFolder(user);
+    expect(screen.getAllByRole("img", { name: "fotocull" })).toHaveLength(1);
+  });
+
+  it("stays whole while the words of the tools can give way", async () => {
+    measured(700);
+    await openApp();
+    expect({ ...bar() }).toEqual({ tight: "2", logo: "full" });
+  });
+
+  it("is the aperture alone when nothing else is left to give", async () => {
+    measured(560);
+    await openApp();
+    expect({ ...bar() }).toEqual({ tight: "3", logo: "mark" });
   });
 });
 
@@ -231,26 +304,12 @@ describe("key styles", () => {
   it("the setting brings the old way back", async () => {
     const { user } = await openReview();
     await user.keyboard("{Control>},{/Control}");
-    await user.click(button("Left and right decide"));
+    await user.click(button("Left and right"));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.keyboard("{ArrowRight}{ArrowLeft}");
     expect(step("Done").textContent).toBe("Done1");
     expect(step("Choose").textContent).toBe("Choose1 left");
-  });
-});
-
-describe("the settings", () => {
-  it("a number can be typed digit by digit and stays in range", async () => {
-    const { user } = await openApp({ settings: { detectFaces: true } });
-    await user.keyboard("{Control>},{/Control}");
-    const field = screen.getByLabelText<HTMLInputElement>("Suggest Group from");
-    await user.clear(field);
-    await user.type(field, "12");
-    expect(field.value).toBe("12");
-    await user.type(field, "0");
-    await user.tab();
-    expect(field.value).toBe("12");
   });
 });
 

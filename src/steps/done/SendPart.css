@@ -166,7 +166,6 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: var(--fc-mark);
 }
 
 .send-outcome {

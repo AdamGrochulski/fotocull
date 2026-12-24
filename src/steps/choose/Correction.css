@@ -42,6 +42,7 @@
   font-size: var(--fc-type-small);
 }
 .correction .ui-button--link {
+  margin: 0 -2px;
   white-space: normal;
   text-align: left;
 }
@@ -65,5 +66,10 @@
   accent-color: var(--fc-mark);
 }
 .correction footer {
-  margin: 0 -4px;
+  gap: var(--fc-s2);
+  padding: var(--fc-s1) 0;
+}
+.correction footer .ui-button {
+  flex: 1;
+  padding: 0 var(--fc-s1);
 }

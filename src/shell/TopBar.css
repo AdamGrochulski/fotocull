@@ -10,12 +10,6 @@
 .top > * {
   flex-shrink: 0;
 }
-.top__mark {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  margin-right: 10px;
-}
 .top__steps {
   display: flex;
   height: 100%;
@@ -61,6 +55,16 @@
 .top__note {
   margin-left: 7px;
 }
+.top__steady {
+  display: inline-grid;
+}
+.top__steady::after {
+  content: attr(data-text);
+  height: 0;
+  overflow: hidden;
+  font-weight: var(--fc-w-strong);
+  visibility: hidden;
+}
 .top__space {
   flex: 1;
 }
@@ -102,6 +106,17 @@
 .top[data-tight="2"] .top__tools .ui-button__key,
 .top[data-tight="3"] .top__tools .ui-button__key {
   display: none;
+}
+/* And what is left comes closer, before the logotype gives way. */
+.top[data-tight="3"] .top__copy {
+  min-width: 0;
+  padding: 4px 6px;
+}
+.top[data-tight="3"] .ui-segmented {
+  margin-left: var(--fc-s1);
+}
+.top[data-tight="3"] .ui-segmented__option {
+  padding: 0 7px;
 }
 .top__exit {
   display: flex;

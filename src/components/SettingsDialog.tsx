@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useAppState } from "../state/appStore";
 import { useSettings } from "../state/settings";
@@ -16,17 +16,23 @@ import {
   type Language,
 } from "../lib/settingsStore";
 import { useT } from "../i18n";
+import { Logo } from "../shell/Logo";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
-import { Field } from "../ui/Field";
 import { Key } from "../ui/Key";
 import { Segmented } from "../ui/Segmented";
+import { SideTabs } from "../ui/SideTabs";
 import { Switch } from "../ui/Switch";
 import { version } from "../../package.json";
 import { Icon } from "./Icon";
 import "./SettingsDialog.css";
 
 const GITHUB = "https://github.com/AdamGrochulski";
+
+const SECTIONS = { general: General, choosing: Choosing, editor: EditorAndStorage, about: About };
+type Section = keyof typeof SECTIONS;
+/** The one open last, until the app is closed. */
+let last: Section = "general";
 
 /** The settings, saved as they change. */
 export function SettingsDialog() {
@@ -35,97 +41,144 @@ export function SettingsDialog() {
 }
 
 function Settings({ onClose }: { onClose: () => void }) {
-  const { settings, update } = useSettings();
   const t = useT();
-  const ts = t.screens.settings;
+  const names = t.screens.settings.sections;
+  const [section, setSection] = useState(last);
+  const Body = SECTIONS[section];
+  return (
+    <Dialog title={t.common.settings} size="l" onClose={onClose}>
+      <div className="settings">
+        <SideTabs
+          label={t.common.settings}
+          tabs={(Object.keys(SECTIONS) as Section[]).map((value) => ({ value, label: names[value] }))}
+          value={section}
+          onChange={(s) => setSection((last = s))}
+        >
+          <Body />
+        </SideTabs>
+      </div>
+    </Dialog>
+  );
+}
+
+function General() {
+  const { settings, update } = useSettings();
+  const ts = useT().screens.settings;
   const languages: { value: Language; label: string }[] = [
     { value: "auto", label: ts.languageAuto },
     { value: "en", label: ts.languageEn },
     { value: "pl", label: ts.languagePl },
   ];
-  const keyStyles: { value: KeyStyle; label: string }[] = [
-    { value: "upDown", label: ts.keysUpDown },
-    { value: "classic", label: ts.keysClassic },
-  ];
-  const keys = DECIDE_KEYS[settings.keyStyle];
-
   return (
-    <Dialog title={t.common.settings} onClose={onClose}>
-      <Group title={ts.language}>
+    <>
+      <Row label={ts.language}>
         <Segmented
           label={ts.language}
           options={languages}
           value={settings.language}
           onChange={(language) => update({ language })}
         />
-      </Group>
+      </Row>
+      <div className="settings-keys" role="group" aria-label={ts.keys}>
+        <p>{ts.keys}</p>
+        <KeyChoice value="upDown" name={ts.keysUpDown} />
+        <KeyChoice value="classic" name={ts.keysClassic} />
+      </div>
+    </>
+  );
+}
 
-      <Group title={ts.keys}>
-        <Segmented
-          label={ts.keys}
-          options={keyStyles}
-          value={settings.keyStyle}
-          onChange={(keyStyle) => update({ keyStyle })}
-        />
-        <p className="settings-keys">
-          <Key k={keys.keep[0]} /> {ts.keep}
-          <Key k={keys.reject[0]} /> {ts.reject}
-          <Key k={keys.next[0]} />
-          <Key k={keys.previous[0]} /> {ts.move}
-        </p>
-      </Group>
+/** One of the two key styles, drawn with its keys. */
+function KeyChoice({ value, name }: { value: KeyStyle; name: string }) {
+  const { settings, update } = useSettings();
+  const ts = useT().screens.settings;
+  const keys = DECIDE_KEYS[value];
+  return (
+    <button type="button" aria-label={name} aria-pressed={settings.keyStyle === value} onClick={() => update({ keyStyle: value })}>
+      <b>{name}</b>
+      <span>
+        <Key k={keys.keep[0]} /> {ts.keep}
+      </span>
+      <span>
+        <Key k={keys.reject[0]} /> {ts.reject}
+      </span>
+      <span>
+        <Key k={keys.previous[0]} />
+        <Key k={keys.next[0]} /> {ts.move}
+      </span>
+    </button>
+  );
+}
 
-      <Group title={ts.copying}>
-        <Switch checked={settings.defaultArw} onChange={(defaultArw) => update({ defaultArw })}>
-          {ts.defaultArw}
-        </Switch>
-      </Group>
+function Choosing() {
+  const { settings, update } = useSettings();
+  const ts = useT().screens.settings;
+  return (
+    <>
+      <Switch row checked={settings.defaultArw} title={ts.defaultArwTitle} onChange={(defaultArw) => update({ defaultArw })}>
+        {ts.defaultArw}
+      </Switch>
+      <NumberRow
+        label={ts.burstGap}
+        title={ts.burstGapTitle}
+        unit={ts.seconds}
+        min={BURST_GAP_MIN}
+        max={BURST_GAP_MAX}
+        step={0.5}
+        value={settings.burstGapSec}
+        onValue={(burstGapSec) => update({ burstGapSec })}
+      />
+      <Switch
+        row
+        checked={settings.carryInBurst}
+        title={ts.carryInBurstTitle}
+        onChange={(carryInBurst) => update({ carryInBurst })}
+      >
+        {ts.carryInBurst}
+      </Switch>
+      <Switch row checked={settings.detectFaces} title={ts.detectFacesTitle} onChange={(detectFaces) => update({ detectFaces })}>
+        {ts.detectFaces}
+      </Switch>
+      <NumberRow
+        under
+        label={ts.groupFrom}
+        title={ts.groupFromTitle}
+        unit={ts.people}
+        min={GROUP_FACES_MIN}
+        max={GROUP_FACES_MAX}
+        step={1}
+        disabled={!settings.detectFaces}
+        value={settings.groupFaces}
+        onValue={(v) => update({ groupFaces: Math.round(v) })}
+      />
+    </>
+  );
+}
 
-      <Group title={ts.bursts}>
-        <NumberField
-          label={ts.burstBefore}
-          suffix={ts.burstAfter}
-          min={BURST_GAP_MIN}
-          max={BURST_GAP_MAX}
-          step={0.5}
-          value={settings.burstGapSec}
-          onValue={(burstGapSec) => update({ burstGapSec })}
-        />
-        <Switch checked={settings.carryInBurst} onChange={(carryInBurst) => update({ carryInBurst })}>
-          {ts.carryInBurst}
-        </Switch>
-      </Group>
+function EditorAndStorage() {
+  return (
+    <>
+      <EditorRow />
+      <CacheRow />
+    </>
+  );
+}
 
-      <Group title={ts.faces} hint={ts.facesHint}>
-        <Switch checked={settings.detectFaces} onChange={(detectFaces) => update({ detectFaces })}>
-          {ts.detectFaces}
-        </Switch>
-        <NumberField
-          label={ts.groupFrom}
-          suffix={ts.groupAfter}
-          min={GROUP_FACES_MIN}
-          max={GROUP_FACES_MAX}
-          step={1}
-          disabled={!settings.detectFaces}
-          value={settings.groupFaces}
-          onValue={(v) => update({ groupFaces: Math.round(v) })}
-        />
-      </Group>
-
-      <EditorGroup />
-      <CacheGroup />
-
-      <Group title={ts.about}>
-        <p className="settings-about">
-          <a href={`${GITHUB}/fotocull/releases/tag/v${version}`} title={t.card.release} onClick={openLink}>
-            fotocull {version}
-          </a>
-          <a href={GITHUB} title={t.card.author} onClick={openLink}>
-            GitHub <Icon name="external" />
-          </a>
-        </p>
-      </Group>
-    </Dialog>
+function About() {
+  const ts = useT().screens.settings;
+  return (
+    <div className="settings-about">
+      <Logo size="about" />
+      <p>{ts.version(version)}</p>
+      <p>
+        <a href={`${GITHUB}/fotocull/releases/tag/v${version}`} onClick={openLink}>
+          {ts.release} <Icon name="external" />
+        </a>
+        <a href={GITHUB} onClick={openLink}>
+          {ts.author} <Icon name="external" />
+        </a>
+      </p>
+    </div>
   );
 }
 
@@ -135,19 +188,45 @@ function openLink(e: React.MouseEvent<HTMLAnchorElement>) {
   openUrl(e.currentTarget.href).catch((err) => console.warn("Link not opened:", err));
 }
 
-function Group({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+/** A setting: its name left, its control at the right edge. */
+function Row({
+  label,
+  id,
+  note,
+  title,
+  under,
+  disabled,
+  children,
+}: {
+  label: string;
+  /** Of the control the name is for. */
+  id?: string;
+  /** What is set now, or what is wrong. */
+  note?: string;
+  title?: string;
+  /** Belongs to the switch above. */
+  under?: boolean;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <section className="settings-group">
-      <h3>{title}</h3>
+    <div className={`settings-row ${under ? "is-under" : ""} ${disabled ? "is-off" : ""}`} title={title}>
+      <div className="settings-row__text">
+        {id ? <label htmlFor={id}>{label}</label> : <span>{label}</span>}
+        {note && <small>{note}</small>}
+      </div>
       {children}
-      {hint && <p className="settings-hint">{hint}</p>}
-    </section>
+    </div>
   );
 }
 
 /** A number in range. What is typed stays until the field is left, so "12" can
  * begin with a 1 that is out of range. */
-function NumberField({
+function NumberRow({
+  label,
+  title,
+  unit,
+  under,
   value,
   min,
   max,
@@ -155,7 +234,9 @@ function NumberField({
   ...rest
 }: {
   label: string;
-  suffix: string;
+  title: string;
+  unit: string;
+  under?: boolean;
   value: number;
   min: number;
   max: number;
@@ -164,26 +245,33 @@ function NumberField({
   onValue: (v: number) => void;
 }) {
   const [typed, setTyped] = useState<string>();
+  const id = useId();
   return (
-    <Field
-      row
-      type="number"
-      min={min}
-      max={max}
-      value={typed ?? value}
-      onChange={(e) => {
-        setTyped(e.currentTarget.value);
-        const v = e.currentTarget.valueAsNumber;
-        if (v >= min && v <= max) onValue(v);
-      }}
-      onBlur={() => setTyped(undefined)}
-      {...rest}
-    />
+    <Row label={label} id={id} title={title} under={under} disabled={rest.disabled}>
+      <span className="settings-number">
+        <input
+          id={id}
+          type="number"
+          min={min}
+          max={max}
+          value={typed ?? value}
+          onChange={(e) => {
+            setTyped(e.currentTarget.value);
+            const v = e.currentTarget.valueAsNumber;
+            if (v >= min && v <= max) onValue(v);
+          }}
+          onBlur={() => setTyped(undefined)}
+          aria-describedby={`${id}-unit`}
+          {...rest}
+        />
+        <span id={`${id}-unit`}>{unit}</span>
+      </span>
+    </Row>
   );
 }
 
 /** Which program opens copied photos. */
-function EditorGroup() {
+function EditorRow() {
   const ts = useT().screens.settings;
   // null: the system's default; undefined: not read yet.
   const [editor, setEditor] = useState<string | null>();
@@ -192,27 +280,23 @@ function EditorGroup() {
   useEffect(() => {
     editorProgram().then(setEditor, failed);
   }, []);
+  const name = editor ? (editor.split(/[\\/]/).pop() ?? editor) : ts.editorDefault;
   return (
-    <Group title={ts.editor} hint={error ?? ts.editorHint}>
-      <div className="settings-row">
-        <span className="settings-row__text" title={editor ?? undefined}>
-          {editor ? ts.editorProgram(editor.split(/[\\/]/).pop() ?? editor) : ts.editorDefault}
-        </span>
-        {editor && (
-          <Button size="s" onClick={() => void resetEditor().then(() => setEditor(null), failed)}>
-            {ts.editorReset}
-          </Button>
-        )}
-        <Button size="s" outline onClick={() => void pickEditor().then((p) => p && setEditor(p), failed)}>
-          {ts.editorPick}
+    <Row label={ts.editor} note={error ?? name} title={ts.editorTitle}>
+      {editor && (
+        <Button size="s" onClick={() => void resetEditor().then(() => setEditor(null), failed)}>
+          {ts.editorReset}
         </Button>
-      </div>
-    </Group>
+      )}
+      <Button size="s" outline onClick={() => void pickEditor().then((p) => p && setEditor(p), failed)}>
+        {ts.editorPick}
+      </Button>
+    </Row>
   );
 }
 
 /** The previews on disk. */
-function CacheGroup() {
+function CacheRow() {
   const { phase } = useAppState();
   const ts = useT().screens.settings;
   const [size, setSize] = useState<number | null>(null);
@@ -236,14 +320,12 @@ function CacheGroup() {
     }
   }
 
+  const shown = size === null ? "..." : formatBytes(size);
   return (
-    <Group title={ts.cache} hint={canClear ? ts.clearHint : ts.clearUnavailable}>
-      <div className="settings-row">
-        <span className="settings-row__text">{ts.onDisk(size === null ? "..." : formatBytes(size))}</span>
-        <Button size="s" outline onClick={() => void clear()} disabled={!canClear || clearing || size === 0}>
-          {clearing ? ts.clearing : ts.clear}
-        </Button>
-      </div>
-    </Group>
+    <Row label={ts.cache} note={canClear ? shown : ts.clearUnavailable(shown)} title={ts.clearTitle}>
+      <Button size="s" outline onClick={() => void clear()} disabled={!canClear || clearing || size === 0}>
+        {clearing ? ts.clearing : ts.clear}
+      </Button>
+    </Row>
   );
 }

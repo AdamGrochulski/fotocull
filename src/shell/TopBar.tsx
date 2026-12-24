@@ -6,11 +6,11 @@ import { Menu } from "../ui/Menu";
 import { Progress } from "../ui/Progress";
 import { Segmented } from "../ui/Segmented";
 import { activeKeymaps, menuItems, useActiveKeymaps } from "./keymap";
-import { Mark } from "./Mark";
+import { Logo } from "./Logo";
 import { canOpen, STEPS, stepOf, type Step } from "./steps";
 import "./TopBar.css";
 
-/** The aperture, the steps, the tools of the step and the "..." menu. */
+/** The logo, the steps, the tools of the step and the "..." menu. */
 export function TopBar({ toolsRef }: { toolsRef: (el: HTMLElement | null) => void }) {
   const t = useT();
   const { phase, photos, videos, copyStage } = useAppState();
@@ -21,7 +21,7 @@ export function TopBar({ toolsRef }: { toolsRef: (el: HTMLElement | null) => voi
   const exporting = useExportJob().kind === "running" && step !== "done";
   return (
     <header className="top" ref={bar}>
-      <Mark />
+      <Logo size="bar" />
       <nav className="top__steps" aria-label={t.shell.steps}>
         {STEPS.map((s) => (
           <StepButton key={s} step={s} current={s === step} disabled={!canOpen(s, phase, photos.length + videos.length)} />
@@ -41,19 +41,32 @@ export function TopBar({ toolsRef }: { toolsRef: (el: HTMLElement | null) => voi
  * the last one's, none. `data-tight` says it to the css. */
 const TIGHT = ["0", "1", "2", "3"];
 
-/** Take the words from the tools when the bar is too narrow for them, however
- * long they are in this language and whatever else is there. */
+/**
+ * Take the words from the tools when the bar is too narrow for them, however
+ * long they are in this language and whatever else is there. If icons are too
+ * wide too, the logotype becomes its aperture and stays so at this width:
+ * otherwise the steps would jump from one view to the next.
+ */
 function useFit() {
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const bar = ref.current;
     if (!bar) return;
-    const fit = () => {
+    const fits = () => {
       const end = bar.getBoundingClientRect().right - 4;
-      for (const tight of TIGHT) {
+      return TIGHT.some((tight) => {
         bar.dataset.tight = tight;
-        if (bar.lastElementChild!.getBoundingClientRect().right <= end) break;
-      }
+        return bar.lastElementChild!.getBoundingClientRect().right <= end;
+      });
+    };
+    let width = -1;
+    const fit = () => {
+      const now = bar.getBoundingClientRect().width;
+      if (now !== width) bar.dataset.logo = "full";
+      width = now;
+      if (fits() || bar.dataset.logo === "mark") return;
+      bar.dataset.logo = "mark";
+      fits();
     };
     const ro = new ResizeObserver(fit);
     // The parts change on their own: a longer count, other tools, a copy.
@@ -75,9 +88,11 @@ function useFit() {
 
 /** Photos and clips without a decision, each on its own. */
 function useLeft(): Record<MediaTab, number> {
-  const { tally, photos, videos, videoDecisions } = useAppState();
+  const { tally, photos, earlier, videos, videoDecisions } = useAppState();
+  // Before choosing starts: all that are new.
+  if (!tally) return { photos: photos.filter((p) => !p.hash || !earlier[p.hash]).length, videos: videos.length };
   const clips = videos.filter((_, i) => !videoDecisions[i]).length;
-  return { photos: tally ? tally.left - clips : photos.length, videos: clips };
+  return { photos: tally.left - clips, videos: clips };
 }
 
 function StepButton({ step, current, disabled }: { step: Step; current: boolean; disabled: boolean }) {
@@ -86,13 +101,13 @@ function StepButton({ step, current, disabled }: { step: Step; current: boolean;
   const byTab = useLeft();
   const open = { card: backToResult, choose: () => showChoose(), done: showDone }[step];
   // Those of the open tab, as in the bar below; elsewhere all of them.
-  const left = current ? byTab[mediaTab] : (tally?.left ?? 0);
-  const note =
-    disabled || !tally
-      ? null
-      : step === "choose"
-        ? left > 0 && t.choose.left(left)
-        : step === "done" && tally.kept > 0 && tally.kept;
+  const left = current ? byTab[mediaTab] : byTab.photos + byTab.videos;
+  const kept = tally?.kept ?? 0;
+  const note = {
+    card: null,
+    choose: !disabled && left > 0 && t.choose.left(left),
+    done: !disabled && kept > 0 && kept,
+  }[step];
   return (
     <button
       type="button"
@@ -101,9 +116,23 @@ function StepButton({ step, current, disabled }: { step: Step; current: boolean;
       disabled={disabled}
       onClick={() => !current && open()}
     >
-      {t[step].step}
-      {note && <span className="top__note">{note}</span>}
+      <Steady>{t[step].step}</Steady>
+      {note && (
+        <span className="top__note">
+          <Steady>{note}</Steady>
+        </span>
+      )}
     </button>
+  );
+}
+
+/** As wide as when it is bold: the steps stay in place as the current one
+ * changes. */
+function Steady({ children }: { children: string | number }) {
+  return (
+    <span className="top__steady" data-text={children}>
+      {children}
+    </span>
   );
 }
 
@@ -168,5 +197,5 @@ function ExportNote() {
 function MoreMenu() {
   const t = useT();
   useActiveKeymaps();
-  return <Menu label={t.shell.menu} items={() => menuItems(activeKeymaps())} />;
+  return <Menu label={t.shell.menu} items={() => menuItems(activeKeymaps(), t.shell.groups)} />;
 }

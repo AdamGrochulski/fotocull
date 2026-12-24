@@ -150,6 +150,8 @@ export const SHIFT_DIGITS = Array.from({ length: 9 }, (_, i) => `Shift+${i + 1}`
 /** 1 .. 9. */
 export const DIGITS = Array.from({ length: 9 }, (_, i) => `${i + 1}`);
 
+export type BindingGroup = "view" | "photo";
+
 /** One shortcut of a view. The same table handles the keys, draws the list of
  * shortcuts and fills the "..." menu, so a key is written once. */
 export interface Binding {
@@ -164,6 +166,9 @@ export interface Binding {
   /** In the list of shortcuts, and its name in the menu. `keys` replaces what
    * is shown when listing every one is too much ("Shift+1-9"). */
   hint?: { label: string; keys?: string[] };
+  /** Which part of the menu and of the list of shortcuts it is in; without
+   * one it is a decision or a move, listed first. */
+  group?: BindingGroup;
   /** Also in the "..." menu (needs a hint). `checked` makes it a toggle. */
   menu?: { checked?: boolean; disabled?: boolean; icon?: IconName };
 }
@@ -217,6 +222,6 @@ export function keyLabel(k: string): string {
 
 /** An entry of the list with no key of its own (a bound key with Shift, or a
  * mouse hint). */
-export function hintOnly(label: string, keys: string[]): Binding {
-  return { keys: [], run: () => {}, hint: { label, keys } };
+export function hintOnly(label: string, keys: string[], group?: BindingGroup): Binding {
+  return { keys: [], run: () => {}, hint: { label, keys }, group };
 }

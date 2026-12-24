@@ -44,7 +44,7 @@ export function Shell() {
             keys: [],
             run: () => openShellDialog("shootReport"),
             hint: { label: t.shell.shootReport },
-            menu: { disabled: shootPhotos.length === 0 },
+            menu: shootPhotos.length > 0 ? {} : undefined,
           },
         ]
       : []),

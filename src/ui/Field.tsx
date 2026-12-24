@@ -7,8 +7,6 @@ interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "classN
   hideLabel?: boolean;
   /** Label and field on one line. */
   row?: boolean;
-  /** After the field: a unit ("s"). */
-  suffix?: ReactNode;
   /** One short line under it. */
   hint?: ReactNode;
   /** What is wrong with the value; takes the hint's place. */
@@ -20,7 +18,7 @@ interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "classN
 }
 
 /** A labelled field: `<Field label="Name" value={v} onChange={...} />`. */
-export function Field({ label, hideLabel, row, suffix, hint, error, children, ...input }: FieldProps) {
+export function Field({ label, hideLabel, row, hint, error, children, ...input }: FieldProps) {
   const id = useId();
   const note = error ?? hint;
   const props = {
@@ -38,7 +36,6 @@ export function Field({ label, hideLabel, row, suffix, hint, error, children, ..
       ) : (
         <input autoComplete="off" spellCheck={false} {...input} {...props} aria-invalid={error ? true : undefined} />
       )}
-      {suffix && <span className="ui-field__suffix">{suffix}</span>}
       {note && (
         <span id={`${id}-note`} className={`ui-field__note ${error ? "is-error" : ""}`}>
           {note}

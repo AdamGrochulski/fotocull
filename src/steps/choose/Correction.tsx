@@ -107,11 +107,11 @@ export function Correction({
         return (
           <label key={k} title={t.zeroTitle} onDoubleClick={() => set(k, 0)}>
             <span>{t[k]}</span>
-            <b>{formatAdjust(k, current[k])}</b>
+            <b>{formatAdjust(k, current[k], t.decimal)}</b>
             <input
               type="range"
               aria-label={t[k]}
-              aria-valuetext={formatAdjust(k, current[k])}
+              aria-valuetext={formatAdjust(k, current[k], t.decimal)}
               min={min}
               max={max}
               step={step}
@@ -123,10 +123,10 @@ export function Correction({
         );
       })}
       <footer>
-        <Button size="s" pressed={before} onClick={onBefore} title={t.beforeTitle}>
+        <Button size="s" outline pressed={before} onClick={onBefore} title={t.beforeTitle}>
           {t.before}
         </Button>
-        <Button size="s" onClick={() => put(keepsOff ? NO_ADJUST : undefined)} title={t.resetTitle}>
+        <Button size="s" outline onClick={() => put(keepsOff ? NO_ADJUST : undefined)} title={t.resetTitle}>
           {t.reset}
         </Button>
       </footer>
