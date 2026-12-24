@@ -1,4 +1,5 @@
 mod adjust;
+mod cards;
 mod color;
 mod copy;
 mod editor;
@@ -105,6 +106,7 @@ pub fn run() {
             editor::editor_reset,
             editor::open_in_editor,
             faces::detect_faces,
+            cards::find_cards,
             scan::scan_source,
             manifest::renamed_targets,
             index::index_media,
