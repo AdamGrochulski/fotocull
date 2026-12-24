@@ -80,6 +80,8 @@ const SECTION_GAP = 14;
 /** Above and below the visible part, so scrolling shows no gaps. */
 const OVERSCAN_PX = 280;
 const PAD = 10;
+/** Room above the first row when there is more further up. */
+const EDGE = 3;
 
 /** Rows [first, last] to draw. */
 interface Range {
@@ -205,7 +207,11 @@ export function PhotoRows<T>({
     const bottom = row.top + row.height + PAD;
     const h = el.clientHeight;
     let y = el.scrollTop;
-    if (where === "center") y = startOf(layout, at, h - 2 * PAD);
+    if (where === "center") {
+      const start = startOf(layout, at, h - 2 * PAD);
+      // Closer to the edge than at the very top: no sliver of a heading above.
+      y = start > 0 ? start + PAD - EDGE : 0;
+    }
     else if (top - gap < y) y = Math.max(0, top - PAD);
     else if (bottom > y + h) y = bottom + PAD - h;
     if (y !== el.scrollTop) el.scrollTop = y;
