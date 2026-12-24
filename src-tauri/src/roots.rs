@@ -632,13 +632,15 @@ mod tests {
     /// The crate's source files without their tests.
     fn sources() -> Vec<(String, String)> {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        std::fs::read_dir(dir)
-            .unwrap()
+        walkdir::WalkDir::new(&dir)
+            .into_iter()
+            .map(|e| e.unwrap())
+            .filter(|e| e.file_type().is_file())
             .map(|e| {
-                let path = e.unwrap().path();
-                let code = std::fs::read_to_string(&path).unwrap();
+                let name = e.path().strip_prefix(&dir).unwrap().to_string_lossy().into_owned();
+                let code = std::fs::read_to_string(e.path()).unwrap();
                 let code = code.split("#[cfg(test)]\nmod tests").next().unwrap().to_string();
-                (path.file_name().unwrap().to_string_lossy().into_owned(), code)
+                (name, code)
             })
             .collect()
     }
