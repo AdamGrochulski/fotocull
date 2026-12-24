@@ -19,34 +19,38 @@
 
 <p align="center"><img src="assets/readme/hero.webp" alt="Going through photos with the arrow keys" width="100%" /></p>
 
-Point it at a camera card and a folder, go through the photos with the
-keyboard, and the ones you keep are copied over. Nothing on the card is ever
-changed or deleted. Built for a Sony A6000, which saves a `.JPG` and an `.ARW`
-of every shot; any folder of JPG, ARW or MP4 files works. English and Polish.
+Connect a camera card and fotocull finds it by itself. Go through the photos
+with the keyboard, and the ones you keep are copied to your folder, each file
+checked. Nothing on the card is ever changed or deleted. Built for a Sony
+A6000, which saves a `.JPG` and an `.ARW` of every shot; any folder of JPG,
+ARW or MP4 files works. English and Polish.
+
+`↑` keeps a photo, `↓` rejects it, `←` and `→` move without deciding. In
+a burst, `Enter` keeps only the frame you are looking at.
 
 ### See the whole shoot
 
-<img src="assets/readme/grid.webp" alt="Grid of a shoot with bursts stacked" width="100%" />
+<img src="assets/readme/grid.webp" alt="Grid of a shoot split by place, with bursts stacked" width="100%" />
 
-`G` switches to a grid, split into blocks by time. Bursts are stacked, and
-everything you do applies to the whole selection.
+`G` switches to a grid, split into blocks by time or by the event's agenda.
+Bursts are stacked, and everything you do applies to the whole selection.
 
 ### Pick the sharpest frame
 
 <img src="assets/readme/compare.webp" alt="Three frames of a burst side by side, zoomed in" width="100%" />
 
-`C` puts frames side by side with their zoom in sync.
+`C` puts up to four frames side by side with their zoom in sync.
 
 ### Check focus and exposure
 
-<img src="assets/readme/inspect.webp" alt="Focus peaking and a histogram on a zoomed photo" width="100%" />
+<img src="assets/readme/inspect.webp" alt="Sharp edges marked in green and a histogram" width="100%" />
 
-Focus peaking (`P`), a histogram (`H`) and clipped highlights and shadows
-(`J`), on the original pixels when you zoom past the preview.
+Sharp edges marked in green (`P`), a histogram (`H`) and clipped highlights
+and shadows (`J`), on the original pixels when you zoom past the preview.
 
 ### Sort an event and send it
 
-<img src="assets/readme/export.webp" alt="Export of three categories into web and full size folders" width="100%" />
+<img src="assets/readme/export.webp" alt="Copied photos split by category, ready to export" width="100%" />
 
 Pick the kind of event (a conference, a meetup, a party, a trip) and it comes
 with its categories. Paste the agenda as it is on the event's page, even over
@@ -57,7 +61,7 @@ order, ready to send.
 
 ### Fix a whole category at once
 
-<img src="assets/readme/adjust.webp" alt="Exposure, contrast and warmth applied live, then before and after" width="100%" />
+<img src="assets/readme/adjust.webp" alt="Exposure, warmth and contrast applied live, then before and after" width="100%" />
 
 `D` sets exposure, white balance, contrast and straightening for a category
 or one photo. It is applied only when exporting; the originals stay as they
@@ -76,22 +80,27 @@ app updates itself after that.
 
 | Key | Action |
 |-----|--------|
-| `→` `A` `Space` | Accept |
-| `←` `X` `Delete` | Reject |
+| `↑` `A` `Space` | Keep |
+| `↓` `X` `Delete` | Reject |
+| `←` `→` | Previous / next without deciding |
+| `Enter` | Keep only this frame of the burst |
 | `U` `Ctrl+Z` | Undo |
-| `[` `]` | Previous / next without deciding; in compare, previous / next frame |
 | `0` | Clear the decision |
-| `R` | Also copy the ARW |
+| `R` | Also copy the RAW |
 | `N` | Rename |
 | `G` / `C` | Grid / compare |
-| `P` `J` `H` | Peaking, clipping, histogram |
+| `P` `J` `H` | Focus, clipping, histogram |
 | `F` / `1` | Fit / 100% |
-| `E` | Event: categories, agenda, clocks, export |
+| `Tab` | Only the photo |
+| `E` | Event: categories, agenda, camera clocks |
 | `Shift+1`-`9` | Put in / take out of a category |
 | `Y` / `Shift+Y` | Take / turn down a group suggestion |
 | `D` / `\` | Correction / before and after |
 | `O` | Open in your editor |
 | `?` | All shortcuts |
+
+In the grid the arrows move between photos. If you prefer `→` to keep and
+`←` to reject, switch it in the settings.
 
 </details>
 
