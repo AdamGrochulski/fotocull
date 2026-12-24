@@ -10,6 +10,7 @@ export function Switch({
   disabled,
   title,
   keys,
+  row,
 }: {
   checked: boolean;
   onChange: (on: boolean) => void;
@@ -19,12 +20,14 @@ export function Switch({
   title?: string;
   /** The key that does the same, shown on hover. */
   keys?: string;
+  /** Across the place it is in: the name left, the switch right. */
+  row?: boolean;
 }) {
   return (
     <button
       type="button"
       role="switch"
-      className="ui-switch"
+      className={`ui-switch ${row ? "ui-switch--row" : ""}`}
       aria-checked={checked}
       disabled={disabled}
       title={title ?? (keys && keyLabel(keys))}

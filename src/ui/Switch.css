@@ -50,3 +50,10 @@
   left: 15px;
   background: var(--fc-mark-ink);
 }
+.ui-switch--row {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
+  color: var(--fc-ink);
+}

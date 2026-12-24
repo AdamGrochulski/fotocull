@@ -2,6 +2,7 @@ import { folderProblem } from "../../lib/folders";
 import { useAppState } from "../../state/appStore";
 import { useT } from "../../i18n";
 import type { FolderRole } from "../../types/fs";
+import { Logo } from "../../shell/Logo";
 import { Button } from "../../ui/Button";
 import { DestLine } from "./DestLine";
 import { FolderProblem } from "./FolderProblem";
@@ -71,6 +72,8 @@ export function Setup({ step, onChange }: { step: CardStepState; onChange: (role
 
   return (
     <>
+      {/* Nothing to scan yet: the app's name opens the screen. */}
+      {!hasSource && !listCards && <Logo size="card" />}
       <h1 className="card-title">{title}</h1>
       {session.cut && (
         <p className="card-problem" role="alert">

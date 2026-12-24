@@ -144,7 +144,7 @@ function FolderName({
       </p>
       {adjust && (
         <p className="send-options__adjust" title={describeAdjust(adjust, t.event.adjust)}>
-          {t.event.adjust.inExport}: {describeAdjust(adjust, t.event.adjust)}
+          {t.event.adjust.inExport}
           <IconButton
             icon="close"
             label={t.event.adjust.inExportRemove}

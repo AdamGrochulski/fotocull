@@ -44,6 +44,9 @@ export function Clocks() {
                 {model} {c.serial && <span className="ev-note">{t.clock.serial(c.serial)}</span>}
               </span>
               <span className="ev-cat__count">{common.photos(c.count)}</span>
+              <span className="ev-clock__label" aria-hidden>
+                {t.clock.offset}
+              </span>
               <CommitField
                 label={`${t.clock.offset}: ${model}`}
                 hideLabel

@@ -407,7 +407,7 @@ describe("the menu", () => {
     await user.keyboard("a");
     await user.click(button("More"));
     const items = screen.getAllByRole("menuitem").map((m) => m.querySelector(".ui-menu__label")!.textContent);
-    expect(items).toEqual(expect.arrayContaining(["Select all", "Rename", "Set category", "Back to the talk by time", "Compare", "Clear decision", "Open in editor", "Copy 1 now"]));
+    expect(items.slice(0, 5)).toEqual(["Compare", "Set category", "Clear decision", "Select all", "Copy 1 now"]);
     await user.click(screen.getByRole("menuitem", { name: /^Clear decision/ }));
     expect(decided()).toEqual([3, 0, 0]);
   });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { runKeymap, type Binding } from "../lib/keys";
+import { runKeymap, type Binding, type BindingGroup } from "../lib/keys";
 import type { MenuItem } from "../ui/Menu";
 
 /** The keymap of a view on the screen, with its heading in the list. */
@@ -73,23 +73,25 @@ export function useActiveKeymaps(): Keymap[] {
   return activeKeymaps();
 }
 
-/** Menu entries of the bindings that ask for one, a line between keymaps. */
-export function menuItems(keymaps: Keymap[]): MenuItem[] {
-  const out: MenuItem[] = [];
-  keymaps.forEach(({ bindings }, k) => {
-    const shown = bindings.filter((b) => b.menu && b.hint);
-    const separated = out.length > 0;
-    shown.forEach((b, i) =>
-      out.push({
-        id: `${k}-${i}`,
-        label: b.hint!.label,
-        keys: b.keys[0],
-        separated: separated && i === 0,
-        ...b.menu,
-        // As if its key was pressed, without Shift.
-        onSelect: () => void b.run(new KeyboardEvent("keydown", { key: b.keys[0] ?? "" })),
-      }),
-    );
-  });
-  return out;
+export const GROUPS = ["view", "photo"] as const satisfies readonly BindingGroup[];
+
+/** Menu entries of the bindings that ask for one: the groups with their names,
+ * then the rest with a line between keymaps. */
+export function menuItems(keymaps: Keymap[], names: Record<BindingGroup, string>): MenuItem[] {
+  const all = keymaps.map(({ bindings }) => bindings.filter((b) => b.menu && b.hint));
+  const parts = [
+    ...GROUPS.map((g) => ({ heading: names[g] as string | undefined, bindings: all.flat().filter((b) => b.group === g) })),
+    ...all.map((bindings) => ({ heading: undefined, bindings: bindings.filter((b) => !b.group) })),
+  ].filter((p) => p.bindings.length > 0);
+  return parts.flatMap(({ heading, bindings }, k) =>
+    bindings.map((b, i) => ({
+      id: `${k}-${i}`,
+      label: b.hint!.label,
+      keys: b.keys[0],
+      ...(i === 0 && { heading, separated: k > 0 }),
+      ...b.menu,
+      // As if its key was pressed, without Shift.
+      onSelect: () => void b.run(new KeyboardEvent("keydown", { key: b.keys[0] ?? "" })),
+    })),
+  );
 }

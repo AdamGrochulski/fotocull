@@ -37,12 +37,17 @@ export function statusOf(copy: CopyStatus | undefined, earlier: EarlierStatus | 
   return copy === "copied" ? copy : (earlier ?? copy);
 }
 
+/** Whether the destination has a copy of it. */
+export function inArchive(status: Status | undefined): boolean {
+  return status === "copied" || status === "noRaw";
+}
+
 /** Whether a filter shows a photo. `copiedToo`: "all" has the copied ones. */
 export function passes(d: Decision | undefined, status: Status | undefined, filter: Filter, copiedToo: boolean): boolean {
   if (filter === "copied") return status === "copied";
   if (filter === "rejectedEarlier") return status === "rejected";
   if (filter === "noRaw") return status === "noRaw";
-  if (status === "copied" || status === "noRaw") return filter === "all" && copiedToo;
+  if (inArchive(status)) return filter === "all" && copiedToo;
   if (status === "rejected") return false;
   if (filter === "all") return true;
   if (filter === "undecided") return !d;

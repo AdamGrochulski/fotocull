@@ -123,7 +123,7 @@ export const en = {
     folder: "Folder",
     retouch: "Retouched photos",
     retouchHint:
-      "Save them as JPG in the retouched folder under the copied file's name, e.g. DSC01234-final.jpg. The export uses them in place of the originals, without the correction.",
+      "JPG files saved there under the copied name, e.g. DSC01234-final.jpg, replace the originals in the export.",
     openRetouched: "Open retouched folder",
     retouched: (n: number) => `${n} ${enPlural(n, "photo is", "photos are")} exported in the retouched version.`,
     unmatched: (n: number) =>
@@ -269,7 +269,7 @@ export const pl: Shape<typeof en> = {
     folder: "Folder",
     retouch: "Zdjęcia po retuszu",
     retouchHint:
-      "Zapisz je jako JPG w folderze retouched pod nazwą skopiowanego pliku, np. DSC01234-final.jpg. Eksport użyje ich zamiast oryginałów, bez korekty.",
+      "Pliki JPG zapisane tam pod nazwą kopii, np. DSC01234-final.jpg, zastąpią oryginały w eksporcie.",
     openRetouched: "Otwórz folder retuszu",
     retouched: (n) => `${n} ${plPlural(n, "zdjęcie trafi", "zdjęcia trafią", "zdjęć trafi")} do eksportu w wersji po retuszu.`,
     unmatched: (n) =>

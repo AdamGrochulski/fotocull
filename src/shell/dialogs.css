@@ -1,7 +1,7 @@
 .shortcuts {
   display: flex;
   flex-direction: column;
-  gap: var(--fc-s5);
+  gap: var(--fc-s4);
 }
 .shortcuts__map h3 {
   margin: 0 0 var(--fc-s1);
@@ -18,7 +18,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--fc-s3);
-  min-height: 30px;
+  min-height: 28px;
   break-inside: avoid;
 }
 .shortcuts__map dt {

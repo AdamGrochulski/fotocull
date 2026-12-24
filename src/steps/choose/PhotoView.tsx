@@ -27,6 +27,7 @@ import { HistogramPanel } from "./HistogramPanel";
 import { NameEdit, type NameEditHandle } from "./NameEdit";
 import { CopyNote, EarlierPhoto, OpenPhoto } from "./PhotoActions";
 import { Categories, GroupQuestion, PhotoInfo } from "./PhotoInfo";
+import { inArchive, statusOf } from "./grid/model";
 import { photoKeys } from "./photoKeys";
 import { PhotoStage } from "./PhotoStage";
 import { SoloExit } from "./SoloExit";
@@ -147,6 +148,9 @@ export function PhotoView({ photo }: { photo: Photo }) {
         },
         canResetLabels: Object.keys(resetAutoPatch(overrides, app.event.categories)).length > 0,
         groupSuggested: !!app.groupSuggested[index],
+        hasFaces: !!faces?.length,
+        hasCategories: !!app.photoLabels[index]?.length,
+        copied: inArchive(statusOf(copy, before)),
         keep: () => decide("accept"),
         reject: () => decide("reject"),
         keepOnly,
