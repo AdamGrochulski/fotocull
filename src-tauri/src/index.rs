@@ -205,6 +205,7 @@ pub async fn index_media(
     job_id: String,
 ) -> Result<Vec<IndexResult>, String> {
     let roots = app.state::<Roots>();
+    roots.check_dest(&dest_dir)?;
     roots.check_all(paths.iter().map(String::as_str))?;
     roots.set_dest(&dest_dir);
     let token = app.state::<Jobs>().start(&job_id);

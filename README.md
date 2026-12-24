@@ -108,6 +108,9 @@ DESTINATION/
 └── retouched/  your edited versions, if any
 ```
 
+The destination can't be on the source card, and the source can't be one of
+the folders above.
+
 Photos are recognised by content (SHA-256), so one copied or rejected before
 doesn't come back on the next scan, even after a rename. Copies go through a
 temporary file and are checked by hash before they get their name.

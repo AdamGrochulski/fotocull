@@ -34,7 +34,7 @@ use crate::roots::Roots;
 use crate::shard::{load_own, own_path, read_json};
 use crate::web;
 
-const EXPORT_DIR: &str = "export";
+pub const EXPORT_DIR: &str = "export";
 /// Every exported file is a JPEG under this extension.
 const EXT: &str = "jpg";
 const REGISTRY_VERSION: u32 = 2;
@@ -251,7 +251,9 @@ fn archive_photos(dest_dir: &str, known: &HashSet<String>) -> Result<Vec<Archive
 /// doesn't list (the scan has theirs). Reads only the destination.
 #[tauri::command]
 pub async fn archive_meta(app: AppHandle, dest_dir: String, known: Vec<String>) -> Result<Vec<ArchivePhoto>, String> {
-    app.state::<Roots>().set_dest(&dest_dir);
+    let roots = app.state::<Roots>();
+    roots.check_dest(&dest_dir)?;
+    roots.set_dest(&dest_dir);
     tauri::async_runtime::spawn_blocking(move || archive_photos(&dest_dir, &known.into_iter().collect()))
         .await
         .map_err(|e| format!("Archive read aborted: {e}"))?
@@ -268,7 +270,9 @@ pub async fn export_categories(
     variants: Variants,
     dry_run: bool,
 ) -> Result<ExportReport, String> {
-    app.state::<Roots>().set_dest(&dest_dir);
+    let roots = app.state::<Roots>();
+    roots.check_dest(&dest_dir)?;
+    roots.set_dest(&dest_dir);
     let token = app.state::<Jobs>().start(&job_id);
     let handle = app.clone();
     let id = job_id.clone();

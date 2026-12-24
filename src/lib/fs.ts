@@ -13,12 +13,24 @@ export async function pickDirectory(title: string): Promise<string | null> {
 }
 
 /**
- * Validate a directory via the backend (exists / is dir / readable / writable).
- * Writability is only probed for the destination: the probe creates a file, and
- * the source card must never be written to.
+ * Validate the folders via the backend (exists / is dir / readable / writable).
+ * Writing is tested only in a destination that can be used with the source:
+ * the test creates a file, and the source card must never be written to. So
+ * both are checked whenever one changes.
  */
-export async function checkDir(path: string, role: FolderRole): Promise<DirStatus> {
-  return invoke<DirStatus>("check_dir", { path, probeWrite: role === "dest" });
+export async function checkFolders(
+  source: string | null,
+  dest: string | null,
+): Promise<Record<FolderRole, DirStatus | null>> {
+  const check = (path: string | null, from: string | null) =>
+    path ? invoke<DirStatus>("check_dir", { path, source: from }) : null;
+  const [s, d] = await Promise.all([check(source, null), check(dest, source)]);
+  return { source: s, dest: d };
+}
+
+/** Whether `saveCsv` failed because the place picked is on the source card. */
+export function isOnSource(err: unknown): boolean {
+  return String(err) === "on source";
 }
 
 /** Save a CSV where the person picks (a save dialog); the path, or null

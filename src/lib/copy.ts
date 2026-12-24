@@ -58,13 +58,16 @@ export interface VideoJob {
 }
 
 /** Copy accepted photos and clips into the destination folder (photos by
- * the jpg/raw/unique rules, clips to video/ or unique/video/). */
+ * the jpg/raw/unique rules, clips to video/ or unique/video/). Nothing is
+ * copied when `stopped` already: the backend can't be told before it starts. */
 export async function copyMedia(
   destDir: string,
   jobId: string,
   photos: CopyJob[],
   videos: VideoJob[],
+  stopped: () => boolean,
 ): Promise<MediaCopyReport> {
+  if (stopped()) return { photos: emptyReport(), videos: emptyReport(), cancelled: true };
   return invoke<MediaCopyReport>("copy_media", { destDir, jobId, photos, videos });
 }
 

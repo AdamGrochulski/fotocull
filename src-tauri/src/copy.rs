@@ -360,6 +360,7 @@ pub async fn copy_media(
     videos: Vec<VideoJob>,
 ) -> Result<MediaCopyReport, String> {
     let roots = app.state::<Roots>();
+    roots.check_dest(&dest_dir)?;
     let sources = photos
         .iter()
         .flat_map(|p| [p.jpg_path.as_deref(), p.arw_path.as_deref()])

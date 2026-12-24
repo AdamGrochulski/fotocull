@@ -22,7 +22,7 @@ import {
   patternNumbers,
 } from "../lib/naming";
 import { cancelExport, clearExport, startExport, useExportJob } from "../state/exportJob";
-import { openDestFolder, saveCsv } from "../lib/fs";
+import { isOnSource, openDestFolder, saveCsv } from "../lib/fs";
 import { copyText } from "../lib/clipboard";
 import { buildReport, reportCsv, reportText } from "../lib/eventReport";
 import { estimatePeople } from "../lib/faces";
@@ -898,7 +898,7 @@ function Report() {
       const path = await saveCsv(tr.fileName(event.info.date), reportCsv(report, words));
       if (path) setStatus({ text: tr.saved(path) });
     } catch (e) {
-      setStatus({ text: String(e), warn: true });
+      setStatus({ text: isOnSource(e) ? tr.onSource : String(e), warn: true });
     }
   }
 

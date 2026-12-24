@@ -108,6 +108,7 @@
   font-size: var(--fc-fs-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
+  color: var(--fc-text-muted);
 }
 
 .folder-card__msg.is-ok {

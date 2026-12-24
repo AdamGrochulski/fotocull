@@ -55,8 +55,15 @@ pub struct Manifest {
 
 const VERSION: u32 = 2;
 
+/// The app's own records in a destination.
+pub const META_DIR: &str = ".fotocull";
+
+/// Where copies go in a destination (`unique/` has its own `jpg`, `raw` and
+/// `video`).
+pub const COPY_DIRS: [&str; 4] = ["jpg", "raw", "video", "unique"];
+
 fn meta_dir(dest_dir: &str) -> PathBuf {
-    Path::new(dest_dir).join(".fotocull")
+    Path::new(dest_dir).join(META_DIR)
 }
 
 fn own_path(dest_dir: &str, machine: &str) -> PathBuf {

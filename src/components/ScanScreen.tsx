@@ -126,7 +126,7 @@ export function ScanScreen() {
           <ul>
             {unreadable.map((u) => (
               <li key={u.path}>
-                <code>{u.path}</code>: {u.error}
+                <code>{u.path}</code>: {ts.leftOut[u.error as keyof typeof ts.leftOut] ?? u.error}
               </li>
             ))}
           </ul>
